@@ -94,18 +94,23 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     });
     try {
       const invited = await context.newPage();
+      invited.setDefaultTimeout(15000);
       await invited.goto(link);
       await invited.getByRole("link", { name: "Create an account" }).click();
       await invited.getByLabel("Your name").fill("Training Instructor");
       await invited.getByLabel("Email address").fill(guest);
       await invited.getByLabel("Password", { exact: true }).fill(password);
       await invited.getByRole("button", { name: "Create account" }).click();
+      await expect(invited.getByRole("status")).toContainText(
+        "Check your email",
+      );
       await invited.goto(
         await verificationLink(request, guest, "Verify your Proctara email"),
       );
       await invited.getByLabel("Email address").fill(guest);
       await invited.getByLabel("Password", { exact: true }).fill(password);
       await invited.getByRole("button", { name: "Sign in" }).click();
+      await expect(invited).toHaveURL(/\/join$/);
       await invited.getByRole("button", { name: "Accept invitation" }).click();
       await expect(
         invited.getByRole("heading", { name: "North Training" }),

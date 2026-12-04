@@ -4,6 +4,7 @@ import { readEnvironment } from "../src/config.js";
 import { services } from "../src/services.js";
 import {
   principal,
+  requirePlatform,
   workspace,
   provision,
   changeMember,
@@ -70,12 +71,57 @@ test("verified identities, tenant selection, single-use admission, current roles
       where: { id: issuance.id },
       data: { digest: createHash("sha256").update(token).digest("hex") },
     });
+    await db.invitation.update({
+      where: { id: issuance.id },
+      data: { expiresAt: new Date(0) },
+    });
     await expect(
-      db.$transaction((tx) => acceptInvitation(tx, actor, token)),
+      db.$transaction((tx) => acceptInvitation(tx, recipient, token)),
     ).rejects.toMatchObject({ code: "INVITATION_UNAVAILABLE" });
+    const renewed = await db.$transaction((tx) =>
+      issueInvitation(
+        tx,
+        env,
+        actor,
+        recipient.user.email,
+        "instructor",
+        issuance.id,
+      ),
+    );
+    await expect(
+      db.$transaction((tx) => acceptInvitation(tx, recipient, token)),
+    ).rejects.toMatchObject({ code: "INVITATION_UNAVAILABLE" });
+    const acceptedToken = randomBytes(32).toString("base64url");
+    await db.invitation.update({
+      where: { id: renewed.id },
+      data: {
+        digest: createHash("sha256").update(acceptedToken).digest("hex"),
+      },
+    });
+    await expect(
+      db.$transaction((tx) => acceptInvitation(tx, actor, acceptedToken)),
+    ).rejects.toMatchObject({ code: "INVITATION_UNAVAILABLE" });
+    const limited = await db.plan.create({
+      data: { id: "test-" + randomUUID(), memberLimit: 1 },
+    });
+    await db.organization.update({
+      where: { id: org },
+      data: { planId: limited.id },
+    });
+    await expect(
+      db.$transaction((tx) => acceptInvitation(tx, recipient, acceptedToken)),
+    ).rejects.toMatchObject({ code: "MEMBER_LIMIT" });
+    expect(
+      (await db.invitation.findUniqueOrThrow({ where: { id: renewed.id } }))
+        .closedAt,
+    ).toBeNull();
+    await db.organization.update({
+      where: { id: org },
+      data: { planId: "free" },
+    });
     const attempts = await Promise.allSettled(
       [1, 2].map(() =>
-        db.$transaction((tx) => acceptInvitation(tx, recipient, token)),
+        db.$transaction((tx) => acceptInvitation(tx, recipient, acceptedToken)),
       ),
     );
     expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
@@ -99,6 +145,42 @@ test("verified identities, tenant selection, single-use admission, current roles
     await expect(
       db.$transaction((tx) => workspace(tx, actor, org)),
     ).rejects.toMatchObject({ code: "SECOND_FACTOR_REQUIRED" });
+    expect(() => requirePlatform(actor)).toThrow(
+      expect.objectContaining({ code: "ACCESS_DENIED" }),
+    );
+    await db.platformPrivilege.create({ data: { userId: owner } });
+    await db.user.update({
+      where: { id: owner },
+      data: { twoFactorEnabled: true },
+    });
+    const enrolled = await principal(db, owner);
+    expect(() => requirePlatform(enrolled)).toThrow(
+      expect.objectContaining({ code: "SECOND_FACTOR_REQUIRED" }),
+    );
+    await db.session.update({
+      where: { id: owner },
+      data: { secondFactorVerified: true },
+    });
+    const verified = await principal(db, owner);
+    expect(() => requirePlatform(verified)).not.toThrow();
+    const interruptedKey = randomUUID();
+    await expect(
+      db.$transaction(async (tx) => {
+        await provision(
+          tx,
+          verified,
+          "Interrupted organization",
+          interruptedKey,
+        );
+        throw new Error("Simulated interruption before commit");
+      }),
+    ).rejects.toThrow("Simulated interruption");
+    expect(
+      await db.organization.count({
+        where: { registrationKey: interruptedKey },
+      }),
+    ).toBe(0);
+    expect((await principal(db, owner)).activeOrganizationId).toBe(org);
     await db.session.delete({ where: { id: owner } });
     await expect(principal(db, owner)).rejects.toMatchObject({
       code: "SIGN_IN_REQUIRED",

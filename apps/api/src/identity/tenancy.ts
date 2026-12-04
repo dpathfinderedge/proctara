@@ -36,6 +36,11 @@ export async function principal(tx: Tx, sessionId: string) {
   return session;
 }
 export type Actor = Awaited<ReturnType<typeof principal>>;
+export function requirePlatform(actor: Actor) {
+  if (!actor.user.privilege) throw denied();
+  if (!actor.user.twoFactorEnabled || !actor.secondFactorVerified)
+    throw requireFactor();
+}
 export function audit(
   tx: Tx,
   actorId: string,

@@ -35,7 +35,7 @@ export function ActionForm({
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isReady },
   } = useForm<Record<string, string>>({
     resolver: zodResolver(z.object(shape)),
     defaultValues: Object.fromEntries(
@@ -54,12 +54,18 @@ export function ActionForm({
     }
   };
   return (
-    <form className="identity-form" onSubmit={handleSubmit(send)} noValidate>
+    <form
+      className="identity-form"
+      method="post"
+      onSubmit={handleSubmit(send)}
+      noValidate
+    >
       {fields.map((f) => (
         <label key={f.name}>
           {f.label}
           <input
             {...register(f.name)}
+            disabled={!isReady}
             type={f.type ?? "text"}
             autoComplete={f.complete ?? "off"}
             aria-invalid={!!errors[f.name]}
@@ -72,7 +78,7 @@ export function ActionForm({
         </label>
       ))}
       {children}
-      <button type="submit" disabled={isSubmitting}>
+      <button type="submit" disabled={!isReady || isSubmitting}>
         {isSubmitting ? "Working…" : submit}
       </button>
       {error && <p role="alert">{error}</p>}

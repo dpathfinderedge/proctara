@@ -28,7 +28,7 @@ const password: Field = {
 };
 export function Access({ flow }: { flow: Flow }) {
   const [backup, setBackup] = useState(false);
-  const [hasInvite, setHasInvite] = useState(false);
+  const [hasInvite, setHasInvite] = useState<boolean | null>(null);
   useEffect(() => {
     if (flow === "join" && location.hash) {
       sessionStorage.setItem("proctara.invitation", location.hash.slice(1));
@@ -36,6 +36,8 @@ export function Access({ flow }: { flow: Flow }) {
     }
     setHasInvite(!!sessionStorage.getItem("proctara.invitation"));
   }, [flow]);
+  if ((flow === "join" || flow === "register") && hasInvite === null)
+    return <p role="status">Loading account options…</p>;
   if (flow === "join")
     return (
       <>

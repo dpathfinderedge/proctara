@@ -11,6 +11,7 @@ import type { Environment } from "../config.js";
 import { createIdentity } from "./auth.js";
 import {
   principal,
+  requirePlatform,
   workspace,
   provision,
   audit,
@@ -248,9 +249,7 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
     ),
   );
   route("get", "/platform", async (_tx, a) => {
-    if (!a.user.privilege) throw denied();
-    if (!a.user.twoFactorEnabled || !a.secondFactorVerified)
-      throw requireFactor();
+    requirePlatform(a);
     return { name: "Platform administration" };
   });
   route("get", "/sessions", async (tx, a) => {

@@ -1,5 +1,17 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
+  logging: { incomingRequests: false },
+  async headers() {
+    return [
+      {
+        source: "/reset-password",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "no-store" },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     const origin = process.env.API_ORIGIN;
     if (!origin)
