@@ -6,8 +6,13 @@ test("live dependency status and persisted appearance", async ({ page }) => {
   await expect(page.getByText("Skip to content")).toBeFocused();
   for (const appearance of ["dark", "light"]) {
     await page.getByLabel("Appearance").selectOption(appearance);
+    await expect(page.locator("html")).toHaveClass(new RegExp(appearance));
     await page.reload();
     await expect(page.locator("html")).toHaveClass(new RegExp(appearance));
+    await page.screenshot({
+      path: test.info().outputPath("status-" + appearance + ".png"),
+      fullPage: true,
+    });
   }
 });
 test("development shell navigation", async ({ page }) => {
@@ -29,5 +34,11 @@ test("development shell navigation", async ({ page }) => {
         () => document.documentElement.scrollWidth <= window.innerWidth,
       ),
     ).toBe(true);
+    if (context === "admin") {
+      await page.screenshot({
+        path: test.info().outputPath("workspace.png"),
+        fullPage: true,
+      });
+    }
   }
 });

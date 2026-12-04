@@ -22,6 +22,7 @@ export function ThemeControl() {
       <Monitor size={16} aria-hidden />
       <span className="sr-only">Appearance</span>
       <select
+        disabled={!mounted}
         value={mounted ? theme : "system"}
         onChange={(e) => setTheme(e.target.value)}
       >
