@@ -1,0 +1,150 @@
+import {
+  createCipheriv,
+  createDecipheriv,
+  hkdfSync,
+  randomBytes,
+} from "node:crypto";
+import nodemailer from "nodemailer";
+import { Queue, Worker } from "bullmq";
+import { z } from "zod";
+import type { PrismaClient, Prisma } from "../generated/prisma/client.js";
+import type { Environment } from "../config.js";
+import { queueOptions } from "../queue.js";
+import { logger } from "../logger.js";
+
+const messageSchema = z.object({
+  to: z.email(),
+  subject: z.string(),
+  text: z.string(),
+});
+type Message = z.infer<typeof messageSchema>;
+function encryptionKey(secret: string) {
+  return Buffer.from(
+    hkdfSync("sha256", secret, "proctara-mail", "pending-delivery-v1", 32),
+  );
+}
+export function enqueueMail(
+  tx: Pick<Prisma.TransactionClient, "mailDelivery">,
+  secret: string,
+  message: Message,
+) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(secret), iv);
+  const ciphertext = Buffer.concat([
+    cipher.update(JSON.stringify(messageSchema.parse(message)), "utf8"),
+    cipher.final(),
+  ]);
+  return tx.mailDelivery.create({
+    data: {
+      payload: Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString(
+        "base64",
+      ),
+    },
+    select: { id: true },
+  });
+}
+function decode(secret: string, payload: string) {
+  const bytes = Buffer.from(payload, "base64");
+  const cipher = createDecipheriv(
+    "aes-256-gcm",
+    encryptionKey(secret),
+    bytes.subarray(0, 12),
+  );
+  cipher.setAuthTag(bytes.subarray(12, 28));
+  return messageSchema.parse(
+    JSON.parse(
+      Buffer.concat([
+        cipher.update(bytes.subarray(28)),
+        cipher.final(),
+      ]).toString("utf8"),
+    ),
+  );
+}
+export async function deliverPending(db: PrismaClient, env: Environment) {
+  const due = await db.mailDelivery.findMany({
+    where: { availableAt: { lte: new Date() } },
+    orderBy: { availableAt: "asc" },
+    take: 25,
+  });
+  for (const row of due) {
+    if (Date.now() - row.createdAt.getTime() >= 86400000) {
+      await db.mailDelivery.deleteMany({ where: { id: row.id } });
+      logger.error({ deliveryId: row.id }, "Expired pending email");
+      continue;
+    }
+    const claimed = await db.mailDelivery.updateMany({
+      where: { id: row.id, availableAt: row.availableAt },
+      data: {
+        availableAt: new Date(Date.now() + 60000),
+        attempts: { increment: 1 },
+      },
+    });
+    if (!claimed.count) continue;
+    try {
+      const message = decode(env.AUTH_SECRET, row.payload);
+      if (env.MAIL_MODE === "resend") {
+        const response = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          signal: AbortSignal.timeout(10000),
+          headers: {
+            Authorization: "Bearer " + env.RESEND_API_KEY,
+            "Content-Type": "application/json",
+            "Idempotency-Key": row.id,
+          },
+          body: JSON.stringify({ from: env.MAIL_FROM, ...message }),
+        });
+        if (
+          !response.ok ||
+          !z.object({ id: z.string().min(1) }).safeParse(await response.json())
+            .success
+        )
+          throw Error("Delivery not confirmed");
+      } else {
+        const transport = nodemailer.createTransport({
+          host: "127.0.0.1",
+          port: env.MAILPIT_PORT,
+          secure: false,
+          connectionTimeout: 5000,
+          socketTimeout: 10000,
+        });
+        const sent = await transport.sendMail({
+          from: env.MAIL_FROM,
+          ...message,
+        });
+        if (!sent.accepted.length) throw Error("Local delivery not accepted");
+      }
+      await db.mailDelivery.deleteMany({ where: { id: row.id } });
+    } catch {
+      await db.mailDelivery.updateMany({
+        where: { id: row.id },
+        data: {
+          availableAt: new Date(
+            Date.now() +
+              Math.min(3600000, 5000 * 2 ** Math.min(row.attempts, 10)),
+          ),
+        },
+      });
+      logger.warn({ deliveryId: row.id }, "Email delivery scheduled for retry");
+    }
+  }
+}
+export async function startMailWorker(db: PrismaClient, env: Environment) {
+  const options = queueOptions(env);
+  const queue = new Queue("transactional-mail", options);
+  await queue.upsertJobScheduler(
+    "deliver-pending",
+    { every: 5000 },
+    { name: "deliver", opts: { removeOnComplete: 10, removeOnFail: 50 } },
+  );
+  const worker = new Worker(
+    "transactional-mail",
+    () => deliverPending(db, env),
+    options,
+  );
+  worker.on("error", () => logger.error("Mail worker connection failed"));
+  worker.on("failed", () => logger.error("Mail reconciliation failed"));
+  return async () => {
+    await worker.close();
+    await queue.close();
+  };
+}

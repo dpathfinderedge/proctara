@@ -8,6 +8,8 @@ jobs:
     timeout-minutes: 20
     env:
       APP_ENV: test
+      AUTH_SECRET: local-only-ci-disposable-test-identity-secret
+      API_ORIGIN: http://127.0.0.1:4100
       WEB_ORIGIN: http://localhost:3000
       DATABASE_URL: postgresql://proctara:local_only@127.0.0.1:55432/proctara
       REDIS_URL: redis://127.0.0.1:56379/0
@@ -26,7 +28,11 @@ jobs:
       - run: pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build
       - run: pnpm test:services
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:e2e
+      - run: |
+          pnpm --filter @proctara/api start:worker &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          pnpm test:e2e
       - uses: actions/upload-artifact@v4
         if: always()
         with:

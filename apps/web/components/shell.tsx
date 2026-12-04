@@ -32,14 +32,16 @@ function Brand() {
 export function Shell({
   context,
   children,
+  links,
 }: {
   context: Context;
   children: ReactNode;
+  links?: ReactNode;
 }) {
   const workspace = ["admin", "instructor", "learner", "platform"].includes(
     context,
   );
-  const navigation = (
+  const navigation = links ?? (
     <PreviewNavigation context={context} label={labels[context]} />
   );
   if (workspace)

@@ -1,5 +1,6 @@
 import "@fontsource-variable/inter";
 import "./globals.css";
+import "./identity.css";
 import { Themes } from "@/components/theme";
 import type { ReactNode } from "react";
 export const metadata = {

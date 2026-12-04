@@ -1,0 +1,83 @@
+.identity-stack {
+  display: grid;
+  gap: 1.5rem;
+}
+.identity-stack > h1 {
+  margin-bottom: 0;
+}
+.identity-form {
+  display: grid;
+  align-items: start;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.identity-form label {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.925rem;
+  font-weight: 550;
+}
+.identity-form input,
+.identity-form select {
+  width: 100%;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 0.45rem;
+  padding: 0.65rem 0.75rem;
+  font: inherit;
+}
+.identity-form button,
+.identity-stack button {
+  justify-self: start;
+  background: var(--primary);
+  color: var(--surface);
+  border-radius: 0.45rem;
+  padding: 0.6rem 1rem;
+  font-weight: 600;
+}
+.identity-form button:disabled {
+  opacity: 0.65;
+}
+.identity-form small,
+.identity-form [role="alert"] {
+  color: var(--warning);
+}
+.entry-links {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin: 1rem 0;
+}
+.entry-links a,
+.auth a,
+.text-action,
+.identity-stack summary {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.identity-stack h3 {
+  font-weight: 600;
+  margin-top: 1.25rem;
+}
+.identity-stack li {
+  overflow-wrap: anywhere;
+  padding: 0.5rem 0;
+}
+.identity-stack code {
+  overflow-wrap: anywhere;
+}
+.identity-stack details {
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+.workspace nav {
+  display: grid;
+  gap: 0.4rem;
+}
+.identity-form [role="status"] {
+  color: var(--success);
+}

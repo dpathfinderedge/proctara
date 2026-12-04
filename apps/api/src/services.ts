@@ -20,6 +20,7 @@ export function services(env: Environment) {
   });
   redis.on("error", () => logger.warn("Redis connection unavailable"));
   return {
+    db,
     async ready() {
       await Promise.all([db.$queryRaw`SELECT 1`, redis.ping()]);
     },

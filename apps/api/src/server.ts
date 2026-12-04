@@ -3,12 +3,14 @@ import { readEnvironment } from "./config.js";
 import { services } from "./services.js";
 import { logger } from "./logger.js";
 import { onShutdown } from "./shutdown.js";
+import { identityRoutes } from "./identity/routes.js";
 const env = readEnvironment();
 const dependencies = services(env);
-const server = createApp(env.WEB_ORIGIN, dependencies.ready).listen(
-  env.PORT,
-  () => logger.info({ port: env.PORT }, "API listening"),
-);
+const server = createApp(
+  env.WEB_ORIGIN,
+  dependencies.ready,
+  identityRoutes(dependencies.db, env),
+).listen(env.PORT, () => logger.info({ port: env.PORT }, "API listening"));
 onShutdown(async () => {
   try {
     await new Promise<void>((resolve, reject) =>

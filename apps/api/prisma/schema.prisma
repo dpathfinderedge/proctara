@@ -6,3 +6,172 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum OrgRole {
+  admin
+  instructor
+  learner
+}
+
+model User {
+  id String @id
+  name String
+  email String @unique
+  emailVerified Boolean @default(false)
+  image String?
+  twoFactorEnabled Boolean @default(false)
+  disabled Boolean @default(false)
+  optionalNotices Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  sessions Session[]
+  accounts Account[]
+  twoFactors TwoFactor[]
+  memberships Membership[]
+  privilege PlatformPrivilege?
+  notices Notice[]
+}
+
+model Session {
+  id String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token String @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  activeOrganizationId String?
+  secondFactorVerified Boolean @default(false)
+  @@index([userId])
+}
+
+model Account {
+  id String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId String
+  providerId String
+  accessToken String?
+  refreshToken String?
+  idToken String?
+  accessTokenExpiresAt DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope String?
+  password String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id String @id
+  identifier String
+  value String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([identifier])
+}
+
+model TwoFactor {
+  id String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  secret String
+  backupCodes String
+  verified Boolean @default(false)
+  failedVerificationCount Int @default(0)
+  lockedUntil DateTime?
+  @@index([userId])
+}
+
+model RateLimit {
+  id String @id
+  key String @unique
+  count Int
+  lastRequest BigInt
+}
+
+model Plan {
+  id String @id
+  memberLimit Int?
+  organizations Organization[]
+}
+
+model Organization {
+  id String @id @default(uuid())
+  name String
+  registrationKey String
+  createdBy String
+  planId String @default("free")
+  plan Plan @relation(fields: [planId], references: [id])
+  requireAdminMfa Boolean @default(false)
+  createdAt DateTime @default(now())
+  members Membership[]
+  invitations Invitation[]
+  @@unique([createdBy, registrationKey])
+}
+
+model Membership {
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id])
+  role OrgRole
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  @@unique([organizationId, userId])
+  @@index([userId, active])
+}
+
+model PlatformPrivilege {
+  userId String @id
+  user User @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model Invitation {
+  id String @id @default(uuid())
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id])
+  email String
+  role OrgRole
+  digest String @unique
+  expiresAt DateTime
+  closedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([organizationId, createdAt])
+}
+
+model AuditEvent {
+  id String @id @default(uuid())
+  actorId String?
+  organizationId String?
+  action String
+  targetId String
+  createdAt DateTime @default(now())
+  @@index([organizationId, createdAt])
+}
+
+model Notice {
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  message String
+  readAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+}
+
+model MailDelivery {
+  id String @id @default(uuid())
+  payload String
+  attempts Int @default(0)
+  availableAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  @@index([availableAt])
+}

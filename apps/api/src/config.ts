@@ -12,6 +12,11 @@ export const environment = z
     APP_ENV: z.enum(["development", "test", "staging", "production"]),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     WEB_ORIGIN: origin,
+    AUTH_SECRET: z.string().min(32),
+    MAIL_MODE: z.enum(["mailpit", "resend"]).default("mailpit"),
+    MAIL_FROM: z.email().default("accounts@proctara.test"),
+    MAILPIT_PORT: z.coerce.number().int().min(1).max(65535).default(51025),
+    RESEND_API_KEY: z.string().min(1).optional(),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     REDIS_URL: z
       .url({ protocol: /^rediss?$/ })
@@ -21,6 +26,18 @@ export const environment = z
           new URL(value).pathname === "",
       ),
   })
+  .refine(
+    (v) => v.MAIL_MODE !== "resend" || !!v.RESEND_API_KEY,
+    "Resend requires a server-side key",
+  )
+  .refine(
+    (v) =>
+      !["staging", "production"].includes(v.APP_ENV) ||
+      (v.MAIL_MODE === "resend" &&
+        !v.MAIL_FROM.endsWith(".test") &&
+        !v.AUTH_SECRET.startsWith("local-only")),
+    "Hosted environments require a verified sender, Resend and a private secret",
+  )
   .refine(
     (value) =>
       !["production", "staging"].includes(value.APP_ENV) ||
