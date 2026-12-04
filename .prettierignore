@@ -1,0 +1,11 @@
+.local-tools
+.next
+.turbo
+dist
+test-results
+playwright-report
+pnpm-lock.yaml
+**/src/generated
+**/next-env.d.ts
+docs
+AGENTS.md

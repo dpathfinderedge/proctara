@@ -1,0 +1,29 @@
+name: Foundation checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_ENV: test
+      WEB_ORIGIN: http://localhost:3000
+      DATABASE_URL: postgresql://proctara:local_only@127.0.0.1:55432/proctara
+      REDIS_URL: redis://127.0.0.1:56379/0
+      NEXT_TELEMETRY_DISABLED: 1
+      TURBO_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: docker compose up --wait -d
+      - run: pnpm db:deploy
+      - run: pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+      - run: pnpm test:services
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
