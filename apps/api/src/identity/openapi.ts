@@ -135,7 +135,10 @@ for (const [path, method, summary, output, input] of routes) {
       required: true,
       schema: { type: "string" },
     });
-  if (method === "get" && ["invitations", "members", "notices"].includes(path))
+  if (
+    method === "get" &&
+    ["me", "invitations", "members", "notices"].includes(path)
+  )
     parameters.push({
       name: "after",
       in: "query",

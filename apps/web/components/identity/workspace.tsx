@@ -131,6 +131,15 @@ export function WorkspacePanel({
 }) {
   const [client] = useState(() => new QueryClient());
   const [name, setName] = useState("");
+  const [memberships, setMemberships] = useState(() =>
+    workspace && !me.memberships.some((item) => item.id === workspace.id)
+      ? [
+          { id: workspace.id, name: workspace.name, role: workspace.role },
+          ...me.memberships,
+        ]
+      : me.memberships,
+  );
+  const [nextMembership, setNextMembership] = useState(me.nextMembership);
   const [selected, setSelected] = useState(
     workspace?.id ?? me.memberships[0]?.id ?? "",
   );
@@ -160,20 +169,42 @@ export function WorkspacePanel({
                 location.assign("/workspace");
               }}
             >
-              <label>
-                Organization
-                <select
-                  value={selected}
-                  onChange={(e) => setSelected(e.target.value)}
-                >
-                  {me.memberships.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} · {m.role}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <label htmlFor="organization-switcher">Organization</label>
+              <select
+                id="organization-switcher"
+                value={selected}
+                onChange={(e) => setSelected(e.target.value)}
+              >
+                {memberships.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} · {m.role}
+                  </option>
+                ))}
+              </select>
             </ActionForm>
+            {nextMembership && (
+              <ActionForm
+                fields={[]}
+                submit="Load more organizations"
+                run={async () => {
+                  const next = await command<Me>(
+                    "me?after=" + encodeURIComponent(nextMembership),
+                  );
+                  if (next.id !== me.id) {
+                    location.reload();
+                    return;
+                  }
+                  setMemberships((items) => [
+                    ...items,
+                    ...next.memberships.filter(
+                      (item) =>
+                        !items.some((existing) => existing.id === item.id),
+                    ),
+                  ]);
+                  setNextMembership(next.nextMembership);
+                }}
+              />
+            )}
           </Card>
         )}
         {!workspace && (

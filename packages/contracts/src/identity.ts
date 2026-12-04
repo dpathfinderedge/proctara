@@ -23,6 +23,7 @@ export const meResponse = z.object({
   optionalNotices: z.boolean(),
   activeOrganizationId: z.string().nullable(),
   platform: z.boolean(),
+  nextMembership: z.string().nullable(),
   memberships: z.array(
     z.object({ id: z.string(), name: z.string(), role: orgRole }),
   ),

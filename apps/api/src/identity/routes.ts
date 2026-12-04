@@ -42,6 +42,9 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
   const auth = createIdentity(db, env);
   const router = express.Router();
   router.use(["/api/auth", "/api/v1/identity"], (req, res, next) => {
+    // Replace the inbound header with the address resolved by Express against configured ingress peers.
+    delete req.headers["x-proctara-client-ip"];
+    if (req.ip) req.headers["x-proctara-client-ip"] = req.ip;
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Referrer-Policy", "no-referrer");
     if (
@@ -98,12 +101,13 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
       res.json({ data: result });
     });
   }
-  route("get", "/me", async (tx, a) => {
+  route("get", "/me", async (tx, a, req) => {
+    const pagination = windowOf(req);
     const memberships = await tx.membership.findMany({
-      where: { userId: a.user.id, active: true },
-      orderBy: { createdAt: "asc" },
-      take: 100,
+      ...pagination,
+      where: { ...pagination.where, userId: a.user.id, active: true },
       select: {
+        id: true,
         role: true,
         organization: { select: { id: true, name: true } },
       },
@@ -117,7 +121,8 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
       platform: !!a.user.privilege,
       optionalNotices: a.user.optionalNotices,
       activeOrganizationId: a.activeOrganizationId,
-      memberships: memberships.map((m) => ({
+      nextMembership: paged(memberships).next,
+      memberships: memberships.slice(0, 50).map((m) => ({
         ...m.organization,
         role: m.role,
       })),

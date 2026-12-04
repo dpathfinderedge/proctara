@@ -12,6 +12,25 @@ export const environment = z
     APP_ENV: z.enum(["development", "test", "staging", "production"]),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     WEB_ORIGIN: origin,
+    TRUSTED_PROXY_CIDRS: z
+      .string()
+      .default("")
+      .transform((value) =>
+        value
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+      )
+      .pipe(
+        z.array(
+          z
+            .union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()])
+            .refine(
+              (value) => !value.endsWith("/0"),
+              "Specify individual ingress networks",
+            ),
+        ),
+      ),
     AUTH_SECRET: z.string().min(32),
     MAIL_MODE: z.enum(["mailpit", "resend"]).default("mailpit"),
     MAIL_FROM: z.email().default("accounts@proctara.test"),

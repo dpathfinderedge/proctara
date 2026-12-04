@@ -16,6 +16,7 @@ export function createIdentity(db: PrismaClient, env: Environment) {
     trustedOrigins: [env.WEB_ORIGIN],
     database: prismaAdapter(db, { provider: "postgresql", transaction: true }),
     advanced: {
+      ipAddress: { ipAddressHeaders: ["x-proctara-client-ip"] },
       useSecureCookies: env.WEB_ORIGIN.startsWith("https://"),
       disableOriginCheck: false,
       disableCSRFCheck: false,

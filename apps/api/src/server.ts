@@ -6,11 +6,15 @@ import { onShutdown } from "./shutdown.js";
 import { identityRoutes } from "./identity/routes.js";
 const env = readEnvironment();
 const dependencies = services(env);
-const server = createApp(
+const app = createApp(
   env.WEB_ORIGIN,
   dependencies.ready,
   identityRoutes(dependencies.db, env),
-).listen(env.PORT, () => logger.info({ port: env.PORT }, "API listening"));
+);
+app.set("trust proxy", env.TRUSTED_PROXY_CIDRS);
+const server = app.listen(env.PORT, () =>
+  logger.info({ port: env.PORT }, "API listening"),
+);
 onShutdown(async () => {
   try {
     await new Promise<void>((resolve, reject) =>
