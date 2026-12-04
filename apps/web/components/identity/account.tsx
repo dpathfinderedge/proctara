@@ -96,8 +96,13 @@ export function Account({ me }: { me: Me }) {
             submit="Set up authenticator"
             run={async (d) => {
               const result = checked(
-                await auth.twoFactor.enable({ password: d.password ?? "" }),
+                await auth.twoFactor.enable({
+                  password: d.password ?? "",
+                  method: "totp",
+                }),
               );
+              if (result.method !== "totp")
+                throw Error("Authenticator setup could not be completed.");
               setEnrollment(result);
             }}
           />
