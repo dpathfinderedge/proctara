@@ -1,3 +1,4 @@
+import { includedCapabilities } from "./entitlements.js";
 import express, { type Request } from "express";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import { z } from "zod";
@@ -150,12 +151,16 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
       id: org.id,
       name: org.name,
       role: m.role,
-      plan: org.planId,
+      plan: m.role === "admin" ? org.planId : null,
+      capabilities: m.role === "admin" ? includedCapabilities(org.plan) : [],
       requireAdminMfa: org.requireAdminMfa,
-      memberCount: await tx.membership.count({
-        where: { organizationId: org.id, active: true },
-      }),
-      memberLimit: org.plan.memberLimit,
+      memberCount:
+        m.role === "admin"
+          ? await tx.membership.count({
+              where: { organizationId: org.id, active: true },
+            })
+          : null,
+      memberLimit: m.role === "admin" ? org.plan.memberLimit : null,
     };
   });
   route("patch", "/workspace", async (tx, a, req) => {

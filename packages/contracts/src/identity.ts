@@ -28,12 +28,19 @@ export const meResponse = z.object({
     z.object({ id: z.string(), name: z.string(), role: orgRole }),
   ),
 });
+export const planCapability = z.enum([
+  "cohortManagement",
+  "browserProctoring",
+  "webcamProctoring",
+  "reportExports",
+]);
 export const workspaceResponse = z.object({
   id: z.string(),
   name: z.string(),
   role: orgRole,
-  plan: z.string(),
+  plan: z.string().nullable(),
+  capabilities: z.array(planCapability),
   requireAdminMfa: z.boolean(),
-  memberCount: z.number(),
+  memberCount: z.number().nullable(),
   memberLimit: z.number().nullable(),
 });

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { readEnvironment } from "../src/config.js";
 import { services } from "../src/services.js";
+import { includedCapabilities } from "../src/identity/entitlements.js";
 import {
   principal,
   requirePlatform,
@@ -102,8 +103,18 @@ test("verified identities, tenant selection, single-use admission, current roles
       db.$transaction((tx) => acceptInvitation(tx, actor, acceptedToken)),
     ).rejects.toMatchObject({ code: "INVITATION_UNAVAILABLE" });
     const limited = await db.plan.create({
-      data: { id: "test-" + randomUUID(), memberLimit: 1 },
+      data: {
+        id: "test-" + randomUUID(),
+        memberLimit: 1,
+        capabilities: ["cohortManagement"],
+      },
     });
+    expect(includedCapabilities(limited)).toEqual(["cohortManagement"]);
+    expect(
+      includedCapabilities(
+        await db.plan.findUniqueOrThrow({ where: { id: "free" } }),
+      ),
+    ).toEqual([]);
     await db.organization.update({
       where: { id: org },
       data: { planId: limited.id },

@@ -1,3 +1,4 @@
+import { reserveSeat } from "./entitlements.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { OrgRole, Prisma } from "../generated/prisma/client.js";
 import { denied, IdentityError, requireFactor } from "./errors.js";
@@ -241,22 +242,6 @@ export async function acceptInvitation(tx: Tx, actor: Actor, token: string) {
     },
   });
   return { organizationId };
-}
-async function reserveSeat(
-  tx: Tx,
-  organizationId: string,
-  limit: number | null,
-) {
-  if (
-    limit !== null &&
-    (await tx.membership.count({ where: { organizationId, active: true } })) >=
-      limit
-  )
-    throw new IdentityError(
-      409,
-      "MEMBER_LIMIT",
-      "The organization has reached its member limit.",
-    );
 }
 export async function changeMember(
   tx: Tx,

@@ -62,7 +62,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByLabel("Organization name").fill("North Training");
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("status")).toContainText("Check your email");
+  await expect(page.locator("form").getByRole("status")).toContainText(
+    "Check your email",
+  );
   await page.goto(
     await verificationLink(request, email, "Verify your Proctara email"),
   );
@@ -101,7 +103,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.getByLabel("Email address").fill(guest);
       await invited.getByLabel("Password", { exact: true }).fill(password);
       await invited.getByRole("button", { name: "Create account" }).click();
-      await expect(invited.getByRole("status")).toContainText(
+      await expect(invited.locator("form").getByRole("status")).toContainText(
         "Check your email",
       );
       await invited.goto(

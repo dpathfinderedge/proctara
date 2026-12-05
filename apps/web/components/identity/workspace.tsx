@@ -154,7 +154,9 @@ export function WorkspacePanel({
         {workspace && (
           <p>
             {workspace.role === "admin" ? "Organization Admin" : workspace.role}{" "}
-            · {workspace.plan === "free" ? "Free plan" : workspace.plan}
+            {workspace.plan && (
+              <>· {workspace.plan === "free" ? "Free plan" : workspace.plan}</>
+            )}
           </p>
         )}
         {me.memberships.length > 0 && (
@@ -216,6 +218,22 @@ export function WorkspacePanel({
         {workspace?.role === "admin" && (
           <>
             <Invitations organizationId={workspace.id} userId={me.id} />
+            <Card>
+              <h2>Plan and usage</h2>
+              <p>
+                {workspace.memberCount} active members
+                {workspace.memberLimit === null
+                  ? ""
+                  : " of " + workspace.memberLimit}
+              </p>
+              <p>
+                Cohort management is{" "}
+                {workspace.capabilities.includes("cohortManagement")
+                  ? "included"
+                  : "unavailable on this plan"}
+                .
+              </p>
+            </Card>
             <Card>
               <h2>Workspace security</h2>
               <p>
