@@ -183,6 +183,7 @@ export function Access({ flow }: { flow: Flow }) {
       <button
         type="button"
         className="text-action"
+        disabled={hasInvite === null}
         onClick={() => setBackup(!backup)}
       >
         {backup ? "Use authenticator" : "Use a recovery code"}

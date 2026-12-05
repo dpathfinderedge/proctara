@@ -18,7 +18,7 @@ export default defineConfig({
     },
     {
       command:
-        "pnpm --filter @proctara/web exec next dev --hostname 127.0.0.1 --port 3100",
+        "pnpm --filter @proctara/web exec next start --hostname 127.0.0.1 --port 3100",
       url: "http://127.0.0.1:3100",
       env: { API_ORIGIN: "http://127.0.0.1:4100" },
       timeout: 120000,
