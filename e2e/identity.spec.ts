@@ -20,7 +20,7 @@ async function signIn(page: Page) {
       expect(response.status()).toBe(200);
       return response;
     }
-    const seconds = Number(response.headers()["retry-after"]);
+    const seconds = Number(response.headers()["x-retry-after"]);
     expect(Number.isFinite(seconds) && seconds >= 0 && seconds <= 60).toBe(
       true,
     );
