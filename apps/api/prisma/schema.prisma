@@ -124,9 +124,11 @@ model Membership {
   organization Organization @relation(fields: [organizationId], references: [id])
   role OrgRole
   active Boolean @default(true)
+  removedAt DateTime?
   createdAt DateTime @default(now())
   @@unique([organizationId, userId])
   @@index([userId, active])
+  @@index([organizationId, id])
 }
 
 model PlatformPrivilege {

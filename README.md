@@ -39,6 +39,12 @@ Migration `20261204000100_identity` adds provider identity tables, memberships, 
 
 Platform bootstrap is an operator-only command. With specific owner authorization for the target environment, run `pnpm --filter @proctara/api exec node dist/identity/bootstrap.js --grant-first-platform-admin <verified-email>` for an active account already enrolled in 2FA. It records the grant, revokes prior sessions, and refuses additional bootstraps. Platform and enforced administrator access require second-factor proof on the current session. Organization roles never grant platform privileges.
 
+## Member administration (M03 first slice)
+
+Organization admins can open `/workspace/members` to search by name/email, filter by role/status, page through members and inspect membership details. Role changes, suspension, reactivation and removal require confirmation. Removal retains the membership identifier and history, immediately blocks that organization's access, and requires a fresh matching invitation to rejoin. Suspension can be reversed without an invitation. Both reactivation and rejoining enforce active-seat limits. Other organization memberships remain available.
+
+Migration `20261205000100_member_removal` adds nullable `removedAt`, a constraint preventing removed memberships from being active, and a tenant/pagination index. It does not delete or backfill member records. Retain the column on application rollback and forward-fix; deploy the migration before the new API. Assessment ownership does not exist at this milestone: when M04 introduces it, member changes must check active assessment/exam ownership before removal or incompatible role changes. Cohorts, broader organization settings, private R2 assets and the full audit log remain subsequent M03 slices.
+
 ## Hosted services
 
 Vercel serves the web app with a server-side API origin. Railway runs the API and worker as separate processes with `pnpm --filter @proctara/api start` and `start:worker`, and supplies Redis. Set the exact HTTPS web origin and distinct database and Redis credentials per environment. Use isolated Neon databases for staging and production and a direct migration connection where required. Cloudflare DNS maps the approved application domains. Private R2 buckets and scoped credentials, Resend sender verification and sandbox delivery, Paystack test keys and signed webhooks, and Sentry DSNs with redaction require configuration during their respective integrations. No hosted resources or live credentials are required for local setup.
