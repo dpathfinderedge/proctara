@@ -3,7 +3,13 @@ import helmet from "helmet";
 import cors from "cors";
 import { logger } from "./logger.js";
 import { openApi } from "./openapi.js";
-export function createApp(origin: string, checkReadiness: () => Promise<void>) {
+import { IdentityError } from "./identity/errors.js";
+import { ZodError } from "zod";
+export function createApp(
+  origin: string,
+  checkReadiness: () => Promise<void>,
+  identity?: express.Router,
+) {
   const app = express();
   app.disable("x-powered-by");
   app.use(
@@ -27,6 +33,7 @@ export function createApp(origin: string, checkReadiness: () => Promise<void>) {
     );
     next();
   });
+  if (identity) app.use(identity);
   app.get("/api/v1/health", (_req, res) => {
     res.json({ data: { status: "ok" } });
   });
@@ -55,6 +62,26 @@ export function createApp(origin: string, checkReadiness: () => Promise<void>) {
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) {
       next(error);
+      return;
+    }
+    if (error instanceof IdentityError) {
+      res
+        .status(error.status)
+        .json({ error: { code: error.code, message: error.message } });
+      return;
+    }
+    if (
+      error instanceof ZodError ||
+      (error instanceof SyntaxError &&
+        "status" in error &&
+        error.status === 400)
+    ) {
+      res.status(400).json({
+        error: {
+          code: "INVALID_INPUT",
+          message: "Check the submitted fields.",
+        },
+      });
       return;
     }
     logger.error("Request failed");

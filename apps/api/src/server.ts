@@ -3,11 +3,17 @@ import { readEnvironment } from "./config.js";
 import { services } from "./services.js";
 import { logger } from "./logger.js";
 import { onShutdown } from "./shutdown.js";
+import { identityRoutes } from "./identity/routes.js";
 const env = readEnvironment();
 const dependencies = services(env);
-const server = createApp(env.WEB_ORIGIN, dependencies.ready).listen(
-  env.PORT,
-  () => logger.info({ port: env.PORT }, "API listening"),
+const app = createApp(
+  env.WEB_ORIGIN,
+  dependencies.ready,
+  identityRoutes(dependencies.db, env),
+);
+app.set("trust proxy", env.TRUSTED_PROXY_CIDRS);
+const server = app.listen(env.PORT, () =>
+  logger.info({ port: env.PORT }, "API listening"),
 );
 onShutdown(async () => {
   try {

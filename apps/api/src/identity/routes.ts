@@ -1,0 +1,314 @@
+import { includedCapabilities } from "./entitlements.js";
+import express, { type Request } from "express";
+import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
+import { z } from "zod";
+import {
+  organizationInput,
+  invitationInput,
+  membershipInput,
+} from "@proctara/contracts";
+import type { PrismaClient } from "../generated/prisma/client.js";
+import type { Environment } from "../config.js";
+import { createIdentity } from "./auth.js";
+import {
+  principal,
+  requirePlatform,
+  workspace,
+  provision,
+  audit,
+  acceptInvitation,
+  issueInvitation,
+  invitationFields,
+  changeMember,
+  type Actor,
+  type Tx,
+} from "./tenancy.js";
+import { denied, IdentityError, requireFactor } from "./errors.js";
+const page = z.strictObject({ after: z.string().max(128).optional() });
+function windowOf(req: Request) {
+  const { after } = page.parse(req.query);
+  return {
+    take: 51,
+    orderBy: { id: "asc" as const },
+    ...(after ? { where: { id: { gt: after } } } : {}),
+  };
+}
+function paged<T extends { id: string }>(items: T[]) {
+  return {
+    items: items.slice(0, 50),
+    next: items.length > 50 ? items[49]?.id : null,
+  };
+}
+export function identityRoutes(db: PrismaClient, env: Environment) {
+  const auth = createIdentity(db, env);
+  const router = express.Router();
+  router.use(["/api/auth", "/api/v1/identity"], (req, res, next) => {
+    // Replace the inbound header with the address resolved by Express against configured ingress peers.
+    delete req.headers["x-proctara-client-ip"];
+    if (req.ip) req.headers["x-proctara-client-ip"] = req.ip;
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    if (
+      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+      req.headers.origin !== env.WEB_ORIGIN
+    ) {
+      next(
+        new IdentityError(
+          403,
+          "ORIGIN_DENIED",
+          "Request origin is unavailable.",
+        ),
+      );
+      return;
+    }
+    next();
+  });
+  router.all("/api/auth/*splat", toNodeHandler(auth));
+  const api = express.Router();
+  router.use("/api/v1/identity", api);
+  api.use(express.json({ limit: "16kb" }));
+  type Operation = (tx: Tx, actor: Actor, request: Request) => Promise<unknown>;
+  function route(
+    method: "get" | "post" | "patch" | "delete",
+    path: string,
+    operation: Operation,
+  ) {
+    api[method](path, async (req, res) => {
+      const session = await auth.api.getSession({
+        headers: fromNodeHeaders(req.headers),
+      });
+      if (!session)
+        throw new IdentityError(
+          401,
+          "SIGN_IN_REQUIRED",
+          "Sign in to continue.",
+        );
+      const result = await db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Session" WHERE id=${session.session.id} FOR UPDATE`;
+        const actor = await principal(tx, session.session.id);
+        if (
+          (path.startsWith("/invitations") ||
+            path.startsWith("/members") ||
+            (path === "/workspace" && method === "patch")) &&
+          req.header("X-Proctara-Workspace") !== actor.activeOrganizationId
+        )
+          throw new IdentityError(
+            409,
+            "CONTEXT_CHANGED",
+            "Reload to confirm the active workspace.",
+          );
+        return operation(tx, actor, req);
+      });
+      res.json({ data: result });
+    });
+  }
+  route("get", "/me", async (tx, a, req) => {
+    const pagination = windowOf(req);
+    const memberships = await tx.membership.findMany({
+      ...pagination,
+      where: { ...pagination.where, userId: a.user.id, active: true },
+      select: {
+        id: true,
+        role: true,
+        organization: { select: { id: true, name: true } },
+      },
+    });
+    return {
+      id: a.user.id,
+      name: a.user.name,
+      email: a.user.email,
+      twoFactorEnabled: a.user.twoFactorEnabled,
+      secondFactorVerified: a.secondFactorVerified,
+      platform: !!a.user.privilege,
+      optionalNotices: a.user.optionalNotices,
+      activeOrganizationId: a.activeOrganizationId,
+      nextMembership: paged(memberships).next,
+      memberships: memberships.slice(0, 50).map((m) => ({
+        ...m.organization,
+        role: m.role,
+      })),
+    };
+  });
+  route("post", "/organizations", async (tx, a, req) => {
+    const input = organizationInput.parse(req.body);
+    return provision(tx, a, input.name, input.registrationKey);
+  });
+  route("post", "/context", async (tx, a, req) => {
+    const { organizationId } = z
+      .strictObject({ organizationId: z.uuid() })
+      .parse(req.body);
+    await workspace(tx, a, organizationId);
+    await tx.session.update({
+      where: { id: a.id },
+      data: { activeOrganizationId: organizationId },
+    });
+    return { organizationId };
+  });
+  route("get", "/workspace", async (tx, a) => {
+    const m = await workspace(tx, a, a.activeOrganizationId);
+    const org = m.organization;
+    return {
+      id: org.id,
+      name: org.name,
+      role: m.role,
+      plan: m.role === "admin" ? org.planId : null,
+      capabilities: m.role === "admin" ? includedCapabilities(org.plan) : [],
+      requireAdminMfa: org.requireAdminMfa,
+      memberCount:
+        m.role === "admin"
+          ? await tx.membership.count({
+              where: { organizationId: org.id, active: true },
+            })
+          : null,
+      memberLimit: m.role === "admin" ? org.plan.memberLimit : null,
+    };
+  });
+  route("patch", "/workspace", async (tx, a, req) => {
+    const input = z
+      .strictObject({ requireAdminMfa: z.boolean() })
+      .parse(req.body);
+    const m = await workspace(tx, a, a.activeOrganizationId, true);
+    if (!a.user.twoFactorEnabled || !a.secondFactorVerified)
+      throw requireFactor();
+    await tx.organization.update({
+      where: { id: m.organizationId },
+      data: input,
+    });
+    await audit(
+      tx,
+      a.user.id,
+      m.organizationId,
+      "organization.security.updated",
+      m.organizationId,
+    );
+    return input;
+  });
+  route("get", "/members", async (tx, a, req) => {
+    const m = await workspace(tx, a, a.activeOrganizationId, true);
+    const pagination = windowOf(req);
+    return paged(
+      await tx.membership.findMany({
+        ...pagination,
+        where: { ...pagination.where, organizationId: m.organizationId },
+        select: {
+          id: true,
+          role: true,
+          active: true,
+          user: { select: { name: true, email: true } },
+        },
+      }),
+    );
+  });
+  route("patch", "/members/:id", async (tx, a, req) =>
+    changeMember(
+      tx,
+      a,
+      z.uuid().parse(req.params.id),
+      membershipInput.parse(req.body),
+    ),
+  );
+  route("get", "/invitations", async (tx, a, req) => {
+    const m = await workspace(tx, a, a.activeOrganizationId, true);
+    const pagination = windowOf(req);
+    return paged(
+      await tx.invitation.findMany({
+        ...pagination,
+        where: {
+          ...pagination.where,
+          organizationId: m.organizationId,
+          closedAt: null,
+        },
+        select: invitationFields,
+      }),
+    );
+  });
+  route("post", "/invitations", async (tx, a, req) => {
+    const input = invitationInput.parse(req.body);
+    return issueInvitation(tx, env, a, input.email, input.role);
+  });
+  route("post", "/invitations/:id/resend", async (tx, a, req) => {
+    const m = await workspace(tx, a, a.activeOrganizationId, true);
+    const row = await tx.invitation.findFirst({
+      where: {
+        id: z.uuid().parse(req.params.id),
+        organizationId: m.organizationId,
+        closedAt: null,
+      },
+    });
+    if (!row) throw denied();
+    return issueInvitation(tx, env, a, row.email, row.role, row.id);
+  });
+  route("delete", "/invitations/:id", async (tx, a, req) => {
+    const m = await workspace(tx, a, a.activeOrganizationId, true);
+    const id = z.uuid().parse(req.params.id);
+    const result = await tx.invitation.updateMany({
+      where: { organizationId: m.organizationId, id, closedAt: null },
+      data: { closedAt: new Date() },
+    });
+    if (!result.count) throw denied();
+    await audit(tx, a.user.id, m.organizationId, "invitation.revoked", id);
+    return { id };
+  });
+  route("post", "/accept", async (tx, a, req) =>
+    acceptInvitation(
+      tx,
+      a,
+      z
+        .strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })
+        .parse(req.body).token,
+    ),
+  );
+  route("get", "/platform", async (_tx, a) => {
+    requirePlatform(a);
+    return { name: "Platform administration" };
+  });
+  route("get", "/sessions", async (tx, a) => {
+    const rows = await tx.session.findMany({
+      where: { userId: a.user.id, expiresAt: { gt: new Date() } },
+      take: 100,
+      orderBy: { createdAt: "desc" },
+      select: { id: true, createdAt: true, userAgent: true },
+    });
+    return rows.map((r) => ({ ...r, current: r.id === a.id }));
+  });
+  route("delete", "/sessions/:id", async (tx, a, req) => {
+    const id = z.string().max(128).parse(req.params.id);
+    const removed = await tx.session.deleteMany({
+      where: { id, userId: a.user.id },
+    });
+    if (!removed.count) throw denied();
+    await audit(tx, a.user.id, null, "session.revoked", id);
+    return { id };
+  });
+  route("get", "/notices", async (tx, a, req) => {
+    const pagination = windowOf(req);
+    return paged(
+      await tx.notice.findMany({
+        ...pagination,
+        where: { ...pagination.where, userId: a.user.id },
+        select: { id: true, message: true, readAt: true, createdAt: true },
+      }),
+    );
+  });
+  route("post", "/notices/:id/read", async (tx, a, req) => {
+    const id = z.uuid().parse(req.params.id);
+    if (
+      !(
+        await tx.notice.updateMany({
+          where: { id, userId: a.user.id },
+          data: { readAt: new Date() },
+        })
+      ).count
+    )
+      throw denied();
+    return { id };
+  });
+  route("patch", "/preferences", async (tx, a, req) => {
+    const prefs = z
+      .strictObject({ optionalNotices: z.boolean() })
+      .parse(req.body);
+    await tx.user.update({ where: { id: a.user.id }, data: prefs });
+    return prefs;
+  });
+  return router;
+}

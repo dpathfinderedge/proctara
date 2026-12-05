@@ -37,6 +37,10 @@ export default async function Home() {
           {ready ? "Available" : "Unavailable"}
         </span>
       </Card>
+      <nav className="entry-links" aria-label="Account">
+        <Link href="/login">Sign in</Link>
+        <Link href="/register">Create an organization</Link>
+      </nav>
       {process.env.NODE_ENV === "development" && (
         <Link className="preview-link" href="/preview/admin">
           Explore development shells

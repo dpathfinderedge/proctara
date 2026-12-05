@@ -1,0 +1,226 @@
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
+import { randomUUID, createHmac } from "node:crypto";
+const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
+async function signIn(page: Page) {
+  // CI browsers share an IP. Respect the real limiter instead of disabling it.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const pending = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/auth/sign-in/email") &&
+        response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const response = await pending;
+    if (response.status() !== 429) {
+      expect(response.status()).toBe(200);
+      return response;
+    }
+    const seconds = Number(response.headers()["x-retry-after"]);
+    expect(Number.isFinite(seconds) && seconds >= 0 && seconds <= 60).toBe(
+      true,
+    );
+    await page.waitForTimeout((seconds + 1) * 1000);
+  }
+  throw new Error(
+    "Sign-in remained rate limited after the server retry delay.",
+  );
+}
+function authenticatorCode(secret: string) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bits = [...secret]
+    .map((c) => alphabet.indexOf(c).toString(2).padStart(5, "0"))
+    .join("");
+  const key = Buffer.from(
+    (bits.match(/.{8}/g) ?? []).map((v) => parseInt(v, 2)),
+  );
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const hash = createHmac("sha1", key).update(counter).digest();
+  const offset = (hash.at(-1) ?? 0) & 15;
+  return String((hash.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(
+    6,
+    "0",
+  );
+}
+async function verificationLink(
+  request: APIRequestContext,
+  email: string,
+  subject: string,
+) {
+  let url = "";
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get(mailOrigin + "/api/v1/messages");
+        const inbox = await res.json();
+        const msg = inbox.messages.find(
+          (m: { To: { Address: string }[]; Subject: string }) =>
+            m.Subject === subject && m.To.some((x) => x.Address === email),
+        );
+        if (!msg) return false;
+        const detail = await request.get(
+          mailOrigin + "/api/v1/message/" + msg.ID,
+        );
+        const text = (await detail.json()).Text;
+        url = String(text).match(/https?:\/\/[^\s]+/u)?.[0] ?? "";
+        return !!url;
+      },
+      { timeout: 45000, intervals: [500, 1000, 2000] },
+    )
+    .toBe(true);
+  return url;
+}
+test("register, verify by email, provision Free, sign out and recover", async ({
+  page,
+  request,
+  browser,
+}, info) => {
+  test.setTimeout(300000);
+  const email = randomUUID() + "@example.test";
+  const password = "Training-" + randomUUID();
+  await page.goto("/workspace");
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goto("/register");
+  await page.getByLabel("Your name").fill("Training Admin");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Organization name").fill("North Training");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.locator("form").getByRole("status")).toContainText(
+    "Check your email",
+  );
+  await page.goto(
+    await verificationLink(request, email, "Verify your Proctara email"),
+  );
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await signIn(page);
+  await expect(page).toHaveURL(/\/workspace$/);
+  await page.getByRole("button", { name: "Create Free workspace" }).click();
+  await expect(
+    page.getByRole("heading", { name: "North Training" }),
+  ).toBeVisible();
+  await expect(page.getByText(/Organization Admin · Free plan/)).toBeVisible();
+  await expect(page.getByText("No pending invitations.")).toBeVisible();
+  for (const appearance of ["dark", "light"]) {
+    await page.getByLabel("Appearance").selectOption(appearance);
+    await expect(page.locator("html")).toHaveClass(new RegExp(appearance));
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: test
+        .info()
+        .outputPath("organization-workspace-" + appearance + ".png"),
+      fullPage: true,
+    });
+  }
+  if (info.project.name === "desktop") {
+    const guest = randomUUID() + "@example.test";
+    await page.getByLabel("Invitee email").fill(guest);
+    await page.getByLabel("Organization role").selectOption("instructor");
+    await page.getByRole("button", { name: "Send invitation" }).click();
+    const link = await verificationLink(
+      request,
+      guest,
+      "Invitation to North Training",
+    );
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:3100",
+    });
+    try {
+      const invited = await context.newPage();
+      invited.setDefaultTimeout(15000);
+      await invited.goto(link);
+      await invited.getByRole("link", { name: "Create an account" }).click();
+      await invited.getByLabel("Your name").fill("Training Instructor");
+      await invited.getByLabel("Email address").fill(guest);
+      await invited.getByLabel("Password", { exact: true }).fill(password);
+      await invited.getByRole("button", { name: "Create account" }).click();
+      await expect(invited.locator("form").getByRole("status")).toContainText(
+        "Check your email",
+      );
+      await invited.goto(
+        await verificationLink(request, guest, "Verify your Proctara email"),
+      );
+      await invited.getByLabel("Email address").fill(guest);
+      await invited.getByLabel("Password", { exact: true }).fill(password);
+      await signIn(invited);
+      await expect(invited).toHaveURL(/\/join$/);
+      await invited.getByRole("button", { name: "Accept invitation" }).click();
+      await expect(
+        invited.getByRole("heading", { name: "North Training" }),
+      ).toBeVisible();
+      await expect(
+        invited.getByRole("button", { name: "Send invitation" }),
+      ).toHaveCount(0);
+      await invited
+        .getByText("Create an organization", { exact: true })
+        .click();
+      await invited
+        .getByLabel("Organization name")
+        .fill("Independent Training");
+      await invited
+        .getByRole("button", { name: "Create Free workspace" })
+        .click();
+      await expect(
+        invited.getByRole("heading", { name: "Independent Training" }),
+      ).toBeVisible();
+      await invited
+        .getByLabel("Organization", { exact: true })
+        .selectOption({ label: "North Training · instructor" });
+      await invited.getByRole("button", { name: "Open workspace" }).click();
+      await expect(
+        invited.getByRole("heading", { name: "North Training" }),
+      ).toBeVisible();
+    } finally {
+      await context.close();
+    }
+    await page.goto("/account");
+    const factor = page.locator('[data-slot="card"]').filter({
+      has: page.getByRole("heading", { name: "Two-factor authentication" }),
+    });
+    await factor.getByLabel("Current password").fill(password);
+    await factor.getByRole("button", { name: "Set up authenticator" }).click();
+    const secret = await factor.locator("code").first().innerText();
+    const backup = await factor.locator("li code").first().innerText();
+    await factor
+      .getByLabel("Authenticator code")
+      .fill(authenticatorCode(secret));
+    await factor.getByRole("button", { name: "Verify authenticator" }).click();
+    await expect(page).toHaveURL(/\/workspace$/);
+    await page.getByRole("button", { name: "Require admin 2FA" }).click();
+    await expect(
+      page.getByText("Administrator two-factor authentication is required."),
+    ).toBeVisible();
+    await page.goto("/account");
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await signIn(page);
+    await expect(page).toHaveURL(/\/challenge$/);
+    await page.getByRole("button", { name: "Use a recovery code" }).click();
+    await page.getByLabel("Recovery code").fill(backup);
+    await page.getByRole("button", { name: "Verify", exact: true }).click();
+    await expect(page).toHaveURL(/\/workspace$/);
+  }
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goto("/forgot-password");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await page.goto(
+    await verificationLink(request, email, "Reset your Proctara password"),
+  );
+  await page.getByLabel("New password").fill("Renewed-" + randomUUID());
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+});

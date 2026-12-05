@@ -11,7 +11,7 @@
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
     "test": "vitest run tests/app.test.ts",
-    "test:services": "vitest run tests/services.test.ts",
+    "test:services": "vitest run tests/services.test.ts tests/identity.test.ts",
     "db:generate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
     "db:migrate": "prisma migrate dev"
@@ -27,7 +27,10 @@
     "helmet": "^8",
     "ioredis": "^5",
     "pino": "^10",
-    "zod": "^4"
+    "zod": "^4",
+    "better-auth": "1.7.29",
+    "@better-auth/prisma-adapter": "1.7.29",
+    "nodemailer": "^7.0.13"
   },
   "devDependencies": {
     "@types/cors": "^2",
@@ -36,6 +39,7 @@
     "prisma": "^7",
     "supertest": "^7",
     "tsx": "^4",
-    "vitest": "^4"
+    "vitest": "^4",
+    "@types/nodemailer": "^7"
   }
 }

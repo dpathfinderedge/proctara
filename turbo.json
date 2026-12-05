@@ -1,6 +1,12 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "globalEnv": [
+    "AUTH_SECRET",
+    "TRUSTED_PROXY_CIDRS",
+    "MAIL_MODE",
+    "MAIL_FROM",
+    "MAILPIT_PORT",
+    "RESEND_API_KEY",
     "NODE_ENV",
     "DATABASE_URL",
     "REDIS_URL",
