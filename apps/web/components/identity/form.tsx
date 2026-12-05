@@ -60,29 +60,31 @@ export function ActionForm({
       onSubmit={handleSubmit(send)}
       noValidate
     >
-      {fields.map((f) => (
-        <label key={f.name}>
-          {f.label}
-          <input
-            {...register(f.name)}
-            disabled={!isReady}
-            type={f.type ?? "text"}
-            autoComplete={f.complete ?? "off"}
-            aria-invalid={!!errors[f.name]}
-          />
-          {errors[f.name] && (
-            <small>
-              {String(errors[f.name]?.message ?? "Check this field.")}
-            </small>
-          )}
-        </label>
-      ))}
-      {children}
-      <button type="submit" disabled={!isReady || isSubmitting}>
-        {isSubmitting ? "Working…" : submit}
-      </button>
-      {error && <p role="alert">{error}</p>}
-      {feedback && <p role="status">{feedback}</p>}
+      <fieldset className="contents" disabled={!isReady || isSubmitting}>
+        {fields.map((f) => (
+          <label key={f.name}>
+            {f.label}
+            <input
+              {...register(f.name)}
+              disabled={!isReady}
+              type={f.type ?? "text"}
+              autoComplete={f.complete ?? "off"}
+              aria-invalid={!!errors[f.name]}
+            />
+            {errors[f.name] && (
+              <small>
+                {String(errors[f.name]?.message ?? "Check this field.")}
+              </small>
+            )}
+          </label>
+        ))}
+        {children}
+        <button type="submit" disabled={!isReady || isSubmitting}>
+          {isSubmitting ? "Working…" : submit}
+        </button>
+        {error && <p role="alert">{error}</p>}
+        {feedback && <p role="status">{feedback}</p>}
+      </fieldset>
     </form>
   );
 }
