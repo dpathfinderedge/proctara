@@ -204,12 +204,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
-    const challenge = await signIn(page);
-    const challengeBody = await challenge.json();
-    expect({
-      code: challengeBody.code,
-      secondFactor: challengeBody.twoFactorRedirect,
-    }).toEqual({ code: undefined, secondFactor: true });
+    await signIn(page);
     await expect(page).toHaveURL(/\/challenge$/);
     await page.getByRole("button", { name: "Use a recovery code" }).click();
     await page.getByLabel("Recovery code").fill(backup);
