@@ -1,6 +1,35 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
 import { randomUUID, createHmac } from "node:crypto";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
+async function signIn(page: Page) {
+  // CI browsers share an IP. Respect the real limiter instead of disabling it.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const pending = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/auth/sign-in/email") &&
+        response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const response = await pending;
+    if (response.status() !== 429) {
+      expect(response.status()).toBe(200);
+      return response;
+    }
+    const seconds = Number(response.headers()["retry-after"]);
+    expect(Number.isFinite(seconds) && seconds >= 0 && seconds <= 60).toBe(
+      true,
+    );
+    await page.waitForTimeout((seconds + 1) * 1000);
+  }
+  throw new Error(
+    "Sign-in remained rate limited after the server retry delay.",
+  );
+}
 function authenticatorCode(secret: string) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = [...secret]
@@ -51,7 +80,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
   request,
   browser,
 }, info) => {
-  test.setTimeout(180000);
+  test.setTimeout(300000);
   const email = randomUUID() + "@example.test";
   const password = "Training-" + randomUUID();
   await page.goto("/workspace");
@@ -70,17 +99,29 @@ test("register, verify by email, provision Free, sign out and recover", async ({
   );
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signIn(page);
   await expect(page).toHaveURL(/\/workspace$/);
   await page.getByRole("button", { name: "Create Free workspace" }).click();
   await expect(
     page.getByRole("heading", { name: "North Training" }),
   ).toBeVisible();
   await expect(page.getByText(/Organization Admin · Free plan/)).toBeVisible();
-  await page.screenshot({
-    path: test.info().outputPath("organization-workspace.png"),
-    fullPage: true,
-  });
+  await expect(page.getByText("No pending invitations.")).toBeVisible();
+  for (const appearance of ["dark", "light"]) {
+    await page.getByLabel("Appearance").selectOption(appearance);
+    await expect(page.locator("html")).toHaveClass(new RegExp(appearance));
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: test
+        .info()
+        .outputPath("organization-workspace-" + appearance + ".png"),
+      fullPage: true,
+    });
+  }
   if (info.project.name === "desktop") {
     const guest = randomUUID() + "@example.test";
     await page.getByLabel("Invitee email").fill(guest);
@@ -111,7 +152,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       );
       await invited.getByLabel("Email address").fill(guest);
       await invited.getByLabel("Password", { exact: true }).fill(password);
-      await invited.getByRole("button", { name: "Sign in" }).click();
+      await signIn(invited);
       await expect(invited).toHaveURL(/\/join$/);
       await invited.getByRole("button", { name: "Accept invitation" }).click();
       await expect(
@@ -163,14 +204,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
-    const challengeResponse = page.waitForResponse(
-      (response) =>
-        response.url().endsWith("/api/auth/sign-in/email") &&
-        response.request().method() === "POST",
-    );
-    await page.getByRole("button", { name: "Sign in" }).click();
-    const challenge = await challengeResponse;
-    expect(challenge.status()).toBe(200);
+    const challenge = await signIn(page);
     const challengeBody = await challenge.json();
     expect({
       code: challengeBody.code,
