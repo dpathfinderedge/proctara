@@ -6,6 +6,7 @@ import {
   organizationInput,
   invitationInput,
   membershipInput,
+  memberQuery,
 } from "@proctara/contracts";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import type { Environment } from "../config.js";
@@ -24,6 +25,7 @@ import {
   type Tx,
 } from "./tenancy.js";
 import { denied, IdentityError, requireFactor } from "./errors.js";
+import { listMembers, memberDetails, removeMember } from "./members.js";
 const page = z.strictObject({ after: z.string().max(128).optional() });
 function windowOf(req: Request) {
   const { after } = page.parse(req.query);
@@ -184,21 +186,14 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
     return input;
   });
   route("get", "/members", async (tx, a, req) => {
-    const m = await workspace(tx, a, a.activeOrganizationId, true);
-    const pagination = windowOf(req);
-    return paged(
-      await tx.membership.findMany({
-        ...pagination,
-        where: { ...pagination.where, organizationId: m.organizationId },
-        select: {
-          id: true,
-          role: true,
-          active: true,
-          user: { select: { name: true, email: true } },
-        },
-      }),
-    );
+    return listMembers(tx, a, memberQuery.parse(req.query));
   });
+  route("get", "/members/:id", async (tx, a, req) =>
+    memberDetails(tx, a, z.uuid().parse(req.params.id)),
+  );
+  route("delete", "/members/:id", async (tx, a, req) =>
+    removeMember(tx, a, z.uuid().parse(req.params.id)),
+  );
   route("patch", "/members/:id", async (tx, a, req) =>
     changeMember(
       tx,

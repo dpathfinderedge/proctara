@@ -14,6 +14,36 @@ export const invitationInput = z.strictObject({
 export const membershipInput = z
   .strictObject({ role: orgRole.optional(), active: z.boolean().optional() })
   .refine((v) => Object.keys(v).length > 0);
+export const memberQuery = z.strictObject({
+  q: z.string().trim().max(100).optional(),
+  role: orgRole.optional(),
+  status: z.enum(["active", "suspended", "removed"]).optional(),
+  after: z.uuid().optional(),
+});
+export const memberResponse = z.object({
+  id: z.uuid(),
+  role: orgRole,
+  active: z.boolean(),
+  removedAt: z.string().nullable(),
+  createdAt: z.string(),
+  user: z.object({ name: z.string(), email: z.email() }),
+});
+export const memberListResponse = z.object({
+  items: z.array(memberResponse),
+  next: z.string().nullable(),
+  total: z.number().int(),
+  roles: z.object({
+    admin: z.number(),
+    instructor: z.number(),
+    learner: z.number(),
+  }),
+});
+export const memberDetailResponse = z.object({
+  member: memberResponse,
+  activity: z.array(
+    z.object({ id: z.string(), action: z.string(), createdAt: z.string() }),
+  ),
+});
 export const meResponse = z.object({
   id: z.string(),
   name: z.string(),

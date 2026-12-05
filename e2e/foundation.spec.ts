@@ -15,7 +15,7 @@ test("live dependency status and persisted appearance", async ({ page }) => {
     });
   }
 });
-test("development shell navigation", async ({ page }) => {
+test("production excludes development shell previews", async ({ page }) => {
   for (const context of [
     "admin",
     "instructor",
@@ -25,20 +25,10 @@ test("development shell navigation", async ({ page }) => {
     "auth",
     "public",
   ]) {
-    await page.goto("/preview/" + context);
+    const response = await page.goto("/preview/" + context);
+    expect(response?.status()).toBe(404);
     await expect(
       page.getByRole("heading", { name: "Shell preview" }),
-    ).toBeVisible();
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
-    if (context === "admin") {
-      await page.screenshot({
-        path: test.info().outputPath("workspace.png"),
-        fullPage: true,
-      });
-    }
+    ).toHaveCount(0);
   }
 });

@@ -6,6 +6,8 @@ import {
   meResponse,
   workspaceResponse,
   errorResponse,
+  memberListResponse,
+  memberDetailResponse,
 } from "@proctara/contracts";
 const id = z.object({ id: z.string() });
 const org = z.object({ organizationId: z.string() });
@@ -47,19 +49,14 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     org,
     z.object({ token: z.string() }),
   ],
+  ["members", "get", "List workspace members", memberListResponse],
   [
-    "members",
+    "members/{id}",
     "get",
-    "List workspace members",
-    page(
-      z.object({
-        id: z.string(),
-        role: z.string(),
-        active: z.boolean(),
-        user: z.object({ name: z.string(), email: z.email() }),
-      }),
-    ),
+    "Member details and recent membership activity",
+    memberDetailResponse,
   ],
+  ["members/{id}", "delete", "Remove membership while retaining history", id],
   [
     "members/{id}",
     "patch",
@@ -145,6 +142,15 @@ for (const [path, method, summary, output, input] of routes) {
       required: false,
       schema: { type: "string" },
     });
+  if (path === "members" && method === "get") {
+    for (const name of ["q", "role", "status"])
+      parameters.push({
+        name,
+        in: "query",
+        required: false,
+        schema: { type: "string" },
+      });
+  }
   ops[method] = {
     summary,
     description:

@@ -180,6 +180,84 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(
         invited.getByRole("heading", { name: "North Training" }),
       ).toBeVisible();
+      await page.goto("/workspace/members");
+      await page.getByLabel("Search name or email").fill(guest);
+      await page.getByRole("button", { name: "Apply filters" }).click();
+      await expect(page.getByText("1 matching members")).toBeVisible();
+      for (const appearance of ["dark", "light"]) {
+        await page.getByLabel("Appearance").selectOption(appearance);
+        await expect(page.locator("html")).toHaveClass(new RegExp(appearance));
+        await page.screenshot({
+          path: test.info().outputPath("members-" + appearance + ".png"),
+          fullPage: true,
+        });
+      }
+      await page
+        .getByRole("link", { name: "Training Instructor", exact: true })
+        .click();
+      await page.getByLabel("Organization role").selectOption("learner");
+      await page.getByRole("button", { name: "Review role change" }).click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Confirm change" })
+        .click();
+      await expect(
+        page.getByText("Learner · Active", { exact: true }),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Suspend member", exact: true })
+        .click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Confirm change" })
+        .click();
+      await expect(
+        page.getByText("Learner · Suspended", { exact: true }),
+      ).toBeVisible();
+      expect(
+        (await invited.request.get("/api/v1/identity/workspace")).status(),
+      ).toBe(403);
+      await page
+        .getByRole("button", { name: "Reactivate member", exact: true })
+        .click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Confirm change" })
+        .click();
+      await expect(
+        page.getByText("Learner · Active", { exact: true }),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Remove member", exact: true })
+        .click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Cancel", exact: true })
+        .click();
+      await expect(
+        page.getByText("Learner · Active", { exact: true }),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Remove member", exact: true })
+        .click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Confirm change" })
+        .click();
+      await expect(
+        page.getByText("Learner · Removed", { exact: true }),
+      ).toBeVisible();
+      expect(
+        (await invited.request.get("/api/v1/identity/workspace")).status(),
+      ).toBe(403);
+      await invited.goto("/workspace");
+      await invited
+        .getByLabel("Organization", { exact: true })
+        .selectOption({ label: "Independent Training · admin" });
+      await invited.getByRole("button", { name: "Open workspace" }).click();
+      await expect(
+        invited.getByRole("heading", { name: "Independent Training" }),
+      ).toBeVisible();
     } finally {
       await context.close();
     }
@@ -210,6 +288,42 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     await page.getByLabel("Recovery code").fill(backup);
     await page.getByRole("button", { name: "Verify", exact: true }).click();
     await expect(page).toHaveURL(/\/workspace$/);
+  }
+  if (info.project.name === "mobile") {
+    await page.goto("/workspace/members");
+    await expect(
+      page.getByRole("link", { name: "Training Admin", exact: true }),
+    ).toBeVisible();
+    for (const appearance of ["dark", "light"]) {
+      await page.getByLabel("Appearance").selectOption(appearance);
+      await expect(page.locator("html")).toHaveClass(new RegExp(appearance));
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      await page.screenshot({
+        path: test.info().outputPath("members-" + appearance + ".png"),
+        fullPage: true,
+      });
+    }
+    await page
+      .getByRole("link", { name: "Training Admin", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Remove member", exact: true })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Confirm change" })
+      .click();
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveText(
+      "Keep at least one active administrator.",
+    );
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
   }
   await page.goto("/account");
   await page.getByRole("button", { name: "Sign out", exact: true }).click();

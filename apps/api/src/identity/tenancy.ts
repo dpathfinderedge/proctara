@@ -209,16 +209,23 @@ export async function acceptInvitation(tx: Tx, actor: Actor, token: string) {
   const existing = await tx.membership.findUnique({
     where: { organizationId_userId: { organizationId, userId: actor.user.id } },
   });
-  if (existing && !existing.active) throw denied();
-  if (!existing) {
+  if (existing && !existing.active && !existing.removedAt) throw denied();
+  if (!existing || existing.removedAt) {
     const org = await tx.organization.findUniqueOrThrow({
       where: { id: organizationId },
       include: { plan: true },
     });
     await reserveSeat(tx, organizationId, org.plan.memberLimit);
-    await tx.membership.create({
-      data: { organizationId, userId: actor.user.id, role: invite.role },
-    });
+    if (existing) {
+      await tx.membership.update({
+        where: { id: existing.id },
+        data: { active: true, removedAt: null, role: invite.role },
+      });
+    } else {
+      await tx.membership.create({
+        data: { organizationId, userId: actor.user.id, role: invite.role },
+      });
+    }
   }
   await tx.invitation.update({
     where: { id: invite.id },
@@ -255,6 +262,12 @@ export async function changeMember(
     where: { organizationId, id },
   });
   if (!target) throw denied();
+  if (target.removedAt)
+    throw new IdentityError(
+      409,
+      "MEMBER_REMOVED",
+      "Send a new invitation to restore this membership.",
+    );
   if (
     target.active &&
     target.role === "admin" &&

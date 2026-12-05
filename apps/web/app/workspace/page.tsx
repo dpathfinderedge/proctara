@@ -11,6 +11,9 @@ export default async function WorkspacePage() {
       links={
         <nav aria-label="Workspace navigation">
           <Link href="/workspace">Workspace</Link>
+          {workspace?.role === "admin" && (
+            <Link href="/workspace/members">Members</Link>
+          )}
           <Link href="/account">Account</Link>
           {me.platform && <Link href="/platform">Platform</Link>}
         </nav>
