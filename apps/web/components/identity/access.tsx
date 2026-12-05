@@ -69,7 +69,6 @@ export function Access({ flow }: { flow: Flow }) {
               await auth.signIn.email({
                 email: d.email ?? "",
                 password: d.password ?? "",
-                callbackURL: location.origin + "/login",
               }),
             );
             if ("twoFactorRedirect" in result && result.twoFactorRedirect) {

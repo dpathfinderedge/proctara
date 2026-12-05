@@ -164,6 +164,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/challenge$/);
     await page.getByRole("button", { name: "Use a recovery code" }).click();
     await page.getByLabel("Recovery code").fill(backup);
     await page.getByRole("button", { name: "Verify", exact: true }).click();
