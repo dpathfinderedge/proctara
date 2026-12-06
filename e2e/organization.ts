@@ -13,7 +13,9 @@ export async function checkOrganization(page: Page, info: TestInfo) {
     throw Error("Missing test organization");
   try {
     await page.goto("/workspace/cohorts");
-    await expect(page.getByRole("alert")).toContainText("requires a plan");
+    await expect(
+      page.getByRole("alert").filter({ hasText: "requires a plan" }),
+    ).toBeVisible();
     const plan = await deps.db.plan.create({
       data: {
         id: "e2e-" + randomUUID(),
