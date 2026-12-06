@@ -12,11 +12,13 @@ export function ProfileImage({
   const [client] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={client}>
-      <PrivateImage
-        organizationId={organizationId}
-        userId={userId}
-        purpose="avatar"
-      />
+      <div className="identity-stack organization-panel">
+        <PrivateImage
+          organizationId={organizationId}
+          userId={userId}
+          purpose="avatar"
+        />
+      </div>
     </QueryClientProvider>
   );
 }

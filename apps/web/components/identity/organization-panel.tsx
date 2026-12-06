@@ -33,23 +33,25 @@ export function OrganizationPanel(
   );
   return (
     <QueryClientProvider client={client}>
-      <header>
-        <p className="eyebrow">{props.organizationName}</p>
-        <h1>
-          {
+      <div className="identity-stack organization-panel">
+        <div className="intro">
+          <p className="eyebrow">{props.organizationName}</p>
+          <h1>
             {
-              cohorts: "Cohorts",
-              settings: "Organization settings",
-              audit: "Audit log",
-              dashboard: "Organization overview",
-            }[props.view]
-          }
-        </h1>
-      </header>
-      {props.view === "cohorts" && <Cohorts {...props} />}
-      {props.view === "settings" && <Settings {...props} />}
-      {props.view === "audit" && <Audit {...props} />}
-      {props.view === "dashboard" && <Dashboard {...props} />}
+              {
+                cohorts: "Cohorts",
+                settings: "Organization settings",
+                audit: "Audit log",
+                dashboard: "Organization overview",
+              }[props.view]
+            }
+          </h1>
+        </div>
+        {props.view === "cohorts" && <Cohorts {...props} />}
+        {props.view === "settings" && <Settings {...props} />}
+        {props.view === "audit" && <Audit {...props} />}
+        {props.view === "dashboard" && <Dashboard {...props} />}
+      </div>
     </QueryClientProvider>
   );
 }

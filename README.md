@@ -23,7 +23,7 @@ pnpm build
 pnpm dev
 ```
 
-On Windows use `Copy-Item` for the two file copies. Visit http://localhost:3000. The API exposes `/api/v1/health`, `/api/v1/ready` and `/api/v1/openapi.json` on port 4000. Readiness requires a successful SQL query and Redis PING. Queue workers use a per-environment prefix. Stop local services with `docker compose stop` to retain data.
+On Windows use `Copy-Item` for the two file copies. Do not overwrite existing environment files. Start Docker Desktop and wait for its engine before running Compose. For subsequent sessions run `docker compose up --wait -d`, `pnpm db:deploy`, then `pnpm dev`; the development task prepares shared contracts and the Prisma client. Visit http://localhost:3000 and use http://localhost:58025 to open local verification/invitation emails. The API exposes `/api/v1/health`, `/api/v1/ready` and `/api/v1/openapi.json` on port 4000. Readiness requires a successful SQL query and Redis PING. Queue workers use a per-environment prefix. Stop local services with `docker compose stop` to retain data.
 
 ## Checks and migrations
 
@@ -49,7 +49,7 @@ Platform bootstrap is an operator-only command. With specific owner authorizatio
 
 Organization admins can open `/workspace/members` to search by name/email, filter by role/status, page through members and inspect membership details. Role changes, suspension, reactivation and removal require confirmation. Removal retains the membership identifier and history, immediately blocks that organization's access, and requires a fresh matching invitation to rejoin. Suspension can be reversed without an invitation. Both reactivation and rejoining enforce active-seat limits. Other organization memberships remain available.
 
-Migration `20261205000100_member_removal` adds nullable `removedAt`, a constraint preventing removed memberships from being active, and a tenant/pagination index. It does not delete or backfill member records. Retain the column on application rollback and forward-fix; deploy the migration before the new API. Assessment ownership does not exist at this milestone: when M04 introduces it, member changes must check active assessment/exam ownership before removal or incompatible role changes. Cohorts, broader organization settings, private R2 assets and the full audit log remain subsequent M03 slices.
+Migration `20261205000100_member_removal` adds nullable `removedAt`, a constraint preventing removed memberships from being active, and a tenant/pagination index. It does not delete or backfill member records. Retain the column on application rollback and forward-fix; deploy the migration before the new API. Assessment ownership does not exist at this milestone: when M04 introduces it, member changes must check active assessment/exam ownership before removal or incompatible role changes. Cohorts, organization settings, private R2 assets and scoped audit views are implemented by the subsequent organization-management migrations.
 
 ## Hosted services
 
