@@ -30,6 +30,7 @@ model User {
   memberships Membership[]
   privilege PlatformPrivilege?
   notices Notice[]
+  assets PrivateAsset[]
 }
 
 model Session {
@@ -98,6 +99,8 @@ model RateLimit {
 model Plan {
   id String @id
   memberLimit Int?
+  cohortLimit Int?
+  storageLimitBytes BigInt?
   capabilities String[] @default([])
   organizations Organization[]
 }
@@ -110,9 +113,20 @@ model Organization {
   planId String @default("free")
   plan Plan @relation(fields: [planId], references: [id])
   requireAdminMfa Boolean @default(false)
+  contactEmail String @default("")
+  description String @default("")
+  timezone String @default("UTC")
+  dateFormat String @default("iso")
+  defaultDurationMinutes Int @default(60)
+  defaultAttempts Int @default(1)
+  defaultShuffle Boolean @default(false)
+  defaultReleasePolicy String @default("manual")
+  cohortNotices Boolean @default(true)
   createdAt DateTime @default(now())
   members Membership[]
   invitations Invitation[]
+  cohorts Cohort[]
+  assets PrivateAsset[]
   @@unique([createdBy, registrationKey])
 }
 
@@ -125,10 +139,55 @@ model Membership {
   role OrgRole
   active Boolean @default(true)
   removedAt DateTime?
+  cohorts CohortMember[]
   createdAt DateTime @default(now())
   @@unique([organizationId, userId])
   @@index([userId, active])
   @@index([organizationId, id])
+  @@unique([organizationId, id])
+}
+
+model Cohort {
+  id String @id @default(uuid())
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id])
+  name String
+  description String @default("")
+  archivedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  members CohortMember[]
+  @@unique([organizationId, id])
+  @@index([organizationId, archivedAt, id])
+}
+
+model CohortMember {
+  organizationId String
+  cohortId String
+  membershipId String
+  cohort Cohort @relation(fields: [organizationId, cohortId], references: [organizationId, id])
+  membership Membership @relation(fields: [organizationId, membershipId], references: [organizationId, id])
+  createdAt DateTime @default(now())
+  @@id([cohortId, membershipId])
+  @@index([organizationId, membershipId])
+}
+
+model PrivateAsset {
+  id String @id @default(uuid())
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id])
+  ownerId String
+  owner User @relation(fields: [ownerId], references: [id])
+  purpose String
+  contentType String
+  bytes Int
+  uploadBytes Int
+  state String @default("pending")
+  quarantineCleaned Boolean @default(false)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  @@index([organizationId, state])
+  @@index([state, expiresAt])
 }
 
 model PlatformPrivilege {

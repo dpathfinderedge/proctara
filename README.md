@@ -1,5 +1,11 @@
 # Proctara
 
+Organization management adds plan-gated cohorts, learner rosters, organization defaults, a scoped audit log and private images. Apply committed migrations with `pnpm db:deploy` before running the new API. The migrations add tables and columns; they do not remove existing records. Roll back application code rather than dropping tenant data.
+
+Private PNG/JPEG uploads require the R2 settings and ClamAV host shown in `.env.example`. The local Compose stack includes ClamAV 1.5; allow roughly 4 GB for its signature database. Only the API/worker receive R2 credentials. Keep the bucket private and allow PUT requests from the configured web origin through bucket CORS. A five-minute signed upload reserves 5 MB until processing; validated images consume their encoded size. Failed, abandoned and replaced objects are cleaned by the independently running worker. Downloads require current membership and use sixty-second signed URLs. Each workspace member can manage their own workspace avatar; only administrators can change its logo. Scanner failures keep uploads private and show a retryable failure to the user.
+
+`pnpm test:services` uses isolated PostgreSQL, Redis and ClamAV, including the harmless EICAR scanner test. Asset service tests isolate S3 and scanning at provider boundaries; the separate scanner service test exercises the actual daemon. Never point these tests at production services.
+
 M01 supplies the Next.js web application, Express API, and independent BullMQ worker. The public status page reads API readiness on the server. Development shell previews contain layout examples only.
 
 ## Local setup

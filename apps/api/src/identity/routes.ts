@@ -26,6 +26,14 @@ import {
 } from "./tenancy.js";
 import { denied, IdentityError, requireFactor } from "./errors.js";
 import { listMembers, memberDetails, removeMember } from "./members.js";
+import { registerOrganizationRoutes } from "./organization-routes.js";
+import {
+  beginAsset,
+  assetStatus,
+  assetInput,
+  currentAssets,
+  deleteAsset,
+} from "../files/assets.js";
 const page = z.strictObject({ after: z.string().max(128).optional() });
 function windowOf(req: Request) {
   const { after } = page.parse(req.query);
@@ -90,6 +98,9 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
         const actor = await principal(tx, session.session.id);
         if (
           (path.startsWith("/invitations") ||
+            path.startsWith("/organization/") ||
+            path.startsWith("/cohorts") ||
+            path.startsWith("/assets") ||
             path.startsWith("/members") ||
             (path === "/workspace" && method === "patch")) &&
           req.header("X-Proctara-Workspace") !== actor.activeOrganizationId
@@ -104,6 +115,20 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
       res.json({ data: result });
     });
   }
+  registerOrganizationRoutes(route);
+  route("post", "/assets", (tx, a, req) =>
+    beginAsset(tx, a, env, assetInput.parse(req.body)),
+  );
+  route("get", "/assets", (tx, a) => currentAssets(tx, a, env));
+  route("delete", "/assets/:id", (tx, a, req) =>
+    deleteAsset(tx, a, z.uuid().parse(req.params.id)),
+  );
+  route("get", "/assets/:id", (tx, a, req) =>
+    assetStatus(tx, a, env, z.uuid().parse(req.params.id)),
+  );
+  route("post", "/assets/:id/submit", (tx, a, req) =>
+    assetStatus(tx, a, env, z.uuid().parse(req.params.id), true),
+  );
   route("get", "/me", async (tx, a, req) => {
     const pagination = windowOf(req);
     const memberships = await tx.membership.findMany({

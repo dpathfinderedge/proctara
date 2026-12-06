@@ -1,0 +1,248 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "vitest";
+import { readEnvironment } from "../src/config.js";
+import { services } from "../src/services.js";
+import { principal, provision, changeMember } from "../src/identity/tenancy.js";
+import {
+  createCohort,
+  updateCohort,
+  listCohorts,
+  listLearners,
+  changeRoster,
+} from "../src/identity/cohorts.js";
+import {
+  readSettings,
+  saveSettings,
+  listAudit,
+  dashboard,
+} from "../src/identity/organization.js";
+
+test("cohorts enforce tenant integrity, eligibility, permissions, notices and concurrent quotas", async () => {
+  const env = readEnvironment();
+  if (env.APP_ENV !== "test") throw Error("Use isolated test services.");
+  const deps = services(env),
+    db = deps.db;
+  try {
+    async function account() {
+      const id = randomUUID();
+      await db.user.create({
+        data: {
+          id,
+          name: "Organization fixture",
+          email: id + "@example.test",
+          emailVerified: true,
+        },
+      });
+      await db.session.create({
+        data: {
+          id,
+          userId: id,
+          token: randomUUID(),
+          expiresAt: new Date(Date.now() + 3600000),
+        },
+      });
+      return id;
+    }
+    const adminId = await account(),
+      otherId = await account(),
+      instructorId = await account(),
+      learnerId = await account();
+    const make = (id: string) =>
+      db.$transaction(async (tx) =>
+        provision(
+          tx,
+          await principal(tx, id),
+          "Organization fixture",
+          randomUUID(),
+        ),
+      );
+    const org = await make(adminId),
+      other = await make(otherId);
+    const admin = await principal(db, adminId),
+      outsider = await principal(db, otherId);
+    await expect(
+      db.$transaction((tx) =>
+        createCohort(tx, admin, { name: "Denied Free", description: "" }),
+      ),
+    ).rejects.toMatchObject({ code: "PLAN_RESTRICTED" });
+    const plan = await db.plan.create({
+      data: {
+        id: "test-" + randomUUID(),
+        capabilities: ["cohortManagement"],
+        cohortLimit: 1,
+      },
+    });
+    await db.organization.updateMany({
+      where: { id: { in: [org.id, other.id] } },
+      data: { planId: plan.id },
+    });
+    const admissions = await Promise.allSettled(
+      ["First", "Second"].map((name) =>
+        db.$transaction((tx) =>
+          createCohort(tx, admin, { name, description: "" }),
+        ),
+      ),
+    );
+    expect(admissions.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(admissions.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { code: "COHORT_LIMIT" },
+    });
+    const cohort = await db.cohort.findFirstOrThrow({
+      where: { organizationId: org.id },
+    });
+    await expect(
+      db.$transaction((tx) =>
+        updateCohort(tx, outsider, cohort.id, { name: "Wrong tenant" }),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    const instructorMember = await db.membership.create({
+      data: {
+        userId: instructorId,
+        organizationId: org.id,
+        role: "instructor",
+      },
+    });
+    const learnerMember = await db.membership.create({
+      data: { userId: learnerId, organizationId: org.id, role: "learner" },
+    });
+    const foreignMember = await db.membership.create({
+      data: { userId: learnerId, organizationId: other.id, role: "learner" },
+    });
+    await db.session.updateMany({
+      where: { id: { in: [learnerId, instructorId] } },
+      data: { activeOrganizationId: org.id },
+    });
+    const learner = await principal(db, learnerId),
+      instructor = await principal(db, instructorId);
+    await expect(
+      db.$transaction((tx) => listCohorts(tx, learner, { archived: "false" })),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(
+      db.$transaction((tx) =>
+        changeRoster(tx, instructor, cohort.id, [learnerMember.id], false),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(
+      db.$transaction((tx) =>
+        changeRoster(tx, admin, cohort.id, [foreignMember.id], false),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(
+      db.cohortMember.create({
+        data: {
+          organizationId: org.id,
+          cohortId: cohort.id,
+          membershipId: foreignMember.id,
+        },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      db.$transaction((tx) =>
+        changeRoster(tx, admin, cohort.id, [instructorMember.id], false),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await db.$transaction((tx) =>
+      changeRoster(
+        tx,
+        admin,
+        cohort.id,
+        [learnerMember.id, learnerMember.id],
+        false,
+      ),
+    );
+    await db.$transaction((tx) =>
+      changeRoster(tx, admin, cohort.id, [learnerMember.id], false),
+    );
+    expect(await db.notice.count({ where: { userId: learnerId } })).toBe(1);
+    expect(
+      (
+        await db.$transaction((tx) =>
+          listLearners(tx, instructor, {}, cohort.id),
+        )
+      ).items.map((r) => r.id),
+    ).toEqual([learnerMember.id]);
+    await db.$transaction((tx) =>
+      changeMember(tx, admin, learnerMember.id, { active: false }),
+    );
+    expect(
+      (
+        await db.$transaction((tx) =>
+          listLearners(tx, instructor, {}, cohort.id),
+        )
+      ).items,
+    ).toHaveLength(0);
+    await expect(
+      db.$transaction((tx) =>
+        changeRoster(tx, admin, cohort.id, [learnerMember.id], false),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await db.$transaction((tx) =>
+      updateCohort(tx, admin, cohort.id, { archived: true }),
+    );
+    await expect(
+      db.$transaction((tx) =>
+        changeRoster(tx, admin, cohort.id, [learnerMember.id], true),
+      ),
+    ).rejects.toMatchObject({ code: "COHORT_ARCHIVED" });
+    const replacement = await db.$transaction((tx) =>
+      createCohort(tx, admin, { name: "Replacement", description: "" }),
+    );
+    await expect(
+      db.$transaction((tx) =>
+        updateCohort(tx, admin, cohort.id, { archived: false }),
+      ),
+    ).rejects.toMatchObject({ code: "COHORT_LIMIT" });
+    await db.$transaction((tx) =>
+      updateCohort(tx, admin, replacement.id, { archived: true }),
+    );
+    await db.$transaction((tx) =>
+      updateCohort(tx, admin, cohort.id, { archived: false }),
+    );
+    await db.$transaction((tx) =>
+      changeRoster(tx, admin, cohort.id, [learnerMember.id], true),
+    );
+    await db.$transaction((tx) =>
+      changeMember(tx, admin, learnerMember.id, { active: true }),
+    );
+    const settings = await db.$transaction((tx) => readSettings(tx, admin));
+    await db.$transaction((tx) =>
+      saveSettings(tx, admin, {
+        ...settings,
+        timezone: "Africa/Lagos",
+        cohortNotices: false,
+      }),
+    );
+    await db.$transaction((tx) =>
+      changeRoster(tx, admin, cohort.id, [learnerMember.id], false),
+    );
+    expect(await db.notice.count({ where: { userId: learnerId } })).toBe(1);
+    await expect(
+      db.$transaction((tx) => readSettings(tx, instructor)),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    expect(await db.$transaction((tx) => dashboard(tx, admin))).toMatchObject({
+      activeMembers: 3,
+      activeCohorts: 1,
+      cohortLimit: 1,
+      pendingInvitations: 0,
+    });
+    const log = await db.$transaction((tx) =>
+      listAudit(tx, admin, { action: "cohort.created" }),
+    );
+    expect(log.items).toHaveLength(2);
+    expect(log.items.every((r) => r.actor === "Organization fixture")).toBe(
+      true,
+    );
+    expect(
+      (
+        await db.$transaction((tx) =>
+          listAudit(tx, outsider, { action: "cohort.created" }),
+        )
+      ).items,
+    ).toHaveLength(0);
+    await expect(
+      db.$transaction((tx) => listAudit(tx, instructor, {})),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+  } finally {
+    await deps.close();
+  }
+}, 30000);

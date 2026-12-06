@@ -12,7 +12,15 @@ export default async function WorkspacePage() {
         <nav aria-label="Workspace navigation">
           <Link href="/workspace">Workspace</Link>
           {workspace?.role === "admin" && (
-            <Link href="/workspace/members">Members</Link>
+            <>
+              <Link href="/workspace/dashboard">Dashboard</Link>
+              <Link href="/workspace/members">Members</Link>
+              <Link href="/workspace/settings">Organization settings</Link>
+              <Link href="/workspace/audit">Audit log</Link>
+            </>
+          )}
+          {workspace && workspace.role !== "learner" && (
+            <Link href="/workspace/cohorts">Cohorts</Link>
           )}
           <Link href="/account">Account</Link>
           {me.platform && <Link href="/platform">Platform</Link>}

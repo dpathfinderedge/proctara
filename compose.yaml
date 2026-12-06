@@ -1,4 +1,10 @@
 services:
+  clamav:
+    image: clamav/clamav:1.5
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - signatures:/var/lib/clamav
   mailpit:
     image: axllent/mailpit:v1.34.1
     ports:
@@ -39,5 +45,6 @@ services:
       retries: 20
       timeout: 3s
 volumes:
+  signatures:
   db:
   queue:

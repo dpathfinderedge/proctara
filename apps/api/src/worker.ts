@@ -4,12 +4,14 @@ import { logger } from "./logger.js";
 import { onShutdown } from "./shutdown.js";
 import { startMailWorker } from "./identity/mail.js";
 import { services } from "./services.js";
+import { startAssetWorker } from "./files/worker.js";
 const env = readEnvironment();
 const dependencies = services(env);
 const worker = startWorker(env);
 const closeMail = await startMailWorker(dependencies.db, env);
+const closeAssets = await startAssetWorker(dependencies.db, env);
 onShutdown(async () => {
-  await Promise.all([worker.close(), closeMail()]);
+  await Promise.all([worker.close(), closeMail(), closeAssets()]);
   await dependencies.close();
 });
 await worker.waitUntilReady();
