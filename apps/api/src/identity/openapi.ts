@@ -90,7 +90,12 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "Current organization counts",
     dashboardResponse,
   ],
-  ["cohorts", "get", "List plan-eligible organization cohorts", cohortPage],
+  [
+    "cohorts",
+    "get",
+    "List plan-eligible cohorts (archives for admins only)",
+    cohortPage,
+  ],
   ["cohorts", "post", "Create cohort within active quota", id, cohortInput],
   [
     "cohorts/{id}",
@@ -122,7 +127,7 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "cohorts/eligible-learners",
     "get",
-    "Search eligible organization learners",
+    "Search active verified learners in the current organization (admins and instructors on all plans)",
     learnerPage,
   ],
   ["me", "get", "Current account and memberships", meResponse],

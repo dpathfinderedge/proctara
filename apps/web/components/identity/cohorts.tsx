@@ -57,18 +57,20 @@ export function Cohorts(props: OrganizationProps) {
             setAfter("");
           }}
         >
-          <label>
-            <input
-              type="checkbox"
-              checked={archived}
-              onChange={(e) => {
-                setArchived(e.target.checked);
-                setAfter("");
-                setSelected(null);
-              }}
-            />
-            Show archived cohorts
-          </label>
+          {props.admin && (
+            <label>
+              <input
+                type="checkbox"
+                checked={archived}
+                onChange={(e) => {
+                  setArchived(e.target.checked);
+                  setAfter("");
+                  setSelected(null);
+                }}
+              />
+              Show archived cohorts
+            </label>
+          )}
         </ActionForm>
         {data.isPending && <p role="status">Loading cohorts…</p>}
         {data.error && <p role="alert">{data.error.message}</p>}
@@ -219,15 +221,20 @@ function CohortDetail({
     </Card>
   );
 }
-function Roster({
+export function Roster({
   cohortId,
   editable,
   ...props
-}: OrganizationProps & { cohortId: string; editable: boolean }) {
+}: OrganizationProps &
+  (
+    | { cohortId: string; editable: boolean }
+    | { cohortId?: never; editable: false }
+  )) {
   const client = useQueryClient();
   const [q, setQ] = useState("");
   const [after, setAfter] = useState("");
-  const [browse, setBrowse] = useState(false);
+  const [browse, setBrowse] = useState(!cohortId);
+  const Heading = cohortId ? "h3" : "h2";
   const [selected, setSelected] = useState<string[]>([]);
   const [confirm, setConfirm] = useState(false);
   const key = ["cohort-roster", props.userId, props.organizationId, cohortId];
@@ -249,9 +256,9 @@ function Roster({
   });
   return (
     <section>
-      <h3>
+      <Heading>
         {browse ? "Eligible organization learners" : "Eligible cohort members"}
-      </h3>
+      </Heading>
       <p>
         Only active, verified learners are eligible. Suspended and removed
         memberships are excluded immediately.

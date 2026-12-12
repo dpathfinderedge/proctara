@@ -20,7 +20,10 @@ export default async function WorkspacePage() {
             </>
           )}
           {workspace && workspace.role !== "learner" && (
-            <Link href="/workspace/cohorts">Cohorts</Link>
+            <>
+              <Link href="/workspace/learners">Learners</Link>
+              <Link href="/workspace/cohorts">Cohorts</Link>
+            </>
           )}
           <Link href="/account">Account</Link>
           {me.platform && <Link href="/platform">Platform</Link>}

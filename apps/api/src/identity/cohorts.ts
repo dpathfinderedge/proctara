@@ -20,9 +20,13 @@ export function pageOf<T extends { id: string }>(rows: T[]) {
     next: rows.length > 50 ? (rows[49]?.id ?? null) : null,
   };
 }
-async function access(tx: Tx, actor: Actor, write = false) {
+async function rosterAccess(tx: Tx, actor: Actor, write = false) {
   const member = await workspace(tx, actor, actor.activeOrganizationId, write);
   if (member.role === "learner") throw denied();
+  return member;
+}
+async function access(tx: Tx, actor: Actor, write = false) {
+  const member = await rosterAccess(tx, actor, write);
   if (!member.organization.plan.capabilities.includes("cohortManagement"))
     throw new IdentityError(
       403,
@@ -49,6 +53,7 @@ export async function listCohorts(
   query: z.infer<typeof cohortQuery>,
 ) {
   const m = await access(tx, actor);
+  if (query.archived === "true" && m.role !== "admin") throw denied();
   const rows = await tx.cohort.findMany({
     where: {
       organizationId: m.organizationId,
@@ -119,11 +124,15 @@ export async function listLearners(
   query: z.infer<typeof listQuery>,
   cohortId?: string,
 ) {
-  const m = await access(tx, actor);
+  const m = cohortId ? await access(tx, actor) : await rosterAccess(tx, actor);
   if (
     cohortId &&
     !(await tx.cohort.findFirst({
-      where: { id: cohortId, organizationId: m.organizationId },
+      where: {
+        id: cohortId,
+        organizationId: m.organizationId,
+        ...(m.role === "admin" ? {} : { archivedAt: null }),
+      },
     }))
   )
     throw denied();

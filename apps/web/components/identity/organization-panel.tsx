@@ -13,9 +13,10 @@ import {
 import { command } from "@/lib/identity";
 import { Card } from "@/components/ui/card";
 import { ActionForm } from "./form";
-import { Cohorts } from "./cohorts";
+import { Cohorts, Roster } from "./cohorts";
 import { Settings } from "./organization-settings";
-export type OrganizationView = "cohorts" | "settings" | "audit" | "dashboard";
+export type OrganizationView =
+  "learners" | "cohorts" | "settings" | "audit" | "dashboard";
 export type OrganizationProps = {
   userId: string;
   organizationId: string;
@@ -40,6 +41,7 @@ export function OrganizationPanel(
             {
               {
                 cohorts: "Cohorts",
+                learners: "Learners",
                 settings: "Organization settings",
                 audit: "Audit log",
                 dashboard: "Organization overview",
@@ -48,6 +50,11 @@ export function OrganizationPanel(
           </h1>
         </div>
         {props.view === "cohorts" && <Cohorts {...props} />}
+        {props.view === "learners" && (
+          <Card>
+            <Roster {...props} editable={false} />
+          </Card>
+        )}
         {props.view === "settings" && <Settings {...props} />}
         {props.view === "audit" && <Audit {...props} />}
         {props.view === "dashboard" && <Dashboard {...props} />}
