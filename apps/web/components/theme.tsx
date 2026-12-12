@@ -5,7 +5,12 @@ import { Monitor, Moon, Sun, ChevronDown } from "lucide-react";
 const subscribe = () => () => {};
 export function Themes({ children }: { children: ReactNode }) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem
+      disableTransitionOnChange
+    >
       {children}
     </ThemeProvider>
   );

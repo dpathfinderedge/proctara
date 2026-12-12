@@ -162,8 +162,8 @@ export function WorkspaceLayout({
   );
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-dvh border-r border-border lg:block">
-        {sidebar}
+      <aside className="hidden border-r border-border bg-card lg:block">
+        <div className="sticky top-0 h-dvh">{sidebar}</div>
       </aside>
       <dialog
         ref={drawer}

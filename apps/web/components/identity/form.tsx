@@ -65,7 +65,7 @@ export function ActionForm({
       className={cn(
         formLayout,
         layout === "inline" &&
-          "sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] sm:items-end",
+          "sm:flex sm:flex-wrap sm:items-end sm:[&_label]:flex-1 sm:[&_label]:basis-36 sm:[&_[role=status]]:basis-full sm:[&_[role=alert]]:basis-full",
         layout === "columns" && "sm:grid-cols-2",
       )}
       method="post"
@@ -97,7 +97,7 @@ export function ActionForm({
           className={cn(
             "justify-self-start",
             layout === "columns" && "col-span-full",
-            layout === "inline" && "sm:mb-px",
+            layout === "inline" && "min-h-11",
           )}
           type="submit"
           disabled={!isReady || isSubmitting}

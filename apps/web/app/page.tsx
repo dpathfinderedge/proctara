@@ -43,7 +43,7 @@ export default async function Home() {
           </h1>
           <p className="mt-6 max-w-lg text-base leading-7 text-muted-foreground sm:text-lg">
             Bring instructors and learners into one workspace. Organize cohorts,
-            prepare assessments and control who can access each draft.
+            prepare assessments and keep drafts private.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-4">
             <Link

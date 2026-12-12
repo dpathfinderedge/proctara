@@ -247,7 +247,14 @@ function Audit({
                 className="grid gap-1 sm:grid-cols-[1fr_auto] sm:items-center"
               >
                 <div>
-                  <strong>{row.action}</strong>
+                  <span className="font-semibold">
+                    {recent
+                      ? row.action
+                          .replaceAll(".", " ")
+                          .replaceAll("_", " ")
+                          .replace(/^./, (s) => s.toUpperCase())
+                      : row.action}
+                  </span>
                   <p>
                     {row.actor} ·{" "}
                     {new Intl.DateTimeFormat(locale, {

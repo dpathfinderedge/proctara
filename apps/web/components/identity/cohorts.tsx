@@ -84,6 +84,8 @@ export function Cohorts(props: OrganizationProps) {
               {data.data.items.map((row) => (
                 <li key={row.id}>
                   <Button
+                    variant="ghost"
+                    className="mb-1 -ml-2 px-2 aria-pressed:bg-accent"
                     onClick={() => setSelected(row)}
                     aria-pressed={selected?.id === row.id}
                   >
@@ -98,19 +100,19 @@ export function Cohorts(props: OrganizationProps) {
               ))}
             </ul>
             {!data.data.items.length && <p>No cohorts found.</p>}
-            <Button
-              className="mt-4 mr-2"
-              disabled={!after}
-              onClick={() => setAfter("")}
-            >
-              First page
-            </Button>
-            <Button
-              disabled={!data.data.next}
-              onClick={() => setAfter(data.data?.next ?? "")}
-            >
-              Next cohort page
-            </Button>
+            {(after || data.data.next) && (
+              <div className="mt-5 flex flex-wrap gap-2">
+                <Button disabled={!after} onClick={() => setAfter("")}>
+                  First page
+                </Button>
+                <Button
+                  disabled={!data.data.next}
+                  onClick={() => setAfter(data.data?.next ?? "")}
+                >
+                  Next cohort page
+                </Button>
+              </div>
+            )}
           </>
         )}
       </Card>
@@ -122,6 +124,7 @@ export function Cohorts(props: OrganizationProps) {
               { name: "name", label: "Cohort name", min: 2, max: 100 },
               { name: "description", label: "Description", min: 0, max: 1000 },
             ]}
+            layout="columns"
             submit="Create cohort"
             run={async (v) => {
               await command(
@@ -182,6 +185,7 @@ function CohortDetail({
                 max: 1000,
               },
             ]}
+            layout="columns"
             submit="Save cohort"
             run={async (v) => {
               await command(
@@ -263,7 +267,9 @@ export function Roster({
       ),
   });
   return (
-    <section>
+    <section
+      className={cohortId ? "mt-6 border-t border-border pt-6" : undefined}
+    >
       <Heading>
         {browse ? "Eligible organization learners" : "Eligible cohort members"}
       </Heading>
@@ -334,26 +340,30 @@ export function Roster({
             ))}
           </ul>
           {!data.data.items.length && <p>No eligible learners match.</p>}
-          <Button
-            disabled={!after}
-            onClick={() => {
-              setAfter("");
-              setSelected([]);
-              setConfirm(false);
-            }}
-          >
-            First page
-          </Button>
-          <Button
-            disabled={!data.data.next}
-            onClick={() => {
-              setAfter(data.data?.next ?? "");
-              setSelected([]);
-              setConfirm(false);
-            }}
-          >
-            Next learner page
-          </Button>
+          {(after || data.data.next) && (
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Button
+                disabled={!after}
+                onClick={() => {
+                  setAfter("");
+                  setSelected([]);
+                  setConfirm(false);
+                }}
+              >
+                First page
+              </Button>
+              <Button
+                disabled={!data.data.next}
+                onClick={() => {
+                  setAfter(data.data?.next ?? "");
+                  setSelected([]);
+                  setConfirm(false);
+                }}
+              >
+                Next learner page
+              </Button>
+            </div>
+          )}
         </>
       )}
       {editable && selected.length > 0 && (

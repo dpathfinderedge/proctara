@@ -134,7 +134,7 @@ function List({ organizationId, userId }: Props) {
               <ul className="mt-4 divide-y divide-border [&>li]:flex [&>li]:flex-wrap [&>li]:items-center [&>li]:justify-between [&>li]:gap-3 [&>li]:py-4">
                 {data.items.map((member) => (
                   <li key={member.id}>
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div className="flex min-w-0 basis-full items-center gap-3 sm:flex-1">
                       <span
                         className="grid size-10 shrink-0 place-items-center rounded-full bg-accent font-semibold text-primary"
                         aria-hidden
@@ -148,7 +148,7 @@ function List({ organizationId, userId }: Props) {
                         <p className="text-xs">{member.user.email}</p>
                       </div>
                     </div>
-                    <div>
+                    <div className="pl-13 sm:pl-0">
                       <span className="text-xs font-medium">
                         {roleNames[member.role]}
                       </span>

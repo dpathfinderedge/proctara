@@ -265,7 +265,8 @@ export function WorkspacePanel({
                       Plan and usage
                     </h2>
                     <p className="font-medium tabular-nums">
-                      {workspace.memberCount} active members
+                      {workspace.memberCount} active{" "}
+                      {workspace.memberCount === 1 ? "member" : "members"}
                       {workspace.memberLimit === null
                         ? ""
                         : " of " + workspace.memberLimit}
@@ -341,8 +342,8 @@ export function WorkspacePanel({
                     location.assign("/workspace");
                   }}
                 >
-                  <label htmlFor="organization-switcher">
-                    Organization
+                  <div className="grid min-w-0 gap-1.5">
+                    <label htmlFor="organization-switcher">Organization</label>
                     <select
                       className={control}
                       id="organization-switcher"
@@ -355,7 +356,7 @@ export function WorkspacePanel({
                         </option>
                       ))}
                     </select>
-                  </label>
+                  </div>
                 </ActionForm>
                 {nextMembership && (
                   <ActionForm
