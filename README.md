@@ -1,5 +1,11 @@
 # Proctara
 
+## Instructor assessment drafts
+
+Run `pnpm db:deploy` before starting this version. Migration `20261212000100_assessment_drafts` adds an assessment draft table and a nullable active assessment limit on plans. Existing plans have no configured limit. The tenant and instructor membership form a composite foreign key. Keep both additions if rolling back the app and preserve ownership checks before allowing role changes or removals.
+
+Instructors can open `/workspace/assessments` to create and search their own drafts, update settings, archive them or permanently delete unused active drafts. Creation copies the organization’s duration and shuffle defaults. The API at `/api/v1/assessments` requires the current workspace header and an authenticated instructor. Updates, archival and deletion require the current revision. A stale write returns `STALE_DRAFT`. Archived drafts retain their owner and are read-only. Active drafts block instructor removal and role changes with `ACTIVE_ASSESSMENTS`. Suspension remains available and immediately blocks authoring access. Question editing and publishing are still pending.
+
 Organization management adds plan-gated cohorts, learner rosters, organization defaults, a scoped audit log and private images. Apply committed migrations with `pnpm db:deploy` before running the new API. The migrations add tables and columns; they do not remove existing records. Roll back application code rather than dropping tenant data.
 
 Private PNG/JPEG uploads require the R2 settings and ClamAV host shown in `.env.example`. The local Compose stack includes ClamAV 1.5; allow roughly 4 GB for its signature database. Only the API/worker receive R2 credentials. Keep the bucket private and allow PUT requests from the configured web origin through bucket CORS. A five-minute signed upload reserves 5 MB until processing; validated images consume their encoded size. Failed, abandoned and replaced objects are cleaned by the independently running worker. Downloads require current membership and use sixty-second signed URLs. Each workspace member can manage their own workspace avatar; only administrators can change its logo. Scanner failures keep uploads private and show a retryable failure to the user.

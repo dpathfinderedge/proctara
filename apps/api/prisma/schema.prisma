@@ -98,6 +98,7 @@ model RateLimit {
 
 model Plan {
   id String @id
+  assessmentLimit Int?
   memberLimit Int?
   cohortLimit Int?
   storageLimitBytes BigInt?
@@ -132,6 +133,7 @@ model Organization {
 
 model Membership {
   id String @id @default(uuid())
+  drafts AssessmentDraft[]
   userId String
   user User @relation(fields: [userId], references: [id])
   organizationId String
@@ -145,6 +147,25 @@ model Membership {
   @@index([userId, active])
   @@index([organizationId, id])
   @@unique([organizationId, id])
+}
+
+model AssessmentDraft {
+  id String @id @default(uuid())
+  organizationId String
+  ownerId String
+  owner Membership @relation(fields: [organizationId, ownerId], references: [organizationId, id], onDelete: Restrict)
+  title String
+  instructions String @default("")
+  durationMinutes Int
+  shuffleQuestions Boolean
+  shuffleOptions Boolean
+  passingPercent Int?
+  revision Int @default(1)
+  archivedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([organizationId, ownerId, archivedAt, id])
+  @@index([organizationId, archivedAt])
 }
 
 model Cohort {

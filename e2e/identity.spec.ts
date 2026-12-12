@@ -177,6 +177,53 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         invited.getByText("No eligible learners match."),
       ).toBeVisible();
       await expect(invited.getByRole("checkbox")).toHaveCount(0);
+      await invited
+        .getByRole("link", { name: "Assessments", exact: true })
+        .click();
+      await invited.getByLabel("Assessment title").fill("Induction review");
+      await invited.getByRole("button", { name: "Create draft" }).click();
+      await invited.getByLabel("Duration in minutes").fill("42");
+      await invited
+        .getByLabel("Instructions")
+        .fill("Read each question carefully.");
+      await invited.getByLabel("Pass mark", { exact: false }).fill("70");
+      await invited.getByLabel("Appearance").selectOption("dark");
+      await invited.setViewportSize({ width: 390, height: 844 });
+      await expect(invited.locator("html")).toHaveClass(/dark/);
+      await invited.getByLabel("Instructions").focus();
+      await invited.keyboard.press("Tab");
+      await expect(invited.getByLabel("Duration in minutes")).toBeFocused();
+      expect(
+        await invited.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      await invited.screenshot({
+        path: info.outputPath("assessment-editor-mobile.png"),
+        fullPage: true,
+      });
+      await invited.getByRole("button", { name: "Save draft" }).click();
+      await expect(invited.getByText("Draft saved.")).toBeVisible();
+      expect(
+        await invited.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      await invited.getByLabel("Appearance").selectOption("light");
+      await invited.setViewportSize({ width: 1280, height: 800 });
+      await invited.reload();
+      await expect(invited.getByText(/42 min · Revision 2/)).toBeVisible();
+      await invited.screenshot({
+        path: info.outputPath("assessment-drafts.png"),
+        fullPage: true,
+      });
+      await invited
+        .getByRole("button", { name: "Archive", exact: true })
+        .click();
+      await invited.getByRole("button", { name: "Confirm archive" }).click();
+      await expect(invited.getByText("Draft archived.")).toBeVisible();
+      await invited.getByRole("button", { name: "View archive" }).click();
+      await expect(invited.getByText("Induction review")).toBeVisible();
       await invited.goto("/workspace");
       await invited
         .getByText("Create an organization", { exact: true })

@@ -24,7 +24,7 @@ import {
   dashboard,
 } from "./organization.js";
 
-type Register = (
+export type Register = (
   method: "get" | "post" | "patch" | "delete",
   path: string,
   operation: (tx: Tx, actor: Actor, request: Request) => Promise<unknown>,

@@ -27,6 +27,7 @@ import {
 import { denied, IdentityError, requireFactor } from "./errors.js";
 import { listMembers, memberDetails, removeMember } from "./members.js";
 import { registerOrganizationRoutes } from "./organization-routes.js";
+import { registerDraftRoutes } from "../assessments/routes.js";
 import {
   beginAsset,
   assetStatus,
@@ -52,30 +53,33 @@ function paged<T extends { id: string }>(items: T[]) {
 export function identityRoutes(db: PrismaClient, env: Environment) {
   const auth = createIdentity(db, env);
   const router = express.Router();
-  router.use(["/api/auth", "/api/v1/identity"], (req, res, next) => {
-    // Replace the inbound header with the address resolved by Express against configured ingress peers.
-    delete req.headers["x-proctara-client-ip"];
-    if (req.ip) req.headers["x-proctara-client-ip"] = req.ip;
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Referrer-Policy", "no-referrer");
-    if (
-      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-      req.headers.origin !== env.WEB_ORIGIN
-    ) {
-      next(
-        new IdentityError(
-          403,
-          "ORIGIN_DENIED",
-          "Request origin is unavailable.",
-        ),
-      );
-      return;
-    }
-    next();
-  });
+  router.use(
+    ["/api/auth", "/api/v1/identity", "/api/v1/assessments"],
+    (req, res, next) => {
+      // Replace the inbound header with the address resolved by Express against configured ingress peers.
+      delete req.headers["x-proctara-client-ip"];
+      if (req.ip) req.headers["x-proctara-client-ip"] = req.ip;
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Referrer-Policy", "no-referrer");
+      if (
+        !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+        req.headers.origin !== env.WEB_ORIGIN
+      ) {
+        next(
+          new IdentityError(
+            403,
+            "ORIGIN_DENIED",
+            "Request origin is unavailable.",
+          ),
+        );
+        return;
+      }
+      next();
+    },
+  );
   router.all("/api/auth/*splat", toNodeHandler(auth));
   const api = express.Router();
-  router.use("/api/v1/identity", api);
+  router.use("/api/v1", api);
   api.use(express.json({ limit: "16kb" }));
   type Operation = (tx: Tx, actor: Actor, request: Request) => Promise<unknown>;
   function route(
@@ -83,7 +87,8 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
     path: string,
     operation: Operation,
   ) {
-    api[method](path, async (req, res) => {
+    const assessment = path.startsWith("/assessments");
+    api[method](assessment ? path : "/identity" + path, async (req, res) => {
       const session = await auth.api.getSession({
         headers: fromNodeHeaders(req.headers),
       });
@@ -97,7 +102,8 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
         await tx.$queryRaw`SELECT id FROM "Session" WHERE id=${session.session.id} FOR UPDATE`;
         const actor = await principal(tx, session.session.id);
         if (
-          (path.startsWith("/invitations") ||
+          (assessment ||
+            path.startsWith("/invitations") ||
             path.startsWith("/organization/") ||
             path.startsWith("/cohorts") ||
             path.startsWith("/assets") ||
@@ -116,6 +122,7 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
     });
   }
   registerOrganizationRoutes(route);
+  registerDraftRoutes(route);
   route("post", "/assets", (tx, a, req) =>
     beginAsset(tx, a, env, assetInput.parse(req.body)),
   );

@@ -11,7 +11,7 @@
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
     "test": "vitest run tests/app.test.ts tests/scanner.test.ts tests/questions.test.ts",
-    "test:services": "vitest run tests/services.test.ts tests/identity.test.ts tests/members.test.ts tests/organization.test.ts tests/scanner-service.test.ts tests/assets.test.ts",
+    "test:services": "vitest run tests/services.test.ts tests/identity.test.ts tests/members.test.ts tests/organization.test.ts tests/scanner-service.test.ts tests/assets.test.ts tests/drafts.test.ts",
     "db:generate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
     "db:migrate": "prisma migrate dev"

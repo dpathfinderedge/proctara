@@ -1,6 +1,7 @@
 import { z } from "zod";
 export * from "./identity.js";
 export * from "./organization.js";
+export * from "./drafts.js";
 export const healthResponse = z.object({
   data: z.object({ status: z.enum(["ok", "ready"]) }),
 });

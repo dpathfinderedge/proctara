@@ -1,0 +1,220 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "vitest";
+import { draftEdit } from "@proctara/contracts";
+import { readEnvironment } from "../src/config.js";
+import { services } from "../src/services.js";
+import { principal, provision, changeMember } from "../src/identity/tenancy.js";
+import { removeMember } from "../src/identity/members.js";
+import {
+  createDraft,
+  changeDraft,
+  listDrafts,
+} from "../src/assessments/drafts.js";
+
+test("drafts serialize quota, ownership and stale edits across membership changes", async () => {
+  const env = readEnvironment();
+  if (env.APP_ENV !== "test") throw Error("Use isolated test services.");
+  const deps = services(env),
+    db = deps.db;
+  try {
+    async function account() {
+      const id = randomUUID();
+      await db.user.create({
+        data: {
+          id,
+          email: id + "@example.test",
+          name: "Draft fixture",
+          emailVerified: true,
+        },
+      });
+      await db.session.create({
+        data: {
+          id,
+          userId: id,
+          token: randomUUID(),
+          expiresAt: new Date(Date.now() + 3600000),
+        },
+      });
+      return principal(db, id);
+    }
+    const creator = await account();
+    const org = await db.$transaction((tx) =>
+      provision(tx, creator, "Draft testing", randomUUID()),
+    );
+    const admin = await principal(db, creator.id);
+    const plan = await db.plan.create({
+      data: { id: randomUUID(), assessmentLimit: 1 },
+    });
+    await db.organization.update({
+      where: { id: org.id },
+      data: {
+        planId: plan.id,
+        defaultDurationMinutes: 35,
+        defaultShuffle: true,
+      },
+    });
+    async function join(role: "instructor" | "learner") {
+      const user = await account();
+      const membership = await db.membership.create({
+        data: { organizationId: org.id, userId: user.user.id, role },
+      });
+      await db.session.update({
+        where: { id: user.id },
+        data: { activeOrganizationId: org.id },
+      });
+      return { actor: await principal(db, user.id), id: membership.id };
+    }
+    const first = await join("instructor"),
+      second = await join("instructor"),
+      learner = await join("learner");
+    for (const actor of [admin, learner.actor]) {
+      await expect(
+        db.$transaction((tx) => createDraft(tx, actor, "Blocked")),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    }
+    const attempts = await Promise.allSettled(
+      [1, 2].map((n) =>
+        db.$transaction((tx) => createDraft(tx, first.actor, "Exam " + n)),
+      ),
+    );
+    expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.find((a) => a.status === "rejected")).toMatchObject({
+      reason: { code: "ASSESSMENT_LIMIT" },
+    });
+    const [draft] = (
+      await db.$transaction((tx) =>
+        listDrafts(tx, first.actor, { archived: "false", q: "exam" }),
+      )
+    ).items;
+    if (!draft) throw Error("Expected one draft");
+    expect(draft).toMatchObject({
+      durationMinutes: 35,
+      shuffleQuestions: true,
+      shuffleOptions: true,
+      revision: 1,
+    });
+    const id = draft.id;
+    const other = await account();
+    const foreign = await db.$transaction((tx) =>
+      provision(tx, other, "Other tenant", randomUUID()),
+    );
+    await db.membership.create({
+      data: {
+        organizationId: foreign.id,
+        userId: first.actor.user.id,
+        role: "instructor",
+      },
+    });
+    await expect(
+      db.assessmentDraft.create({
+        data: {
+          organizationId: foreign.id,
+          ownerId: first.id,
+          title: "Invalid",
+          durationMinutes: 10,
+          shuffleQuestions: false,
+          shuffleOptions: false,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "P2003" });
+    for (const actor of [
+      second.actor,
+      { ...first.actor, activeOrganizationId: foreign.id },
+    ]) {
+      expect(
+        (
+          await db.$transaction((tx) =>
+            listDrafts(tx, actor, { archived: "false" }),
+          )
+        ).items,
+      ).toHaveLength(0);
+      await expect(
+        db.$transaction((tx) =>
+          changeDraft(tx, actor, id, { action: "delete", revision: 1 }),
+        ),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    }
+    const input = {
+      title: "Updated",
+      revision: 1,
+      durationMinutes: 45,
+      passingPercent: 65,
+      shuffleOptions: false,
+      shuffleQuestions: true,
+      instructions: "Read carefully",
+    };
+    expect(draftEdit.safeParse({ ...input, ownerId: second.id }).success).toBe(
+      false,
+    );
+    expect(draftEdit.safeParse({ ...input, durationMinutes: 0 }).success).toBe(
+      false,
+    );
+    const edits = await Promise.allSettled(
+      [1, 2].map(() =>
+        db.$transaction((tx) =>
+          changeDraft(tx, first.actor, id, { action: "edit", input }),
+        ),
+      ),
+    );
+    expect(edits.find((a) => a.status === "rejected")).toMatchObject({
+      reason: { code: "STALE_DRAFT" },
+    });
+    await expect(
+      db.$transaction((tx) =>
+        changeMember(tx, admin, first.id, { role: "admin" }),
+      ),
+    ).rejects.toMatchObject({ code: "ACTIVE_ASSESSMENTS" });
+    await db.$transaction((tx) =>
+      changeMember(tx, admin, first.id, { active: false }),
+    );
+    await expect(
+      db.$transaction((tx) => removeMember(tx, admin, first.id)),
+    ).rejects.toMatchObject({ code: "ACTIVE_ASSESSMENTS" });
+    await expect(
+      db.$transaction((tx) =>
+        listDrafts(tx, first.actor, { archived: "false" }),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await db.$transaction((tx) =>
+      changeMember(tx, admin, first.id, { active: true }),
+    );
+    await db.$transaction((tx) =>
+      changeDraft(tx, first.actor, id, { action: "archive", revision: 2 }),
+    );
+    await expect(
+      db.$transaction((tx) =>
+        changeDraft(tx, first.actor, id, { action: "delete", revision: 3 }),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await db.$transaction((tx) => removeMember(tx, admin, first.id));
+    expect(
+      await db.assessmentDraft.findUnique({ where: { id } }),
+    ).toMatchObject({ ownerId: first.id, revision: 3, title: "Updated" });
+    expect(
+      await db.auditEvent.count({
+        where: { organizationId: org.id, targetId: id },
+      }),
+    ).toBe(3);
+    const disposable = await db.$transaction((tx) =>
+      createDraft(tx, second.actor, "Disposable"),
+    );
+    await db.$transaction((tx) =>
+      changeDraft(tx, second.actor, disposable.id, {
+        action: "delete",
+        revision: 1,
+      }),
+    );
+    const race = await Promise.allSettled([
+      db.$transaction((tx) => createDraft(tx, second.actor, "Concurrent")),
+      db.$transaction((tx) => removeMember(tx, admin, second.id)),
+    ]);
+    expect(race.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(race.find((r) => r.status === "rejected")).toMatchObject({
+      reason: {
+        code: expect.stringMatching(/^(ACTIVE_ASSESSMENTS|ACCESS_DENIED)$/),
+      },
+    });
+  } finally {
+    await deps.close();
+  }
+}, 30000);

@@ -1,6 +1,11 @@
 import { z } from "zod";
 import {
   organizationInput,
+  draftCreate,
+  draftEdit,
+  draftRow,
+  draftPage,
+  draftRevision,
   invitationInput,
   membershipInput,
   meResponse,
@@ -39,6 +44,29 @@ const invite = z.object({
 const page = (row: z.ZodType) =>
   z.object({ items: z.array(row), next: z.string().nullable() });
 const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
+  ["assessments", "get", "List own drafts or archived assessments", draftPage],
+  [
+    "assessments",
+    "post",
+    "Create an instructor draft using workspace defaults",
+    draftRow,
+    draftCreate,
+  ],
+  [
+    "assessments/{id}",
+    "patch",
+    "Replace own draft settings at the supplied revision",
+    draftRow,
+    draftEdit,
+  ],
+  [
+    "assessments/{id}/archive",
+    "post",
+    "Archive an active draft",
+    draftRow,
+    draftRevision,
+  ],
+  ["assessments/{id}", "delete", "Delete an unused draft", id, draftRevision],
   [
     "assets",
     "post",
@@ -220,7 +248,8 @@ const json = (schema: z.ZodType) => ({
 });
 export const identityPaths: Record<string, Record<string, unknown>> = {};
 for (const [path, method, summary, output, input] of routes) {
-  const key = "/api/v1/identity/" + path;
+  const key =
+    (path.startsWith("assessments") ? "/api/v1/" : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
   if (path.includes("{id}"))
@@ -231,6 +260,7 @@ for (const [path, method, summary, output, input] of routes) {
       schema: { type: "string" },
     });
   if (
+    path.startsWith("assessments") ||
     path.startsWith("invitations") ||
     path.startsWith("members") ||
     path.startsWith("organization/") ||
@@ -265,12 +295,14 @@ for (const [path, method, summary, output, input] of routes) {
   }
   if (
     method === "get" &&
-    (path.startsWith("cohorts") || path === "organization/audit")
+    (path.startsWith("cohorts") ||
+      path === "organization/audit" ||
+      path === "assessments")
   ) {
     for (const name of [
       "q",
       "after",
-      ...(path === "cohorts" ? ["archived"] : []),
+      ...(path === "cohorts" || path === "assessments" ? ["archived"] : []),
       ...(path === "organization/audit" ? ["action", "from", "to"] : []),
     ])
       parameters.push({
