@@ -84,7 +84,10 @@ export function PreviewNavigation({
                 {name}
               </Link>
             ) : (
-              <span className="nav-preview" aria-disabled="true">
+              <span
+                className="flex items-center gap-3 py-2 text-muted-foreground"
+                aria-disabled="true"
+              >
                 <Icon size={17} aria-hidden />
                 {name}
               </span>

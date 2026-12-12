@@ -91,6 +91,10 @@ test("register, verify by email, provision Free, sign out and recover", async ({
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByLabel("Organization name").fill("North Training");
+  await page.screenshot({
+    path: info.outputPath("register.png"),
+    fullPage: true,
+  });
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.locator("form").getByRole("status")).toContainText(
     "Check your email",

@@ -17,7 +17,7 @@ export default async function Preview({
       <p>Development layout for the {context} context.</p>
       <Card>
         <h2>Preview a layout</h2>
-        <div className="preview-list">
+        <div className="mt-6 flex flex-wrap gap-4">
           {contexts.map((item) => (
             <Link
               key={item}

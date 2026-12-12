@@ -1,4 +1,6 @@
 "use client";
+import { Button } from "@/components/ui/button";
+import { control } from "@/components/ui/styles";
 import { useState } from "react";
 import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -108,6 +110,7 @@ export function PrivateImage({
         <label>
           Image file
           <input
+            className={control}
             type="file"
             accept="image/png,image/jpeg"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
@@ -126,7 +129,7 @@ export function PrivateImage({
       {upload.error && <p role="alert">{upload.error.message}</p>}
       {image && (
         <>
-          <button onClick={() => setConfirm(true)}>Remove image</button>
+          <Button onClick={() => setConfirm(true)}>Remove image</Button>
           {confirm && (
             <>
               <p>Remove this image from the workspace?</p>
@@ -145,7 +148,7 @@ export function PrivateImage({
                   await client.invalidateQueries({ queryKey: key });
                 }}
               />
-              <button onClick={() => setConfirm(false)}>Cancel</button>
+              <Button onClick={() => setConfirm(false)}>Cancel</Button>
             </>
           )}
         </>

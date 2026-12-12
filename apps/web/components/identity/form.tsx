@@ -1,7 +1,10 @@
 "use client";
+import { Button } from "@/components/ui/button";
+import { control, formLayout } from "@/components/ui/styles";
 import { useState, type ReactNode } from "react";
 import { useForm, type SubmitHandler } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { cn } from "@/lib/utils";
 import { z } from "zod";
 export type Field = {
   name: string;
@@ -17,11 +20,15 @@ export function ActionForm({
   submit,
   run,
   children,
+  layout = "stack",
+  variant = "primary",
 }: {
   fields: Field[];
   submit: string;
   run: (data: Record<string, string>) => Promise<string | void>;
   children?: ReactNode;
+  layout?: "stack" | "inline" | "columns";
+  variant?: "primary" | "secondary" | "danger";
 }) {
   const shape: Record<string, z.ZodString> = {};
   for (const field of fields) {
@@ -55,7 +62,12 @@ export function ActionForm({
   };
   return (
     <form
-      className="identity-form"
+      className={cn(
+        formLayout,
+        layout === "inline" &&
+          "sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] sm:items-end",
+        layout === "columns" && "sm:grid-cols-2",
+      )}
       method="post"
       onSubmit={handleSubmit(send)}
       noValidate
@@ -65,6 +77,7 @@ export function ActionForm({
           <label key={f.name}>
             {f.label}
             <input
+              className={control}
               {...register(f.name)}
               disabled={!isReady}
               type={f.type ?? "text"}
@@ -79,9 +92,18 @@ export function ActionForm({
           </label>
         ))}
         {children}
-        <button type="submit" disabled={!isReady || isSubmitting}>
+        <Button
+          variant={variant}
+          className={cn(
+            "justify-self-start",
+            layout === "columns" && "col-span-full",
+            layout === "inline" && "sm:mb-px",
+          )}
+          type="submit"
+          disabled={!isReady || isSubmitting}
+        >
           {isSubmitting ? "Working…" : submit}
-        </button>
+        </Button>
         {error && <p role="alert">{error}</p>}
         {feedback && <p role="status">{feedback}</p>}
       </fieldset>

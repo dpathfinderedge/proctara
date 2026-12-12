@@ -1,4 +1,6 @@
 "use client";
+import { Button } from "@/components/ui/button";
+import { check, listStyles } from "@/components/ui/styles";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -51,6 +53,7 @@ export function Cohorts(props: OrganizationProps) {
         </p>
         <ActionForm
           fields={[{ name: "q", label: "Search cohorts", min: 0, max: 100 }]}
+          layout="inline"
           submit="Search cohorts"
           run={async (v) => {
             setQ(v.q ?? "");
@@ -60,6 +63,7 @@ export function Cohorts(props: OrganizationProps) {
           {props.admin && (
             <label>
               <input
+                className={check}
                 type="checkbox"
                 checked={archived}
                 onChange={(e) => {
@@ -76,15 +80,15 @@ export function Cohorts(props: OrganizationProps) {
         {data.error && <p role="alert">{data.error.message}</p>}
         {data.data && (
           <>
-            <ul className="identity-list">
+            <ul className={listStyles}>
               {data.data.items.map((row) => (
                 <li key={row.id}>
-                  <button
+                  <Button
                     onClick={() => setSelected(row)}
                     aria-pressed={selected?.id === row.id}
                   >
                     {row.name}
-                  </button>
+                  </Button>
                   <p>{row.description}</p>
                   <small>
                     {row.memberCount} eligible learners ·{" "}
@@ -94,15 +98,19 @@ export function Cohorts(props: OrganizationProps) {
               ))}
             </ul>
             {!data.data.items.length && <p>No cohorts found.</p>}
-            <button disabled={!after} onClick={() => setAfter("")}>
+            <Button
+              className="mt-4 mr-2"
+              disabled={!after}
+              onClick={() => setAfter("")}
+            >
               First page
-            </button>
-            <button
+            </Button>
+            <Button
               disabled={!data.data.next}
               onClick={() => setAfter(data.data?.next ?? "")}
             >
               Next cohort page
-            </button>
+            </Button>
           </>
         )}
       </Card>
@@ -185,9 +193,9 @@ function CohortDetail({
               await changed();
             }}
           />
-          <button onClick={() => setConfirm(true)}>
+          <Button onClick={() => setConfirm(true)}>
             {cohort.archivedAt ? "Restore cohort" : "Archive cohort"}
-          </button>
+          </Button>
           {confirm && (
             <div role="group" aria-label="Confirm cohort status">
               <p>
@@ -208,7 +216,7 @@ function CohortDetail({
                   await changed();
                 }}
               />
-              <button onClick={() => setConfirm(false)}>Cancel</button>
+              <Button onClick={() => setConfirm(false)}>Cancel</Button>
             </div>
           )}
         </>
@@ -264,7 +272,7 @@ export function Roster({
         memberships are excluded immediately.
       </p>
       {editable && (
-        <button
+        <Button
           onClick={() => {
             setBrowse(!browse);
             setAfter("");
@@ -273,7 +281,7 @@ export function Roster({
           }}
         >
           {browse ? "View cohort roster" : "Find learners to add"}
-        </button>
+        </Button>
       )}
       <ActionForm
         fields={[
@@ -284,6 +292,7 @@ export function Roster({
             max: 100,
           },
         ]}
+        layout="inline"
         submit="Find learners"
         run={async (v) => {
           setQ(v.q ?? "");
@@ -296,12 +305,13 @@ export function Roster({
       {data.error && <p role="alert">{data.error.message}</p>}
       {data.data && (
         <>
-          <ul className="identity-list">
+          <ul className={listStyles}>
             {data.data.items.map((row) => (
               <li key={row.id}>
                 {editable ? (
                   <label>
                     <input
+                      className={check}
                       type="checkbox"
                       checked={selected.includes(row.id)}
                       onChange={(e) => {
@@ -324,7 +334,7 @@ export function Roster({
             ))}
           </ul>
           {!data.data.items.length && <p>No eligible learners match.</p>}
-          <button
+          <Button
             disabled={!after}
             onClick={() => {
               setAfter("");
@@ -333,8 +343,8 @@ export function Roster({
             }}
           >
             First page
-          </button>
-          <button
+          </Button>
+          <Button
             disabled={!data.data.next}
             onClick={() => {
               setAfter(data.data?.next ?? "");
@@ -343,15 +353,15 @@ export function Roster({
             }}
           >
             Next learner page
-          </button>
+          </Button>
         </>
       )}
       {editable && selected.length > 0 && (
         <>
           {!browse && !confirm ? (
-            <button onClick={() => setConfirm(true)}>
+            <Button onClick={() => setConfirm(true)}>
               Remove selected learners
-            </button>
+            </Button>
           ) : (
             <ActionForm
               fields={[]}
@@ -379,7 +389,7 @@ export function Roster({
                 Remove {selected.length} learners from this cohort? Existing
                 assignment recipients are unchanged.
               </p>
-              <button onClick={() => setConfirm(false)}>Cancel removal</button>
+              <Button onClick={() => setConfirm(false)}>Cancel removal</Button>
             </>
           )}
         </>

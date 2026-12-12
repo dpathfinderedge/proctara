@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { auth, checked, command, continueToWorkspace } from "@/lib/identity";
@@ -180,14 +181,14 @@ export function Access({ flow }: { flow: Flow }) {
           continueToWorkspace();
         }}
       />
-      <button
+      <Button
         type="button"
-        className="text-action"
+        variant="ghost"
         disabled={hasInvite === null}
         onClick={() => setBackup(!backup)}
       >
         {backup ? "Use authenticator" : "Use a recovery code"}
-      </button>
+      </Button>
     </>
   );
 }
