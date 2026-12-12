@@ -12,6 +12,27 @@ export async function checkOrganization(page: Page, info: TestInfo) {
   if (typeof organizationId !== "string")
     throw Error("Missing test organization");
   try {
+    await page.goto("/workspace/learners");
+    await expect(page.getByText("No eligible learners match.")).toBeVisible();
+    for (const theme of ["dark", "light"]) {
+      await page.getByLabel("Appearance").selectOption(theme);
+      await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+      const search = page.getByLabel("Search learners by name or email");
+      await search.focus();
+      await page.keyboard.press("Tab");
+      await expect(
+        page.getByRole("button", { name: "Find learners" }),
+      ).toBeFocused();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      await page.screenshot({
+        path: info.outputPath("learners-" + theme + ".png"),
+        fullPage: true,
+      });
+    }
     await page.goto("/workspace/cohorts");
     await expect(
       page.getByRole("alert").filter({ hasText: "requires a plan" }),

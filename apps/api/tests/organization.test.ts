@@ -302,6 +302,27 @@ test("cohorts enforce tenant integrity, eligibility, permissions, notices and co
         )
       ).items,
     ).toHaveLength(1);
+    const candidates = [learnerMember.id, instructorMember.id];
+    for (const id of candidates) {
+      await db.$transaction((tx) =>
+        changeMember(tx, admin, id, { active: false }),
+      );
+    }
+    await db.plan.update({ where: { id: plan.id }, data: { memberLimit: 2 } });
+    const seats = await Promise.allSettled(
+      candidates.map((id) =>
+        db.$transaction((tx) => changeMember(tx, admin, id, { active: true })),
+      ),
+    );
+    expect(
+      seats.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    expect(seats.find((result) => result.status === "rejected")).toMatchObject({
+      reason: { code: "MEMBER_LIMIT" },
+    });
+    expect(
+      (await db.$transaction((tx) => dashboard(tx, admin))).activeMembers,
+    ).toBe(2);
   } finally {
     await deps.close();
   }
