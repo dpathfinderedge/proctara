@@ -18,6 +18,7 @@
   font-weight: 550;
 }
 .identity-form input,
+.identity-form textarea,
 .identity-form select {
   width: 100%;
   border: 1px solid var(--outline);
@@ -26,6 +27,36 @@
   border-radius: 0.45rem;
   padding: 0.65rem 0.75rem;
   font: inherit;
+}
+.draft-tools {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.draft-list > li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--outline);
+  overflow-wrap: anywhere;
+}
+.draft-list h3 {
+  margin: 0;
+}
+.draft-list small {
+  display: block;
+}
+.draft-list p {
+  white-space: pre-wrap;
+}
+.draft-settings {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
 }
 .identity-form button,
 .identity-stack button {
