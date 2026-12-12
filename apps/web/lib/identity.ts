@@ -7,7 +7,15 @@ export async function command<T>(
   body?: unknown,
   workspace?: string,
 ): Promise<T> {
-  const response = await fetch("/api/v1/identity/" + path, {
+  return apiRequest("identity/" + path, method, body, workspace);
+}
+export async function apiRequest<T>(
+  path: string,
+  method: string,
+  body: unknown,
+  workspace?: string,
+): Promise<T> {
+  const response = await fetch("/api/v1/" + path, {
     method,
     credentials: "same-origin",
     cache: "no-store",

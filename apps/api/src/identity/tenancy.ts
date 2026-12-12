@@ -1,4 +1,5 @@
 import { reserveSeat } from "./entitlements.js";
+import { requireResolvedOwnership } from "../assessments/ownership.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { OrgRole, Prisma } from "../generated/prisma/client.js";
 import { denied, IdentityError, requireFactor } from "./errors.js";
@@ -281,6 +282,12 @@ export async function changeMember(
       "LAST_ADMIN",
       "Keep at least one active administrator.",
     );
+  if (
+    target.role === "instructor" &&
+    change.role &&
+    change.role !== target.role
+  )
+    await requireResolvedOwnership(tx, organizationId, id);
   if (!target.active && change.active)
     await reserveSeat(tx, organizationId, admin.organization.plan.memberLimit);
   const updated = await tx.membership.update({

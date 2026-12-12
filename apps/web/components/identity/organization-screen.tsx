@@ -6,9 +6,10 @@ import { OrganizationPanel, type OrganizationView } from "./organization-panel";
 export async function OrganizationScreen({ view }: { view: OrganizationView }) {
   const me = await currentUser();
   const org = await currentWorkspace();
+  if (view === "assessments" && org?.role !== "instructor") notFound();
   if (
     !org ||
-    (view === "cohorts" || view === "learners"
+    (view === "cohorts" || view === "learners" || view === "assessments"
       ? org.role === "learner"
       : org.role !== "admin")
   )
@@ -19,6 +20,9 @@ export async function OrganizationScreen({ view }: { view: OrganizationView }) {
       links={
         <nav aria-label="Workspace navigation">
           <Link href="/workspace">Workspace</Link>
+          {org.role === "instructor" && (
+            <Link href="/workspace/assessments">Assessments</Link>
+          )}
           {org.role === "admin" && (
             <>
               <Link href="/workspace/dashboard">Dashboard</Link>

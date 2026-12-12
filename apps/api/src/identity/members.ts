@@ -8,6 +8,7 @@ import {
   type Actor,
 } from "./tenancy.js";
 import { denied } from "./errors.js";
+import { requireResolvedOwnership } from "../assessments/ownership.js";
 const fields = {
   id: true,
   role: true,
@@ -84,7 +85,7 @@ export async function removeMember(tx: Tx, actor: Actor, id: string) {
   });
   if (!member) throw denied();
   if (member.removedAt) return { id };
-  // Keep the membership key for future assessment/result ownership. No assessment domain exists yet.
+  await requireResolvedOwnership(tx, admin.organizationId, id);
   await changeMember(tx, actor, id, { active: false });
   await tx.membership.update({
     where: { id },
