@@ -8,7 +8,9 @@ export async function OrganizationScreen({ view }: { view: OrganizationView }) {
   const org = await currentWorkspace();
   if (
     !org ||
-    (view === "cohorts" ? org.role === "learner" : org.role !== "admin")
+    (view === "cohorts" || view === "learners"
+      ? org.role === "learner"
+      : org.role !== "admin")
   )
     notFound();
   return (
@@ -25,6 +27,7 @@ export async function OrganizationScreen({ view }: { view: OrganizationView }) {
               <Link href="/workspace/audit">Audit log</Link>
             </>
           )}
+          <Link href="/workspace/learners">Learners</Link>
           <Link href="/workspace/cohorts">Cohorts</Link>
           <Link href="/account">Account</Link>
         </nav>

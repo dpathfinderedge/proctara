@@ -114,6 +114,27 @@ test("cohorts enforce tenant integrity, eligibility, permissions, notices and co
     });
     const learner = await principal(db, learnerId),
       instructor = await principal(db, instructorId);
+    await db.organization.update({
+      where: { id: org.id },
+      data: { planId: "free" },
+    });
+    const directory = await db.$transaction((tx) =>
+      listLearners(tx, instructor, { q: learnerId }),
+    );
+    expect(directory.items.map((row) => row.id)).toEqual([learnerMember.id]);
+    await expect(
+      db.$transaction((tx) => listLearners(tx, learner, {})),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(
+      db.$transaction((tx) => listLearners(tx, instructor, {}, cohort.id)),
+    ).rejects.toMatchObject({ code: "PLAN_RESTRICTED" });
+    await db.organization.update({
+      where: { id: org.id },
+      data: { planId: plan.id },
+    });
+    await expect(
+      db.$transaction((tx) => listLearners(tx, outsider, {}, cohort.id)),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     await expect(
       db.$transaction((tx) => listCohorts(tx, learner, { archived: "false" })),
     ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
@@ -181,6 +202,21 @@ test("cohorts enforce tenant integrity, eligibility, permissions, notices and co
     );
     await expect(
       db.$transaction((tx) =>
+        listCohorts(tx, instructor, { archived: "true" }),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(
+      db.$transaction((tx) => listLearners(tx, instructor, {}, cohort.id)),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    expect(
+      (
+        await db.$transaction((tx) =>
+          listCohorts(tx, admin, { archived: "true" }),
+        )
+      ).items,
+    ).toHaveLength(1);
+    await expect(
+      db.$transaction((tx) =>
         changeRoster(tx, admin, cohort.id, [learnerMember.id], true),
       ),
     ).rejects.toMatchObject({ code: "COHORT_ARCHIVED" });
@@ -242,6 +278,51 @@ test("cohorts enforce tenant integrity, eligibility, permissions, notices and co
     await expect(
       db.$transaction((tx) => listAudit(tx, instructor, {})),
     ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await db.plan.update({ where: { id: plan.id }, data: { cohortLimit: 2 } });
+    await db.$transaction((tx) =>
+      updateCohort(tx, admin, replacement.id, { archived: false }),
+    );
+    await db.$transaction((tx) =>
+      changeRoster(tx, admin, replacement.id, [learnerMember.id], false),
+    );
+    const overlapping = await db.$transaction((tx) =>
+      listCohorts(tx, instructor, { archived: "false" }),
+    );
+    expect(overlapping.items.map((row) => row.memberCount)).toEqual([1, 1]);
+    expect(
+      (await db.$transaction((tx) => listLearners(tx, instructor, {}))).items,
+    ).toHaveLength(1);
+    await db.$transaction((tx) =>
+      changeRoster(tx, admin, replacement.id, [learnerMember.id], true),
+    );
+    expect(
+      (
+        await db.$transaction((tx) =>
+          listLearners(tx, instructor, {}, cohort.id),
+        )
+      ).items,
+    ).toHaveLength(1);
+    const candidates = [learnerMember.id, instructorMember.id];
+    for (const id of candidates) {
+      await db.$transaction((tx) =>
+        changeMember(tx, admin, id, { active: false }),
+      );
+    }
+    await db.plan.update({ where: { id: plan.id }, data: { memberLimit: 2 } });
+    const seats = await Promise.allSettled(
+      candidates.map((id) =>
+        db.$transaction((tx) => changeMember(tx, admin, id, { active: true })),
+      ),
+    );
+    expect(
+      seats.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    expect(seats.find((result) => result.status === "rejected")).toMatchObject({
+      reason: { code: "MEMBER_LIMIT" },
+    });
+    expect(
+      (await db.$transaction((tx) => dashboard(tx, admin))).activeMembers,
+    ).toBe(2);
   } finally {
     await deps.close();
   }

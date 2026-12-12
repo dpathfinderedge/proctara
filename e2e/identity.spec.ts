@@ -164,6 +164,21 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         invited.getByRole("button", { name: "Send invitation" }),
       ).toHaveCount(0);
       await invited
+        .getByRole("link", { name: "Learners", exact: true })
+        .click();
+      await expect(
+        invited.getByText("No eligible learners match."),
+      ).toBeVisible();
+      await invited
+        .getByLabel("Search learners by name or email")
+        .fill("Training");
+      await invited.getByRole("button", { name: "Find learners" }).click();
+      await expect(
+        invited.getByText("No eligible learners match."),
+      ).toBeVisible();
+      await expect(invited.getByRole("checkbox")).toHaveCount(0);
+      await invited.goto("/workspace");
+      await invited
         .getByText("Create an organization", { exact: true })
         .click();
       await invited
