@@ -152,6 +152,24 @@
   opacity: 0.5;
   cursor: default;
 }
+.organization-panel .draft-tools button {
+  margin-inline-end: 0;
+}
+.organization-panel .draft-tools button.draft-secondary {
+  background: var(--surface);
+  color: var(--primary);
+  border: 1px solid var(--outline);
+}
+.organization-panel .draft-tools button.draft-delete {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.organization-panel .draft-tools button:hover {
+  text-decoration: underline;
+}
+.organization-panel:has(.draft-tools) h1 {
+  overflow-wrap: anywhere;
+}
 .organization-panel label:has(input[type="checkbox"]) {
   display: flex;
   align-items: flex-start;

@@ -134,6 +134,7 @@ export function Drafts({
         <div className="draft-tools">
           <h2>{archived ? "Archived drafts" : "Drafts"}</h2>
           <button
+            className="draft-secondary"
             onClick={() => {
               setArchived(!archived);
               setAfter("");
@@ -191,6 +192,13 @@ export function Drafts({
                       {(["edit", "archive", "delete"] as const).map((mode) => (
                         <button
                           key={mode}
+                          className={
+                            mode === "edit"
+                              ? undefined
+                              : mode === "delete"
+                                ? "draft-delete"
+                                : "draft-secondary"
+                          }
                           onClick={() => select({ draft, mode })}
                         >
                           {
@@ -322,6 +330,7 @@ function Editor({
             </button>
             <button
               type="button"
+              className="draft-secondary"
               onClick={() => {
                 if (!isDirty || window.confirm("Discard unsaved changes?"))
                   cancel();
