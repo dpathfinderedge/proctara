@@ -127,7 +127,9 @@ function List({ organizationId, userId }: Props) {
           </div>
           <Card>
             <h2>Members</h2>
-            <p>{data.total} matching members</p>
+            <p>
+              {data.total} matching {data.total === 1 ? "member" : "members"}
+            </p>
             {!data.items.length ? (
               <p>No members match these filters.</p>
             ) : (
@@ -280,6 +282,7 @@ function Editor({
                 {member.active ? "Suspend member" : "Reactivate member"}
               </Button>
               <Button
+                variant="danger"
                 onClick={() =>
                   setPending({
                     title: "Remove member",
@@ -325,6 +328,7 @@ function Editor({
             <p>{pending.description}</p>
             <ActionForm
               fields={[]}
+              variant={pending.method === "DELETE" ? "danger" : "primary"}
               submit="Confirm change"
               run={async () => {
                 await command(

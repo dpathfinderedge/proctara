@@ -129,12 +129,15 @@ export function PrivateImage({
       {upload.error && <p role="alert">{upload.error.message}</p>}
       {image && (
         <>
-          <Button onClick={() => setConfirm(true)}>Remove image</Button>
+          <Button variant="danger" onClick={() => setConfirm(true)}>
+            Remove image
+          </Button>
           {confirm && (
             <>
               <p>Remove this image from the workspace?</p>
               <ActionForm
                 fields={[]}
+                variant="danger"
                 submit="Confirm image removal"
                 run={async () => {
                   await command(

@@ -251,7 +251,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await page.goto("/workspace/members");
       await page.getByLabel("Search name or email").fill(guest);
       await page.getByRole("button", { name: "Apply filters" }).click();
-      await expect(page.getByText("1 matching members")).toBeVisible();
+      await expect(
+        page.getByText("1 matching member", { exact: true }),
+      ).toBeVisible();
       for (const appearance of ["dark", "light"]) {
         await page.getByLabel("Appearance").selectOption(appearance);
         await expect(page.locator("html")).toHaveClass(new RegExp(appearance));

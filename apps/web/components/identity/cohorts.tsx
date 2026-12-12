@@ -315,7 +315,7 @@ export function Roster({
             {data.data.items.map((row) => (
               <li key={row.id}>
                 {editable ? (
-                  <label>
+                  <label className="flex cursor-pointer items-center gap-3">
                     <input
                       className={check}
                       type="checkbox"
