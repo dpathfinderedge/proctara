@@ -17,13 +17,18 @@ corepack enable
 pnpm install --frozen-lockfile
 cp .env.example .env
 cp apps/web/.env.example apps/web/.env.local
-docker compose up --wait -d
+# Set DATABASE_URL in .env to the direct Neon development URL before continuing.
+docker compose up --wait -d redis mailpit
 pnpm db:deploy
 pnpm build
 pnpm dev
 ```
 
-On Windows use `Copy-Item` for the two file copies. Do not overwrite existing environment files. Start Docker Desktop and wait for its engine before running Compose. For subsequent sessions run `docker compose up --wait -d`, `pnpm db:deploy`, then `pnpm dev`; the development task prepares shared contracts and the Prisma client. Visit http://localhost:3000 and use http://localhost:58025 to open local verification/invitation emails. The API exposes `/api/v1/health`, `/api/v1/ready` and `/api/v1/openapi.json` on port 4000. Readiness requires a successful SQL query and Redis PING. Queue workers use a per-environment prefix. Stop local services with `docker compose stop` to retain data.
+On Windows use `Copy-Item` for the two file copies. Do not overwrite existing environment files. Start Docker Desktop and wait for its engine before running Compose. For subsequent sessions run `docker compose up --wait -d redis mailpit`, `pnpm db:deploy`, then `pnpm dev`. The development task prepares shared contracts and the Prisma client. Start `docker compose up -d clamav` for uploads and wait for scanner readiness.
+
+Use the Proctara Neon **development** branch with TLS for the API, worker and Prisma migrations. Keep the connection string in the ignored root `.env`. Restart dev processes after changing it. For offline database work the example URL targets Compose instead, which also requires starting `docker compose up --wait -d postgres`. Keep service tests on a separate database and Redis as described below.
+
+Visit http://localhost:3000 and use http://localhost:58025 to open local verification/invitation emails. The API exposes `/api/v1/health`, `/api/v1/ready` and `/api/v1/openapi.json` on port 4000. Readiness requires a successful SQL query and Redis PING. Queue workers use a per-environment prefix. Stop local services with `docker compose stop` to retain data.
 
 ## Checks and migrations
 
