@@ -1,0 +1,155 @@
+import { Queue, Worker } from "bullmq";
+import sharp from "sharp";
+import type { PrismaClient } from "../generated/prisma/client.js";
+import type { Environment } from "../config.js";
+import { queueOptions } from "../queue.js";
+import { logger } from "../logger.js";
+import { storage } from "./storage.js";
+import { assetKey } from "./assets.js";
+import { scanImage } from "./scanner.js";
+
+export async function processAssets(db: PrismaClient, env: Environment) {
+  if (!env.CLAMAV_HOST) return;
+  const host = env.CLAMAV_HOST,
+    store = storage(env);
+  try {
+    const rows = await db.privateAsset.findMany({
+      where: {
+        OR: [
+          { state: "scanning" },
+          {
+            state: "ready",
+            quarantineCleaned: false,
+            expiresAt: { lt: new Date() },
+          },
+          {
+            state: { in: ["pending", "rejected", "deleted"] },
+            expiresAt: { lt: new Date() },
+          },
+        ],
+      },
+      take: 10,
+      orderBy: { createdAt: "asc" },
+    });
+    for (const candidate of rows) {
+      try {
+        await db.$transaction(
+          async (tx) => {
+            await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${candidate.organizationId} FOR UPDATE`;
+            const row = await tx.privateAsset.findUnique({
+              where: { id: candidate.id },
+            });
+            if (!row) return;
+            if (row.state === "ready") {
+              if (!row.quarantineCleaned && row.expiresAt < new Date()) {
+                await store.remove(assetKey(row.id));
+                await tx.privateAsset.update({
+                  where: { id: row.id },
+                  data: { quarantineCleaned: true },
+                });
+              }
+              return;
+            }
+            if (row.expiresAt < new Date()) {
+              await store.remove(assetKey(row.id));
+              await store.remove(assetKey(row.id, true));
+              await tx.privateAsset.delete({ where: { id: row.id } });
+              return;
+            }
+            if (row.state !== "scanning") return;
+            const bytes = await store.read(assetKey(row.id), row.uploadBytes);
+            await scanImage(bytes, host, env.CLAMAV_PORT);
+            const decoded = sharp(bytes, {
+              limitInputPixels: 16000000,
+              failOn: "warning",
+            });
+            const meta = await decoded.metadata();
+            if (
+              (meta.format !== "png" && meta.format !== "jpeg") ||
+              (meta.pages ?? 1) !== 1 ||
+              `image/${meta.format}` !== row.contentType
+            )
+              throw Error("Unsupported image content");
+            const clean = await decoded
+              .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+              .png()
+              .toBuffer();
+            // Reservation is the maximum permitted final size; encoding must not bypass quota accounting.
+            if (clean.length > row.bytes)
+              throw Error("Encoded image exceeds reserved size");
+            await store.write(assetKey(row.id, true), clean);
+            const member = await tx.membership.findFirst({
+              where: {
+                organizationId: row.organizationId,
+                userId: row.ownerId,
+                active: true,
+                ...(row.purpose === "logo" ? { role: "admin" } : {}),
+              },
+            });
+            if (!member) throw Error("Upload permission revoked");
+            await tx.privateAsset.updateMany({
+              where: {
+                organizationId: row.organizationId,
+                purpose: row.purpose,
+                state: "ready",
+                ...(row.purpose === "avatar" ? { ownerId: row.ownerId } : {}),
+              },
+              data: {
+                state: "deleted",
+                expiresAt: new Date(Date.now() + 300000),
+              },
+            });
+            await tx.privateAsset.update({
+              where: { id: row.id },
+              data: { state: "ready", bytes: clean.length },
+            });
+            await tx.auditEvent.create({
+              data: {
+                organizationId: row.organizationId,
+                actorId: row.ownerId,
+                action: "asset.validated",
+                targetId: row.id,
+              },
+            });
+            await store.remove(assetKey(row.id));
+          },
+          { timeout: 60000 },
+        );
+      } catch {
+        // Keep failed uploads private. Transient scanner/storage failures can be retried by a fresh upload.
+        await db.privateAsset.updateMany({
+          where: { id: candidate.id, state: "scanning" },
+          data: { state: "rejected", expiresAt: new Date(Date.now() + 300000) },
+        });
+        logger.warn(
+          { assetId: candidate.id },
+          "Private upload validation failed",
+        );
+      }
+    }
+  } finally {
+    store.close();
+  }
+}
+export async function startAssetWorker(db: PrismaClient, env: Environment) {
+  const options = queueOptions(env),
+    queue = new Queue("private-assets", options);
+  await queue.upsertJobScheduler(
+    "validate-and-clean",
+    { every: 5000 },
+    { name: "reconcile", opts: { removeOnComplete: 10, removeOnFail: 50 } },
+  );
+  const worker = new Worker(
+    "private-assets",
+    () => processAssets(db, env),
+    options,
+  );
+  worker.on("error", () => logger.error("Private asset worker unavailable"));
+  worker.on("failed", () =>
+    logger.error("Private asset reconciliation failed"),
+  );
+  return async () => {
+    await worker.close();
+    await queue.close();
+  };
+}

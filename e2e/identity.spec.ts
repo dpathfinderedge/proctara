@@ -5,6 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { randomUUID, createHmac } from "node:crypto";
+import { checkOrganization } from "./organization";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
 async function signIn(page: Page) {
   // CI browsers share an IP. Respect the real limiter instead of disabling it.
@@ -122,6 +123,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       fullPage: true,
     });
   }
+  await checkOrganization(page, info);
   if (info.project.name === "desktop") {
     const guest = randomUUID() + "@example.test";
     await page.getByLabel("Invitee email").fill(guest);

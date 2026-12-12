@@ -8,8 +8,26 @@ import {
   errorResponse,
   memberListResponse,
   memberDetailResponse,
+  cohortInput,
+  cohortChange,
+  cohortPage,
+  rosterInput,
+  learnerPage,
+  organizationSettings,
+  auditPage,
+  dashboardResponse,
 } from "@proctara/contracts";
 const id = z.object({ id: z.string() });
+const asset = z.object({
+  id: z.uuid(),
+  state: z.enum(["pending", "scanning", "ready", "rejected", "deleted"]),
+  url: z.url().nullable(),
+});
+const upload = z.strictObject({
+  purpose: z.enum(["logo", "avatar"]),
+  contentType: z.enum(["image/png", "image/jpeg"]),
+  bytes: z.number().int().min(1).max(5242880),
+});
 const org = z.object({ organizationId: z.string() });
 const invite = z.object({
   id: z.string(),
@@ -21,6 +39,92 @@ const invite = z.object({
 const page = (row: z.ZodType) =>
   z.object({ items: z.array(row), next: z.string().nullable() });
 const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
+  [
+    "assets",
+    "post",
+    "Reserve private image storage and obtain a five-minute PUT URL",
+    z.object({ id: z.uuid(), url: z.url() }),
+    upload,
+  ],
+  [
+    "assets",
+    "get",
+    "Current authorized logo and own workspace avatar",
+    z.array(asset.extend({ purpose: z.enum(["logo", "avatar"]) })),
+  ],
+  [
+    "assets/{id}",
+    "get",
+    "Read validation state and a sixty-second URL for a ready image",
+    asset,
+  ],
+  ["assets/{id}/submit", "post", "Queue private image validation", asset],
+  [
+    "assets/{id}",
+    "delete",
+    "Remove image and schedule private object cleanup",
+    id,
+  ],
+  [
+    "organization/settings",
+    "get",
+    "Read administrator organization settings",
+    organizationSettings,
+  ],
+  [
+    "organization/settings",
+    "patch",
+    "Update organization defaults",
+    organizationSettings,
+    organizationSettings,
+  ],
+  [
+    "organization/audit",
+    "get",
+    "Search scoped audit activity newest first",
+    auditPage,
+  ],
+  [
+    "organization/dashboard",
+    "get",
+    "Current organization counts",
+    dashboardResponse,
+  ],
+  ["cohorts", "get", "List plan-eligible organization cohorts", cohortPage],
+  ["cohorts", "post", "Create cohort within active quota", id, cohortInput],
+  [
+    "cohorts/{id}",
+    "patch",
+    "Edit, archive or restore cohort",
+    id,
+    cohortChange,
+  ],
+  [
+    "cohorts/{id}/members",
+    "get",
+    "List currently eligible roster members",
+    learnerPage,
+  ],
+  [
+    "cohorts/{id}/members",
+    "post",
+    "Add eligible learners to cohort",
+    id,
+    rosterInput,
+  ],
+  [
+    "cohorts/{id}/members",
+    "delete",
+    "Remove learners from cohort",
+    id,
+    rosterInput,
+  ],
+  [
+    "cohorts/eligible-learners",
+    "get",
+    "Search eligible organization learners",
+    learnerPage,
+  ],
   ["me", "get", "Current account and memberships", meResponse],
   [
     "organizations",
@@ -124,6 +228,9 @@ for (const [path, method, summary, output, input] of routes) {
   if (
     path.startsWith("invitations") ||
     path.startsWith("members") ||
+    path.startsWith("organization/") ||
+    path.startsWith("cohorts") ||
+    path.startsWith("assets") ||
     (path === "workspace" && method === "patch")
   )
     parameters.push({
@@ -144,6 +251,23 @@ for (const [path, method, summary, output, input] of routes) {
     });
   if (path === "members" && method === "get") {
     for (const name of ["q", "role", "status"])
+      parameters.push({
+        name,
+        in: "query",
+        required: false,
+        schema: { type: "string" },
+      });
+  }
+  if (
+    method === "get" &&
+    (path.startsWith("cohorts") || path === "organization/audit")
+  ) {
+    for (const name of [
+      "q",
+      "after",
+      ...(path === "cohorts" ? ["archived"] : []),
+      ...(path === "organization/audit" ? ["action", "from", "to"] : []),
+    ])
       parameters.push({
         name,
         in: "query",

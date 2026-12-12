@@ -112,3 +112,30 @@
 .member-dialog::backdrop {
   background: rgb(0 0 0 / 60%);
 }
+.organization-panel button {
+  margin: 0.25rem 0.5rem 0.25rem 0;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.organization-panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.organization-panel label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+.organization-panel input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin-top: 0.15rem;
+  padding: 0;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+}
+.organization-panel section + section {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}

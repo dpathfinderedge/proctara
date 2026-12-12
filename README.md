@@ -1,5 +1,11 @@
 # Proctara
 
+Organization management adds plan-gated cohorts, learner rosters, organization defaults, a scoped audit log and private images. Apply committed migrations with `pnpm db:deploy` before running the new API. The migrations add tables and columns; they do not remove existing records. Roll back application code rather than dropping tenant data.
+
+Private PNG/JPEG uploads require the R2 settings and ClamAV host shown in `.env.example`. The local Compose stack includes ClamAV 1.5; allow roughly 4 GB for its signature database. Only the API/worker receive R2 credentials. Keep the bucket private and allow PUT requests from the configured web origin through bucket CORS. A five-minute signed upload reserves 5 MB until processing; validated images consume their encoded size. Failed, abandoned and replaced objects are cleaned by the independently running worker. Downloads require current membership and use sixty-second signed URLs. Each workspace member can manage their own workspace avatar; only administrators can change its logo. Scanner failures keep uploads private and show a retryable failure to the user.
+
+`pnpm test:services` uses isolated PostgreSQL, Redis and ClamAV, including the harmless EICAR scanner test. Asset service tests isolate S3 and scanning at provider boundaries; the separate scanner service test exercises the actual daemon. Never point these tests at production services.
+
 M01 supplies the Next.js web application, Express API, and independent BullMQ worker. The public status page reads API readiness on the server. Development shell previews contain layout examples only.
 
 ## Local setup
@@ -17,7 +23,7 @@ pnpm build
 pnpm dev
 ```
 
-On Windows use `Copy-Item` for the two file copies. Visit http://localhost:3000. The API exposes `/api/v1/health`, `/api/v1/ready` and `/api/v1/openapi.json` on port 4000. Readiness requires a successful SQL query and Redis PING. Queue workers use a per-environment prefix. Stop local services with `docker compose stop` to retain data.
+On Windows use `Copy-Item` for the two file copies. Do not overwrite existing environment files. Start Docker Desktop and wait for its engine before running Compose. For subsequent sessions run `docker compose up --wait -d`, `pnpm db:deploy`, then `pnpm dev`; the development task prepares shared contracts and the Prisma client. Visit http://localhost:3000 and use http://localhost:58025 to open local verification/invitation emails. The API exposes `/api/v1/health`, `/api/v1/ready` and `/api/v1/openapi.json` on port 4000. Readiness requires a successful SQL query and Redis PING. Queue workers use a per-environment prefix. Stop local services with `docker compose stop` to retain data.
 
 ## Checks and migrations
 
@@ -43,7 +49,7 @@ Platform bootstrap is an operator-only command. With specific owner authorizatio
 
 Organization admins can open `/workspace/members` to search by name/email, filter by role/status, page through members and inspect membership details. Role changes, suspension, reactivation and removal require confirmation. Removal retains the membership identifier and history, immediately blocks that organization's access, and requires a fresh matching invitation to rejoin. Suspension can be reversed without an invitation. Both reactivation and rejoining enforce active-seat limits. Other organization memberships remain available.
 
-Migration `20261205000100_member_removal` adds nullable `removedAt`, a constraint preventing removed memberships from being active, and a tenant/pagination index. It does not delete or backfill member records. Retain the column on application rollback and forward-fix; deploy the migration before the new API. Assessment ownership does not exist at this milestone: when M04 introduces it, member changes must check active assessment/exam ownership before removal or incompatible role changes. Cohorts, broader organization settings, private R2 assets and the full audit log remain subsequent M03 slices.
+Migration `20261205000100_member_removal` adds nullable `removedAt`, a constraint preventing removed memberships from being active, and a tenant/pagination index. It does not delete or backfill member records. Retain the column on application rollback and forward-fix; deploy the migration before the new API. Assessment ownership does not exist at this milestone: when M04 introduces it, member changes must check active assessment/exam ownership before removal or incompatible role changes. Cohorts, organization settings, private R2 assets and scoped audit views are implemented by the subsequent organization-management migrations.
 
 ## Hosted services
 

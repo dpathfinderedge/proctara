@@ -1,0 +1,160 @@
+import { z } from "zod";
+import type { Environment } from "../config.js";
+import { workspace, audit, type Tx, type Actor } from "../identity/tenancy.js";
+import { denied, IdentityError } from "../identity/errors.js";
+import { storage } from "./storage.js";
+export const assetInput = z.strictObject({
+  purpose: z.enum(["logo", "avatar"]),
+  contentType: z.enum(["image/png", "image/jpeg"]),
+  bytes: z
+    .number()
+    .int()
+    .min(1)
+    .max(5 * 1024 * 1024),
+});
+export function assetKey(id: string, clean = false) {
+  return `${clean ? "validated" : "quarantine"}/${id}`;
+}
+export async function beginAsset(
+  tx: Tx,
+  a: Actor,
+  env: Environment,
+  input: z.infer<typeof assetInput>,
+) {
+  const m = await workspace(
+    tx,
+    a,
+    a.activeOrganizationId,
+    input.purpose === "logo",
+  );
+  const used = await tx.privateAsset.aggregate({
+    where: {
+      organizationId: m.organizationId,
+    },
+    _sum: { bytes: true },
+  });
+  const reservedBytes = 5 * 1024 * 1024;
+  if (
+    m.organization.plan.storageLimitBytes !== null &&
+    BigInt((used._sum.bytes ?? 0) + reservedBytes) >
+      m.organization.plan.storageLimitBytes
+  )
+    throw new IdentityError(
+      409,
+      "STORAGE_LIMIT",
+      "The organization has reached its storage limit.",
+    );
+  const pending = await tx.privateAsset.count({
+    where: {
+      organizationId: m.organizationId,
+      ownerId: a.user.id,
+      state: { not: "ready" },
+    },
+  });
+  if (pending >= 3)
+    throw new IdentityError(
+      429,
+      "UPLOAD_LIMIT",
+      "Finish pending uploads before starting another.",
+    );
+  const store = storage(env);
+  try {
+    const row = await tx.privateAsset.create({
+      data: {
+        ...input,
+        bytes: reservedBytes,
+        uploadBytes: input.bytes,
+        ownerId: a.user.id,
+        organizationId: m.organizationId,
+        expiresAt: new Date(Date.now() + 3600000),
+      },
+    });
+    return {
+      id: row.id,
+      url: await store.upload(assetKey(row.id), input.contentType, input.bytes),
+    };
+  } finally {
+    store.close();
+  }
+}
+export async function assetStatus(
+  tx: Tx,
+  a: Actor,
+  env: Environment,
+  id: string,
+  submit = false,
+) {
+  const m = await workspace(tx, a, a.activeOrganizationId);
+  const row = await tx.privateAsset.findFirst({
+    where: { id, organizationId: m.organizationId },
+  });
+  if (!row || (row.purpose === "avatar" && row.ownerId !== a.user.id))
+    throw denied();
+  if (submit) {
+    if (
+      row.ownerId !== a.user.id ||
+      (row.purpose === "logo" && m.role !== "admin")
+    )
+      throw denied();
+    if (row.state === "pending" && row.expiresAt > new Date()) {
+      await tx.privateAsset.update({
+        where: { id },
+        data: { state: "scanning" },
+      });
+      await audit(tx, a.user.id, m.organizationId, "asset.submitted", id);
+      return { id, state: "scanning", url: null };
+    }
+  }
+  if (row.state !== "ready") return { id, state: row.state, url: null };
+  const store = storage(env);
+  try {
+    return {
+      id,
+      state: row.state,
+      url: await store.download(assetKey(id, true)),
+    };
+  } finally {
+    store.close();
+  }
+}
+export async function currentAssets(tx: Tx, a: Actor, env: Environment) {
+  const m = await workspace(tx, a, a.activeOrganizationId);
+  const rows = await tx.privateAsset.findMany({
+    where: {
+      organizationId: m.organizationId,
+      state: "ready",
+      OR: [{ purpose: "logo" }, { purpose: "avatar", ownerId: a.user.id }],
+    },
+    orderBy: { createdAt: "desc" },
+    take: 2,
+    select: { id: true, purpose: true },
+  });
+  return Promise.all(
+    rows.map(async (row) => ({
+      ...(await assetStatus(tx, a, env, row.id)),
+      purpose: row.purpose,
+    })),
+  );
+}
+export async function deleteAsset(tx: Tx, a: Actor, id: string) {
+  const m = await workspace(tx, a, a.activeOrganizationId);
+  const row = await tx.privateAsset.findFirst({
+    where: { id, organizationId: m.organizationId },
+  });
+  if (
+    !row ||
+    (row.purpose === "logo" ? m.role !== "admin" : row.ownerId !== a.user.id)
+  )
+    throw denied();
+  await tx.privateAsset.update({
+    where: { id },
+    data: {
+      state: "deleted",
+      expiresAt: new Date(
+        Math.max(Date.now() + 300000, row.expiresAt.getTime()),
+      ),
+    },
+  });
+  await audit(tx, a.user.id, m.organizationId, "asset.removed", id);
+  return { id };
+}
