@@ -1,10 +1,21 @@
 import { z } from "zod";
 
-// Answer keys stay in the API. Text here is the visible text from sanitized content.
-const text = z.string().trim().min(1);
+import { draftRevision } from "@proctara/contracts";
+// Instructor-only schemas. Prompts are text with a small set of formatting markers.
+const text = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1000)
+  .refine((s) => !s.includes("\0"));
 const distinct = (values: string[]) => new Set(values).size === values.length;
 const base = {
-  prompt: text,
+  prompt: z
+    .string()
+    .trim()
+    .min(1)
+    .max(8000)
+    .refine((s) => !s.includes("\0")),
   marks: z.number().positive(),
   required: z.boolean(),
 };
@@ -19,18 +30,28 @@ export function normalizeGap(
   return settings.ignoreCase ? value.toLowerCase() : value;
 }
 
-export function publicationQuestions(limits: {
-  allowedTypes: readonly string[];
-  maxBytesPerFile: number;
-  maxFiles: number;
-}) {
+export function publicationQuestions(
+  limits: {
+    allowedTypes: readonly string[];
+    maxBytesPerFile: number;
+    maxFiles: number;
+  },
+  minimum = 1,
+) {
   const choice = z
     .strictObject({
       ...base,
       type: z.literal("choice"),
       multiple: z.boolean(),
-      options: z.array(z.strictObject({ id: text, label: text })).min(2),
-      correctIds: z.array(text).min(1).refine(distinct, "Duplicate answer"),
+      options: z
+        .array(z.strictObject({ id: text, label: text }))
+        .min(2)
+        .max(50),
+      correctIds: z
+        .array(text)
+        .min(1)
+        .max(50)
+        .refine(distinct, "Duplicate answer"),
     })
     .refine((q) => distinct(q.options.map((o) => o.id)), {
       path: ["options"],
@@ -53,7 +74,15 @@ export function publicationQuestions(limits: {
       type: z.literal("gap"),
       ignoreCase: z.boolean(),
       normalizeWhitespace: z.boolean(),
-      alternatives: z.array(z.string().refine((s) => !!s.trim())).min(1),
+      alternatives: z
+        .array(
+          z
+            .string()
+            .max(1000)
+            .refine((s) => !!s.trim() && !s.includes("\0")),
+        )
+        .min(1)
+        .max(100),
     })
     .refine((q) => distinct(q.alternatives.map((s) => normalizeGap(s, q))), {
       path: ["alternatives"],
@@ -83,10 +112,27 @@ export function publicationQuestions(limits: {
         }),
       ]),
     )
-    .min(1)
+    .min(minimum)
     .refine(
       (questions) =>
         Number.isFinite(questions.reduce((n, q) => n + q.marks, 0)),
       "Invalid total marks",
     );
 }
+
+// Conservative development ceilings for authoring only. Uploads require separate enforcement.
+export const fileLimits = {
+  allowedTypes: ["application/pdf", "image/png", "image/jpeg"],
+  maxFiles: 3,
+  maxBytesPerFile: 5 * 1024 * 1024,
+};
+export const questionEdit = draftRevision.extend({
+  questions: publicationQuestions(fileLimits, 0),
+});
+export const questionSheet = questionEdit.extend({
+  limits: z.strictObject({
+    allowedTypes: z.array(z.string()),
+    maxFiles: z.int(),
+    maxBytesPerFile: z.int(),
+  }),
+});

@@ -4,6 +4,16 @@ import {
   publicationQuestions,
 } from "../src/assessments/questions.js";
 
+import { questionEdit } from "../src/assessments/questions.js";
+test("empty drafts can be saved but not published", () => {
+  expect(questionEdit.parse({ revision: 1, questions: [] })).toEqual({
+    revision: 1,
+    questions: [],
+  });
+  expect(questionEdit.safeParse({ revision: 0, questions: [] }).success).toBe(
+    false,
+  );
+});
 const limits = {
   allowedTypes: ["application/pdf"],
   maxFiles: 2,
@@ -59,6 +69,8 @@ test("rejects invalid publication data and incompatible keys", () => {
   for (const question of [
     { ...written, prompt: " " },
     { ...written, marks: 0 },
+    { ...written, prompt: "a\0b" },
+    { ...written, prompt: "x".repeat(8001) },
     { ...written, correct: true },
     { ...boolean, correct: "false" },
     { ...choice, correctIds: [] },

@@ -3,6 +3,18 @@ import type { draftEdit, draftQuery } from "@proctara/contracts";
 import { audit, workspace, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
 
+import { questionSheet, fileLimits, type questionEdit } from "./questions.js";
+
+export async function readQuestions(tx: Tx, actor: Actor, id: string) {
+  const { scope } = await author(tx, actor);
+  const row = await tx.assessmentDraft.findFirst({
+    where: { ...scope, id, archivedAt: null },
+    select: { revision: true, questions: true },
+  });
+  if (!row) throw denied();
+  return questionSheet.parse({ ...row, limits: fileLimits });
+}
+
 const fields = {
   id: true,
   title: true,
@@ -77,6 +89,7 @@ export async function createDraft(tx: Tx, actor: Actor, title: string) {
 }
 
 type Change =
+  | { action: "questions"; input: z.infer<typeof questionEdit> }
   | { action: "edit"; input: z.infer<typeof draftEdit> }
   | { action: "archive" | "delete"; revision: number };
 export async function changeDraft(
@@ -94,7 +107,7 @@ export async function changeDraft(
   if (!current) throw denied();
   if (
     current.revision !==
-    (change.action === "edit" ? change.input.revision : change.revision)
+    ("input" in change ? change.input.revision : change.revision)
   )
     throw new IdentityError(
       409,
@@ -115,7 +128,7 @@ export async function changeDraft(
   const row = await tx.assessmentDraft.update({
     where,
     data: {
-      ...(change.action === "edit" ? change.input : { archivedAt: new Date() }),
+      ...("input" in change ? change.input : { archivedAt: new Date() }),
       revision: { increment: 1 },
     },
     select: fields,
@@ -124,7 +137,11 @@ export async function changeDraft(
     tx,
     actor.user.id,
     scope.organizationId,
-    change.action === "edit" ? "assessment.updated" : "assessment.archived",
+    change.action === "questions"
+      ? "assessment.questions.updated"
+      : change.action === "edit"
+        ? "assessment.updated"
+        : "assessment.archived",
     id,
   );
   return row;
