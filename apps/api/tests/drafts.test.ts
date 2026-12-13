@@ -68,15 +68,6 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const first = await join("instructor"),
       second = await join("instructor"),
       learner = await join("learner");
-    for (const other of [
-      admin,
-      second.actor,
-      { ...first.actor, activeOrganizationId: foreign.id },
-    ]) {
-      await expect(
-        db.$transaction((tx) => readQuestions(tx, other, id)),
-      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
-    }
     for (const actor of [admin, learner.actor]) {
       await expect(
         db.$transaction((tx) => createDraft(tx, actor, "Blocked")),
@@ -129,6 +120,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     ).rejects.toMatchObject({ code: "P2003" });
     for (const other of [
       admin,
+      learner.actor,
       second.actor,
       { ...first.actor, activeOrganizationId: foreign.id },
     ]) {
