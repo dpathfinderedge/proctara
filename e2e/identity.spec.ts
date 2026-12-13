@@ -115,6 +115,20 @@ test("register, verify by email, provision Free, sign out and recover", async ({
   for (const appearance of ["dark", "light"]) {
     await page.getByLabel("Appearance").selectOption(appearance);
     await expect(page.locator("html")).toHaveClass(new RegExp(appearance));
+    // A theme change must swap the input and card colors in the same frame.
+    const matchesCard = await page
+      .getByLabel("Invitee email")
+      .evaluate((input) => {
+        const card = input.closest('[data-slot="card"]');
+        if (!card) throw new Error("Missing invitation card");
+        const fieldStyle = getComputedStyle(input);
+        const cardStyle = getComputedStyle(card);
+        return (
+          fieldStyle.backgroundColor === cardStyle.backgroundColor &&
+          fieldStyle.color === cardStyle.color
+        );
+      });
+    expect(matchesCard).toBe(true);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,

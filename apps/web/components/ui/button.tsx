@@ -10,7 +10,7 @@ const variants = {
 type Variant = keyof typeof variants;
 export function buttonStyles(variant: Variant = "primary") {
   return cn(
-    "inline-flex min-h-10 max-w-full shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm leading-5 font-semibold tracking-[-0.01em] motion-safe:transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+    "inline-flex min-h-10 max-w-full shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm leading-5 font-semibold tracking-[-0.01em] disabled:cursor-not-allowed disabled:opacity-50",
     variants[variant],
   );
 }

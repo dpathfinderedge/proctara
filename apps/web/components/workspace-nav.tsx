@@ -126,7 +126,7 @@ export function WorkspaceLayout({
             onClick={close}
             aria-current={active?.[1] === href ? "page" : undefined}
             className={cn(
-              "flex min-h-11 items-center gap-3 rounded-lg px-3 text-[13px] font-medium motion-safe:transition-colors",
+              "flex min-h-11 items-center gap-3 rounded-lg px-3 text-[13px] font-medium",
               active?.[1] === href
                 ? "bg-accent font-semibold text-primary"
                 : "text-muted-foreground hover:bg-background hover:text-foreground",
