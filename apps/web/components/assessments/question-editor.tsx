@@ -148,6 +148,9 @@ function Editor({
       );
     }
   });
+  const total = Number(
+    questions.reduce((sum, item) => sum + item.marks, 0).toPrecision(12),
+  );
   return (
     <form onSubmit={save}>
       <fieldset className="grid min-w-0 gap-5" disabled={isSubmitting}>
@@ -165,7 +168,10 @@ function Editor({
               Back to drafts
             </Button>
             <h2 className="wrap-anywhere">{title}</h2>
-            <p role="status">
+            <p
+              aria-live="polite"
+              className="mt-1 text-sm text-muted-foreground"
+            >
               Revision {revision} ·{" "}
               {isSubmitting ? "Saving…" : isDirty ? "Unsaved changes" : "Saved"}
             </p>
@@ -175,9 +181,11 @@ function Editor({
               <Eye size={16} />
               {preview ? "Resume editing" : "Preview"}
             </Button>
-            <Button type="submit" variant="primary" disabled={!isDirty}>
-              Save questions
-            </Button>
+            {(!preview || isDirty) && (
+              <Button type="submit" variant="primary" disabled={!isDirty}>
+                Save questions
+              </Button>
+            )}
           </div>
         </div>
         {message && <p role="alert">{message}</p>}
@@ -189,23 +197,34 @@ function Editor({
                 Outline
               </h3>
               <p className="mt-1 text-sm">
-                {questions.length} questions ·{" "}
-                {Number(
-                  questions
-                    .reduce((sum, item) => sum + item.marks, 0)
-                    .toPrecision(12),
-                )}{" "}
-                marks
+                {questions.length}{" "}
+                {questions.length === 1 ? "question" : "questions"} · {total}{" "}
+                {total === 1 ? "mark" : "marks"}
               </p>
             </div>
-            <div className="flex max-h-[50vh] gap-1 overflow-auto p-1 lg:grid">
+            {q && (
+              <select
+                aria-label="Jump to question"
+                className={control + " lg:hidden"}
+                value={index}
+                onChange={(event) => select(Number(event.target.value))}
+              >
+                {questions.map((item, i) => (
+                  <option key={i} value={i}>
+                    {i + 1}. {item.prompt || types[item.type]}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="hidden max-h-[50vh] min-w-0 grid-cols-1 gap-1 overflow-auto p-1 lg:grid">
               {questions.map((item, i) => (
                 <button
                   type="button"
                   key={i}
                   aria-current={i === index ? "step" : undefined}
                   onClick={() => select(i)}
-                  className="flex min-h-11 w-44 shrink-0 items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-accent aria-current:bg-accent aria-current:font-semibold aria-current:text-primary lg:w-full"
+                  title={item.prompt}
+                  className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-accent aria-[current=step]:bg-accent aria-[current=step]:font-semibold aria-[current=step]:text-primary lg:w-full"
                 >
                   <span className="grid size-6 shrink-0 place-items-center rounded-md border border-border bg-card text-xs">
                     {i + 1}

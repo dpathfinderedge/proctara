@@ -296,7 +296,8 @@ export function Preview({ q }: { q: Question }) {
           )}
       </div>
       <p>
-        {q.marks} marks · {q.required ? "Required" : "Optional"}
+        {q.marks} {q.marks === 1 ? "mark" : "marks"} ·{" "}
+        {q.required ? "Required" : "Optional"}
       </p>
       {q.type === "choice" || q.type === "boolean" ? (
         (q.type === "choice"

@@ -251,6 +251,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         .getByLabel("Option 2", { exact: true })
         .fill("Course outline");
       await invited.getByLabel("Correct option 1").check();
+      await expect(invited.getByText("1 question · 1 mark")).toBeVisible();
       await invited.screenshot({
         path: info.outputPath("question-editor.png"),
         fullPage: true,
@@ -281,6 +282,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(invited.getByText(/Assembly point/)).toHaveCount(0);
       await invited.getByLabel("Appearance").selectOption("dark");
       await invited.setViewportSize({ width: 390, height: 844 });
+      await expect(invited.getByText("1 mark · Required")).toBeVisible();
       await invited.screenshot({
         path: info.outputPath("question-preview-mobile.png"),
         fullPage: true,
