@@ -91,6 +91,10 @@ test("register, verify by email, provision Free, sign out and recover", async ({
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByLabel("Organization name").fill("North Training");
+  await page.screenshot({
+    path: info.outputPath("register.png"),
+    fullPage: true,
+  });
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.locator("form").getByRole("status")).toContainText(
     "Check your email",
@@ -111,6 +115,20 @@ test("register, verify by email, provision Free, sign out and recover", async ({
   for (const appearance of ["dark", "light"]) {
     await page.getByLabel("Appearance").selectOption(appearance);
     await expect(page.locator("html")).toHaveClass(new RegExp(appearance));
+    // A theme change must swap the input and card colors in the same frame.
+    const matchesCard = await page
+      .getByLabel("Invitee email")
+      .evaluate((input) => {
+        const card = input.closest('[data-slot="card"]');
+        if (!card) throw new Error("Missing invitation card");
+        const fieldStyle = getComputedStyle(input);
+        const cardStyle = getComputedStyle(card);
+        return (
+          fieldStyle.backgroundColor === cardStyle.backgroundColor &&
+          fieldStyle.color === cardStyle.color
+        );
+      });
+    expect(matchesCard).toBe(true);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -247,7 +265,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await page.goto("/workspace/members");
       await page.getByLabel("Search name or email").fill(guest);
       await page.getByRole("button", { name: "Apply filters" }).click();
-      await expect(page.getByText("1 matching members")).toBeVisible();
+      await expect(
+        page.getByText("1 matching member", { exact: true }),
+      ).toBeVisible();
       for (const appearance of ["dark", "light"]) {
         await page.getByLabel("Appearance").selectOption(appearance);
         await expect(page.locator("html")).toHaveClass(new RegExp(appearance));

@@ -1,4 +1,5 @@
 "use client";
+import { control, check } from "@/components/ui/styles";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { organizationSettings } from "@proctara/contracts";
@@ -50,6 +51,7 @@ function SettingsForm({
         versions and attempts retain their settings.
       </p>
       <ActionForm
+        layout="columns"
         fields={[
           {
             name: "name",
@@ -117,6 +119,7 @@ function SettingsForm({
         <label>
           Date format
           <select
+            className={control}
             value={dateFormat}
             onChange={(e) =>
               setDateFormat(
@@ -132,6 +135,7 @@ function SettingsForm({
         <label>
           Default result release
           <select
+            className={control}
             value={release}
             onChange={(e) =>
               setRelease(
@@ -148,6 +152,7 @@ function SettingsForm({
         </label>
         <label>
           <input
+            className={check}
             type="checkbox"
             checked={shuffle}
             onChange={(e) => setShuffle(e.target.checked)}
@@ -156,6 +161,7 @@ function SettingsForm({
         </label>
         <label>
           <input
+            className={check}
             type="checkbox"
             checked={notices}
             onChange={(e) => setNotices(e.target.checked)}

@@ -1,4 +1,8 @@
 "use client";
+import { Button } from "@/components/ui/button";
+import { pageStack, listStyles } from "@/components/ui/styles";
+import { Users, Mail, Layers3, HardDrive, Activity } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import {
   QueryClient,
@@ -35,9 +39,9 @@ export function OrganizationPanel(
   );
   return (
     <QueryClientProvider client={client}>
-      <div className="identity-stack organization-panel">
-        <div className="intro">
-          <p className="eyebrow">{props.organizationName}</p>
+      <div className={pageStack}>
+        <div className="space-y-1">
+          <p className="text-xs font-medium">{props.organizationName}</p>
           <h1>
             {
               {
@@ -78,37 +82,74 @@ function Dashboard(props: OrganizationProps) {
         ),
       ),
   });
+  const stats = data.data;
   return (
     <>
-      <Card>
+      <div>
         <h2>Current organization activity</h2>
         {data.isPending && <p role="status">Loading overview…</p>}
         {data.error && <p role="alert">{data.error.message}</p>}
-        {data.data && (
-          <dl>
-            <dt>Active members</dt>
-            <dd>{data.data.activeMembers}</dd>
-            <dt>Pending invitations</dt>
-            <dd>{data.data.pendingInvitations}</dd>
-            <dt>Active cohorts</dt>
-            <dd>
-              {data.data.activeCohorts}
-              {data.data.cohortLimit !== null && ` / ${data.data.cohortLimit}`}
-            </dd>
-            <dt>Storage in use or reserved</dt>
-            <dd>
-              {(data.data.storageUsedBytes / 1048576).toFixed(2)} MB
-              {data.data.storageLimitBytes !== null &&
-                ` / ${(data.data.storageLimitBytes / 1048576).toFixed(2)} MB`}
-            </dd>
+        {stats && (
+          <dl className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+            {[
+              {
+                name: "Active members",
+                Icon: Users,
+                value: stats.activeMembers,
+              },
+              {
+                name: "Pending invitations",
+                Icon: Mail,
+                value: stats.pendingInvitations,
+              },
+              {
+                name: "Active cohorts",
+                Icon: Layers3,
+                value: stats.activeCohorts,
+                limit: stats.cohortLimit,
+              },
+              {
+                name: "Storage reserved or used",
+                Icon: HardDrive,
+                value: (stats.storageUsedBytes / 1048576).toFixed(2) + " MB",
+                limit:
+                  stats.storageLimitBytes === null
+                    ? null
+                    : (stats.storageLimitBytes / 1048576).toFixed(2) + " MB",
+              },
+            ].map(({ name, Icon, value, limit }) => (
+              <div
+                className="rounded-xl border border-border bg-card p-4 sm:p-5"
+                key={name}
+              >
+                <dt className="flex flex-col items-start gap-3 text-[13px] font-medium text-muted-foreground">
+                  <span className="grid size-9 place-items-center rounded-lg bg-accent text-primary">
+                    <Icon size={18} aria-hidden />
+                  </span>
+                  {name}
+                </dt>
+                <dd className="mt-1 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">
+                  {value}
+                  {limit != null && (
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {" "}
+                      / {limit}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            ))}
           </dl>
         )}
-      </Card>
-      <Audit {...props} />
+      </div>
+      <Audit {...props} recent />
     </>
   );
 }
-function Audit(props: OrganizationProps) {
+function Audit({
+  recent = false,
+  ...props
+}: OrganizationProps & { recent?: boolean }) {
   const settings = useQuery({
     queryKey: ["organization-settings", props.userId, props.organizationId],
     queryFn: async () =>
@@ -152,69 +193,102 @@ function Audit(props: OrganizationProps) {
   });
   return (
     <Card>
-      <h2>Organization activity log</h2>
-      <p>
-        Successful recorded actions, including the actor and affected record.
-        Filters use UTC timestamps. Display timezone: {timezone}.
-      </p>
-      <ActionForm
-        fields={[
-          { name: "q", label: "Search action or record", min: 0, max: 100 },
-          {
-            name: "action",
-            label: "Exact action (optional)",
-            min: 0,
-            max: 100,
-          },
-          {
-            name: "from",
-            label: "From UTC (optional, e.g. 2026-12-01T00:00:00Z)",
-            min: 0,
-          },
-          { name: "to", label: "To UTC (optional)", min: 0 },
-        ]}
-        submit="Filter activity"
-        run={async (v) => {
-          setFilters({
-            q: v.q ?? "",
-            action: v.action ?? "",
-            from: v.from ?? "",
-            to: v.to ?? "",
-          });
-          setAfter("");
-        }}
-      />
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2">
+          <Activity size={18} className="text-primary" />
+          {recent ? "Recent activity" : "Organization activity log"}
+        </h2>
+        {recent && <Link href="/workspace/audit">View audit log</Link>}
+      </div>
+      {!recent && (
+        <>
+          <p>
+            Successful recorded actions, including the actor and affected
+            record. Filters use UTC timestamps. Display timezone: {timezone}.
+          </p>
+          <ActionForm
+            layout="columns"
+            fields={[
+              { name: "q", label: "Search action or record", min: 0, max: 100 },
+              {
+                name: "action",
+                label: "Exact action (optional)",
+                min: 0,
+                max: 100,
+              },
+              {
+                name: "from",
+                label: "From UTC (optional, e.g. 2026-12-01T00:00:00Z)",
+                min: 0,
+              },
+              { name: "to", label: "To UTC (optional)", min: 0 },
+            ]}
+            submit="Filter activity"
+            run={async (v) => {
+              setFilters({
+                q: v.q ?? "",
+                action: v.action ?? "",
+                from: v.from ?? "",
+                to: v.to ?? "",
+              });
+              setAfter("");
+            }}
+          />
+        </>
+      )}
       {data.isPending && <p role="status">Loading activity…</p>}
       {data.error && <p role="alert">{data.error.message}</p>}
       {data.data && (
         <>
-          <ul className="identity-list">
-            {data.data.items.map((row) => (
-              <li key={row.id}>
-                <strong>{row.action}</strong>
-                <p>
-                  {row.actor} ·{" "}
-                  {new Intl.DateTimeFormat(locale, {
-                    timeZone: timezone,
-                    dateStyle: "short",
-                    timeStyle: "short",
-                  }).format(new Date(row.createdAt))}{" "}
-                  · {row.outcome}
-                </p>
-                <small>Record {row.targetId}</small>
+          <ul className={listStyles}>
+            {data.data.items.slice(0, recent ? 6 : undefined).map((row) => (
+              <li
+                key={row.id}
+                className="grid gap-1 sm:grid-cols-[1fr_auto] sm:items-center"
+              >
+                <div>
+                  <span className="font-semibold">
+                    {recent
+                      ? row.action
+                          .replaceAll(".", " ")
+                          .replaceAll("_", " ")
+                          .replace(/^./, (s) => s.toUpperCase())
+                      : row.action}
+                  </span>
+                  <p>
+                    {row.actor} ·{" "}
+                    {new Intl.DateTimeFormat(locale, {
+                      timeZone: timezone,
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    }).format(new Date(row.createdAt))}{" "}
+                  </p>
+                  {!recent && <small>Record {row.targetId}</small>}
+                </div>
+                <span className="w-fit rounded-md bg-success-soft px-2 py-1 text-xs font-medium text-success">
+                  Success
+                </span>
               </li>
             ))}
           </ul>
           {!data.data.items.length && <p>No activity matches these filters.</p>}
-          <button disabled={!after} onClick={() => setAfter("")}>
-            First page
-          </button>
-          <button
-            disabled={!data.data.next}
-            onClick={() => setAfter(data.data?.next ?? "")}
-          >
-            Next activity page
-          </button>
+          {!recent && (after || data.data.next) && (
+            <>
+              <Button
+                className="mt-4 mr-2"
+                disabled={!after}
+                onClick={() => setAfter("")}
+              >
+                First page
+              </Button>
+              <Button
+                disabled={!data.data.next}
+                onClick={() => setAfter(data.data?.next ?? "")}
+              >
+                Next activity page
+              </Button>
+            </>
+          )}
         </>
       )}
     </Card>

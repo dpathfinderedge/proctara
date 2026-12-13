@@ -1,4 +1,5 @@
 "use client";
+import { pageStack } from "@/components/ui/styles";
 import { useState, useEffect } from "react";
 import type { z } from "zod";
 import type { meResponse } from "@proctara/contracts";
@@ -41,7 +42,7 @@ export function Account({ me }: { me: Me }) {
       .catch(() => setError("Account activity could not be loaded."));
   }, []);
   return (
-    <div className="identity-stack">
+    <div className={pageStack}>
       <Card>
         <h2>Profile</h2>
         <p>{me.email}</p>
@@ -172,6 +173,7 @@ export function Account({ me }: { me: Me }) {
               {!s.current && (
                 <ActionForm
                   fields={[]}
+                  variant="danger"
                   submit="Revoke session"
                   run={async () => {
                     await command("sessions/" + s.id, "DELETE");
@@ -186,6 +188,7 @@ export function Account({ me }: { me: Me }) {
         </ul>
         <ActionForm
           fields={[]}
+          variant="secondary"
           submit="Sign out"
           run={async () => {
             checked(await auth.signOut());
@@ -204,6 +207,7 @@ export function Account({ me }: { me: Me }) {
               {!n.readAt && (
                 <ActionForm
                   fields={[]}
+                  variant="secondary"
                   submit="Mark read"
                   run={async () => {
                     await command("notices/" + n.id + "/read", "POST", {});

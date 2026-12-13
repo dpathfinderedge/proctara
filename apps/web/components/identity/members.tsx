@@ -1,4 +1,6 @@
 "use client";
+import { Button } from "@/components/ui/button";
+import { control, pageStack, toolsRow } from "@/components/ui/styles";
 import Link from "next/link";
 import { useState, useRef, useEffect } from "react";
 import {
@@ -57,6 +59,7 @@ function List({ organizationId, userId }: Props) {
           fields={[
             { name: "q", label: "Search name or email", min: 0, max: 100 },
           ]}
+          layout="inline"
           submit="Apply filters"
           run={async (data) => {
             setFilters({ q: data.q ?? "", role, status: state });
@@ -65,7 +68,11 @@ function List({ organizationId, userId }: Props) {
         >
           <label>
             Role
-            <select value={role} onChange={(e) => setRole(e.target.value)}>
+            <select
+              className={control}
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+            >
               <option value="">All roles</option>
               {Object.entries(roleNames).map(([value, label]) => (
                 <option key={value} value={value}>
@@ -76,7 +83,11 @@ function List({ organizationId, userId }: Props) {
           </label>
           <label>
             Membership status
-            <select value={state} onChange={(e) => setState(e.target.value)}>
+            <select
+              className={control}
+              value={state}
+              onChange={(e) => setState(e.target.value)}
+            >
               <option value="">All statuses</option>
               <option value="active">Active</option>
               <option value="suspended">Suspended</option>
@@ -93,50 +104,78 @@ function List({ organizationId, userId }: Props) {
       {list.error && (
         <div role="alert">
           <p>{list.error.message}</p>
-          <button onClick={() => void list.refetch()}>Retry</button>
+          <Button onClick={() => void list.refetch()}>Retry</Button>
         </div>
       )}
       {data && (
         <>
-          <div className="member-counts" aria-label="Active members by role">
+          <div
+            className="grid gap-3 sm:grid-cols-3"
+            aria-label="Active members by role"
+          >
             {Object.entries(roleNames).map(([key, label]) => (
-              <Card key={key}>
+              <Card
+                key={key}
+                className="flex items-center justify-between gap-3 [&>h2]:text-sm [&>h2]:text-muted-foreground"
+              >
                 <h2>{label}</h2>
-                <p>{data.roles[orgRole.parse(key)]} active</p>
+                <strong className="text-xl font-semibold tabular-nums">
+                  {data.roles[orgRole.parse(key)]}
+                </strong>
               </Card>
             ))}
           </div>
           <Card>
             <h2>Members</h2>
-            <p>{data.total} matching members</p>
+            <p>
+              {data.total} matching {data.total === 1 ? "member" : "members"}
+            </p>
             {!data.items.length ? (
               <p>No members match these filters.</p>
             ) : (
-              <ul className="member-list">
+              <ul className="mt-4 divide-y divide-border [&>li]:flex [&>li]:flex-wrap [&>li]:items-center [&>li]:justify-between [&>li]:gap-3 [&>li]:py-4">
                 {data.items.map((member) => (
                   <li key={member.id}>
-                    <div>
-                      <Link href={"/workspace/members/" + member.id}>
-                        {member.user.name}
-                      </Link>
-                      <p>{member.user.email}</p>
+                    <div className="flex min-w-0 basis-full items-center gap-3 sm:flex-1">
+                      <span
+                        className="grid size-10 shrink-0 place-items-center rounded-full bg-accent font-semibold text-primary"
+                        aria-hidden
+                      >
+                        {member.user.name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <div>
+                        <Link href={"/workspace/members/" + member.id}>
+                          {member.user.name}
+                        </Link>
+                        <p className="text-xs">{member.user.email}</p>
+                      </div>
                     </div>
-                    <div>
-                      <span>{roleNames[member.role]}</span>
-                      <p>{status(member)}</p>
+                    <div className="pl-13 sm:pl-0">
+                      <span className="text-xs font-medium">
+                        {roleNames[member.role]}
+                      </span>
+                      <span
+                        className={
+                          member.active && !member.removedAt
+                            ? "ml-3 rounded-md bg-success-soft px-2 py-1 text-xs font-medium text-success"
+                            : "ml-3 rounded-md bg-destructive-soft px-2 py-1 text-xs font-medium text-destructive"
+                        }
+                      >
+                        {status(member)}
+                      </span>
                     </div>
                   </li>
                 ))}
               </ul>
             )}
-            <div className="entry-links">
+            <div className={toolsRow}>
               {after && (
-                <button onClick={() => setAfter("")}>First page</button>
+                <Button onClick={() => setAfter("")}>First page</Button>
               )}
               {data.next && (
-                <button onClick={() => setAfter(data.next ?? "")}>
+                <Button onClick={() => setAfter(data.next ?? "")}>
                   Next page
-                </button>
+                </Button>
               )}
             </div>
           </Card>
@@ -172,7 +211,7 @@ function Editor({
     <>
       <Card>
         <h2>{member.user.name}</h2>
-        <p>{member.user.email}</p>
+        <p className="text-xs">{member.user.email}</p>
         <p>
           {roleNames[member.role]} · {status(member)}
         </p>
@@ -209,6 +248,7 @@ function Editor({
               <label>
                 Organization role
                 <select
+                  className={control}
                   value={role}
                   onChange={(e) => setRole(orgRole.parse(e.target.value))}
                 >
@@ -220,8 +260,8 @@ function Editor({
                 </select>
               </label>
             </ActionForm>
-            <div className="entry-links">
-              <button
+            <div className={toolsRow}>
+              <Button
                 onClick={() =>
                   setPending({
                     title: member.active
@@ -240,8 +280,9 @@ function Editor({
                 }
               >
                 {member.active ? "Suspend member" : "Reactivate member"}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="danger"
                 onClick={() =>
                   setPending({
                     title: "Remove member",
@@ -254,7 +295,7 @@ function Editor({
                 }
               >
                 Remove member
-              </button>
+              </Button>
             </div>
           </>
         )}
@@ -276,7 +317,7 @@ function Editor({
       </Card>
       <dialog
         ref={dialog}
-        className="member-dialog"
+        className="m-auto max-h-[90dvh] w-[min(32rem,90vw)] overflow-auto rounded-2xl border border-border bg-card p-6 text-foreground shadow-xl backdrop:bg-slate-950/50"
         aria-labelledby="member-confirm-title"
         onCancel={() => setPending(null)}
         onClose={() => setPending(null)}
@@ -287,6 +328,7 @@ function Editor({
             <p>{pending.description}</p>
             <ActionForm
               fields={[]}
+              variant={pending.method === "DELETE" ? "danger" : "primary"}
               submit="Confirm change"
               run={async () => {
                 await command(
@@ -305,7 +347,7 @@ function Editor({
                 setPending(null);
               }}
             />
-            <button onClick={() => setPending(null)}>Cancel</button>
+            <Button onClick={() => setPending(null)}>Cancel</Button>
           </>
         )}
       </dialog>
@@ -339,7 +381,7 @@ function Detail(props: Props) {
       {detail.error && (
         <div role="alert">
           <p>{detail.error.message}</p>
-          <button onClick={() => void detail.refetch()}>Retry</button>
+          <Button onClick={() => void detail.refetch()}>Retry</Button>
         </div>
       )}
       {detail.data && (
@@ -357,7 +399,7 @@ export function MemberAdmin(props: Props) {
   const [client] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={client}>
-      <div className="identity-stack">
+      <div className={pageStack}>
         <div>
           <p>{props.organizationName}</p>
           <h1>{props.memberId ? "Member details" : "Members"}</h1>

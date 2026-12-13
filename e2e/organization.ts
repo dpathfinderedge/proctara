@@ -128,6 +128,22 @@ export async function checkOrganization(page: Page, info: TestInfo) {
     await expect(
       page.getByText("Current organization activity", { exact: true }),
     ).toBeVisible();
+    await expect(
+      page.getByText("Active members", { exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: info.outputPath("dashboard.png"),
+      fullPage: true,
+    });
+    if (info.project.name === "mobile") {
+      await page.getByRole("button", { name: "Open navigation" }).click();
+      const drawer = page.getByRole("dialog", { name: "Navigation" });
+      await expect(
+        drawer.getByRole("link", { name: "Dashboard" }),
+      ).toHaveAttribute("aria-current", "page");
+      await page.keyboard.press("Escape");
+      await expect(drawer).not.toBeVisible();
+    }
   } finally {
     await deps.db.organization.update({
       where: { id: organizationId },

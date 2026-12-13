@@ -9,6 +9,11 @@ test("live dependency status and persisted appearance", async ({ page }) => {
     await expect(page.locator("html")).toHaveClass(new RegExp(appearance));
     await page.reload();
     await expect(page.locator("html")).toHaveClass(new RegExp(appearance));
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
     await page.screenshot({
       path: test.info().outputPath("status-" + appearance + ".png"),
       fullPage: true,

@@ -1,4 +1,6 @@
 "use client";
+import { Button } from "@/components/ui/button";
+import { control, check, formLayout, toolsRow } from "@/components/ui/styles";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -80,6 +82,7 @@ export function Drafts({
         </p>
         <ActionForm
           fields={[]}
+          variant={mode === "archive" ? "primary" : "danger"}
           submit={mode === "archive" ? "Confirm archive" : "Confirm deletion"}
           run={async () => {
             await apiRequest(
@@ -93,7 +96,7 @@ export function Drafts({
             );
           }}
         />
-        <button onClick={() => select(null)}>Cancel</button>
+        <Button onClick={() => select(null)}>Cancel</Button>
       </Card>
     );
   }
@@ -111,6 +114,7 @@ export function Drafts({
             fields={[
               { name: "title", label: "Assessment title", min: 1, max: 160 },
             ]}
+            layout="inline"
             submit="Create draft"
             run={async (v) => {
               const draft = draftRow.parse(
@@ -131,10 +135,10 @@ export function Drafts({
         </Card>
       )}
       <Card>
-        <div className="draft-tools">
+        <div className={toolsRow}>
           <h2>{archived ? "Archived drafts" : "Drafts"}</h2>
-          <button
-            className="draft-secondary"
+          <Button
+            variant="secondary"
             onClick={() => {
               setArchived(!archived);
               setAfter("");
@@ -142,7 +146,7 @@ export function Drafts({
             }}
           >
             {archived ? "View drafts" : "View archive"}
-          </button>
+          </Button>
         </div>
         <ActionForm
           fields={[
@@ -154,6 +158,7 @@ export function Drafts({
               initial: q,
             },
           ]}
+          layout="inline"
           submit="Search"
           run={async (v) => {
             setQ(v.q ?? "");
@@ -173,7 +178,7 @@ export function Drafts({
                     : "You have no active drafts."}
               </p>
             )}
-            <ul className="draft-list">
+            <ul className="divide-y divide-border [&>li]:flex [&>li]:flex-wrap [&>li]:items-center [&>li]:justify-between [&>li]:gap-3 [&>li]:border-t [&>li]:border-border [&>li]:py-4 [&_p]:whitespace-pre-wrap">
               {list.data.items.map((draft) => (
                 <li key={draft.id}>
                   <div>
@@ -188,16 +193,16 @@ export function Drafts({
                   {archived ? (
                     <p>{draft.instructions}</p>
                   ) : (
-                    <div className="draft-tools">
+                    <div className={toolsRow}>
                       {(["edit", "archive", "delete"] as const).map((mode) => (
-                        <button
+                        <Button
                           key={mode}
-                          className={
+                          variant={
                             mode === "edit"
-                              ? undefined
+                              ? "primary"
                               : mode === "delete"
-                                ? "draft-delete"
-                                : "draft-secondary"
+                                ? "danger"
+                                : "secondary"
                           }
                           onClick={() => select({ draft, mode })}
                         >
@@ -208,21 +213,21 @@ export function Drafts({
                               delete: "Delete",
                             }[mode]
                           }
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   )}
                 </li>
               ))}
             </ul>
-            <div className="draft-tools">
+            <div className={toolsRow}>
               {after && (
-                <button onClick={() => setAfter("")}>First page</button>
+                <Button onClick={() => setAfter("")}>First page</Button>
               )}
               {list.data.next && (
-                <button onClick={() => setAfter(list.data.next ?? "")}>
+                <Button onClick={() => setAfter(list.data.next ?? "")}>
                   Next page
-                </button>
+                </Button>
               )}
             </div>
           </>
@@ -267,7 +272,7 @@ function Editor({
         {draft.revision}
       </p>
       <form
-        className="identity-form"
+        className={formLayout}
         onSubmit={handleSubmit(async (input) => {
           try {
             await save(input);
@@ -281,16 +286,27 @@ function Editor({
         <fieldset disabled={isSubmitting} className="contents">
           <label>
             Assessment title
-            <input {...register("title")} required maxLength={160} />
+            <input
+              className={control}
+              {...register("title")}
+              required
+              maxLength={160}
+            />
           </label>
           <label>
             Instructions
-            <textarea {...register("instructions")} rows={5} maxLength={3000} />
+            <textarea
+              className={control}
+              {...register("instructions")}
+              rows={5}
+              maxLength={3000}
+            />
           </label>
-          <div className="draft-settings">
+          <div className="grid gap-4 sm:grid-cols-2">
             <label>
               Duration in minutes
               <input
+                className={control}
                 {...register("durationMinutes", { valueAsNumber: true })}
                 type="number"
                 min={1}
@@ -301,6 +317,7 @@ function Editor({
             <label>
               Pass mark (%) · optional
               <input
+                className={control}
                 {...register("passingPercent", {
                   setValueAs: (v: string | null) =>
                     v === "" || v === null ? null : Number(v),
@@ -311,11 +328,19 @@ function Editor({
               />
             </label>
             <label>
-              <input type="checkbox" {...register("shuffleQuestions")} />
+              <input
+                className={check}
+                type="checkbox"
+                {...register("shuffleQuestions")}
+              />
               Shuffle questions
             </label>
             <label>
-              <input type="checkbox" {...register("shuffleOptions")} />
+              <input
+                className={check}
+                type="checkbox"
+                {...register("shuffleOptions")}
+              />
               Shuffle answer options
             </label>
           </div>
@@ -324,20 +349,20 @@ function Editor({
               {errors.root?.message ?? "Check the title, timing and pass mark."}
             </p>
           )}
-          <div className="draft-tools">
-            <button type="submit">
+          <div className={toolsRow}>
+            <Button variant="primary" type="submit">
               {isSubmitting ? "Saving…" : "Save draft"}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="draft-secondary"
+              variant="secondary"
               onClick={() => {
                 if (!isDirty || window.confirm("Discard unsaved changes?"))
                   cancel();
               }}
             >
               Back to drafts
-            </button>
+            </Button>
           </div>
         </fieldset>
       </form>
