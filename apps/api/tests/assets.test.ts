@@ -41,9 +41,12 @@ vi.mock("../src/files/storage.js", () => ({
     close: () => {},
   }),
 }));
-vi.mock("../src/files/scanner.js", () => ({ scanImage: async () => {} }));
 test("private assets enforce concurrent quotas, tenant access, validation and cleanup", async () => {
-  const env = { ...readEnvironment(), CLAMAV_HOST: "test-boundary" };
+  const env = {
+    ...readEnvironment(),
+    CLAMAV_HOST: "127.0.0.1",
+    CLAMAV_PORT: 3310,
+  };
   if (env.APP_ENV !== "test") throw Error("Use isolated test services.");
   const deps = services(env),
     db = deps.db;

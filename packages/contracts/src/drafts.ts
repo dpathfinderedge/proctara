@@ -38,3 +38,25 @@ export const draftPage = z.strictObject({
   items: z.array(draftRow),
   next: z.uuid().nullable(),
 });
+
+export const oversightQuery = listQuery.extend({
+  status: z.enum(["all", "draft", "published", "archived"]).default("all"),
+});
+export const oversightPage = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      title: z.string(),
+      instructor: z.string(),
+      status: z.enum(["draft", "published", "archived"]),
+      latest: z
+        .strictObject({
+          number: z.int().positive(),
+          publishedAt: z.iso.datetime(),
+          questionCount: z.int().positive(),
+        })
+        .nullable(),
+    }),
+  ),
+  next: z.uuid().nullable(),
+});

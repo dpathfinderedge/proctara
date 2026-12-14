@@ -13,6 +13,7 @@ import {
   draftEdit,
   draftRow,
   draftPage,
+  oversightPage,
   draftRevision,
   invitationInput,
   membershipInput,
@@ -199,6 +200,12 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Search scoped audit activity newest first",
     auditPage,
+  ],
+  [
+    "organization/assessments",
+    "get",
+    "Read organization assessment metadata as admin",
+    oversightPage,
   ],
   [
     "organization/dashboard",
@@ -417,6 +424,7 @@ for (const [path, method, summary, output, input] of routes) {
   if (
     method === "get" &&
     (path.startsWith("cohorts") ||
+      path === "organization/assessments" ||
       path === "organization/audit" ||
       path === "assessments")
   ) {
@@ -424,6 +432,7 @@ for (const [path, method, summary, output, input] of routes) {
       "q",
       "after",
       ...(path === "cohorts" || path === "assessments" ? ["archived"] : []),
+      ...(path === "organization/assessments" ? ["status"] : []),
       ...(path === "organization/audit" ? ["action", "from", "to"] : []),
     ])
       parameters.push({
