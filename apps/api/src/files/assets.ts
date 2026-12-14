@@ -57,6 +57,7 @@ export async function beginAsset(
   const used = await tx.privateAsset.aggregate({
     where: {
       organizationId: m.organizationId,
+      sourceId: null,
     },
     _sum: { bytes: true },
   });
@@ -76,6 +77,8 @@ export async function beginAsset(
       organizationId: m.organizationId,
       ownerId: a.user.id,
       state: { not: "ready" },
+      sourceId: null,
+      copies: { none: {} },
     },
   });
   if (pending >= 3)
@@ -142,7 +145,7 @@ export async function assetStatus(
     return {
       id,
       state: row.state,
-      url: await store.download(assetKey(id, true)),
+      url: await store.download(assetKey(row.sourceId ?? id, true)),
     };
   } finally {
     store.close();

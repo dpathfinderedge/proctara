@@ -126,7 +126,7 @@ export async function dashboard(tx: Tx, actor: Actor) {
     storageUsedBytes:
       (
         await tx.privateAsset.aggregate({
-          where: { organizationId },
+          where: { organizationId, sourceId: null },
           _sum: { bytes: true },
         })
       )._sum.bytes ?? 0,

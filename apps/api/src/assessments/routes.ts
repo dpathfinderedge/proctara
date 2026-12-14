@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   draftQuery,
+  duplicateDraftInput,
   draftEdit,
   draftCreate,
   draftRevision,
@@ -9,6 +10,7 @@ import type { Register } from "../identity/organization-routes.js";
 import { questionEdit } from "./questions.js";
 import {
   readQuestions,
+  duplicateDraft,
   listDrafts,
   createDraft,
   changeDraft,
@@ -16,6 +18,14 @@ import {
 
 import { publish, history, version } from "./versions.js";
 export function registerDraftRoutes(route: Register) {
+  route("post", "/assessments/:id/copies", (tx, a, req) =>
+    duplicateDraft(
+      tx,
+      a,
+      z.uuid().parse(req.params.id),
+      duplicateDraftInput.parse(req.body),
+    ),
+  );
   route("post", "/assessments/:id/versions", (tx, a, req) =>
     publish(
       tx,

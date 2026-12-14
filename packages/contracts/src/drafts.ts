@@ -8,6 +8,7 @@ export const draftCreate = z.strictObject({
   title: z.string().trim().min(1).max(160),
 });
 export const draftRevision = z.strictObject({ revision: z.int().positive() });
+export const duplicateDraftInput = draftCreate.extend(draftRevision.shape);
 export const draftSettings = draftCreate.extend({
   instructions: z.string().trim().max(3000),
   durationMinutes: z.int().min(1).max(1440),

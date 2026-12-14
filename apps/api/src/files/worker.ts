@@ -21,6 +21,7 @@ export async function processAssets(db: PrismaClient, env: Environment) {
             state: "ready",
             purpose: "question",
             attached: false,
+            copies: { none: {} },
             expiresAt: { lt: new Date() },
           },
           {
@@ -30,6 +31,7 @@ export async function processAssets(db: PrismaClient, env: Environment) {
           },
           {
             state: { in: ["pending", "rejected", "deleted"] },
+            OR: [{ copies: { none: {} } }, { quarantineCleaned: false }],
             expiresAt: { lt: new Date() },
           },
         ],
@@ -44,11 +46,13 @@ export async function processAssets(db: PrismaClient, env: Environment) {
             await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${candidate.organizationId} FOR UPDATE`;
             const row = await tx.privateAsset.findUnique({
               where: { id: candidate.id },
+              include: { copies: { select: { id: true }, take: 1 } },
             });
             if (!row) return;
             if (
-              row.state === "ready" &&
-              (row.purpose !== "question" || row.attached)
+              row.copies.length > 0 ||
+              (row.state === "ready" &&
+                (row.purpose !== "question" || row.attached))
             ) {
               if (!row.quarantineCleaned && row.expiresAt < new Date()) {
                 await store.remove(assetKey(row.id));
@@ -60,8 +64,12 @@ export async function processAssets(db: PrismaClient, env: Environment) {
               return;
             }
             if (row.expiresAt < new Date()) {
-              await store.remove(assetKey(row.id));
-              await store.remove(assetKey(row.id, true));
+              // Only the original row owns storage. Recheck references above
+              // after acquiring the same organization lock as duplication.
+              if (!row.sourceId) {
+                await store.remove(assetKey(row.id));
+                await store.remove(assetKey(row.id, true));
+              }
               await tx.privateAsset.delete({ where: { id: row.id } });
               return;
             }

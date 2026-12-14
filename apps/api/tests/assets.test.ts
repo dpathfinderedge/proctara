@@ -1,3 +1,4 @@
+import { duplicateDraft } from "../src/assessments/drafts.js";
 import { publish } from "../src/assessments/versions.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
@@ -22,7 +23,10 @@ const objects = vi.hoisted(() => new Map<string, Buffer>());
 vi.mock("../src/files/storage.js", () => ({
   storage: () => ({
     upload: async () => "https://storage.example.test/upload",
-    download: async () => "https://storage.example.test/authorized",
+    download: async (key: string) => {
+      if (!objects.has(key)) throw Error("Missing validated image");
+      return "https://storage.example.test/authorized";
+    },
     read: async (key: string, size: number) => {
       const b = objects.get(key);
       if (!b || b.length !== size) throw Error("Invalid size");
@@ -229,6 +233,22 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     expect(objects.has(assetKey(first.id, true))).toBe(true);
     for (const item of [second, abandoned])
       expect(objects.has(assetKey(item.id, true))).toBe(false);
+    const clone = await db.$transaction((tx) =>
+      duplicateDraft(tx, teacher, draft.id, {
+        title: "Diagram copy",
+        revision: 3,
+      }),
+    );
+    const cloneSheet = await db.$transaction((tx) =>
+      readQuestions(tx, teacher, clone.id),
+    );
+    const alias = cloneSheet.questions[0]?.image;
+    if (!alias) throw Error("Missing copied image");
+    expect(alias.alt).toBe("Diagram");
+    expect(alias.id).not.toBe(first.id);
+    await expect(save(1, [first.id], clone.id)).rejects.toMatchObject({
+      code: "IMAGE_UNAVAILABLE",
+    });
     await db.$transaction((tx) =>
       changeDraft(tx, teacher, draft.id, { action: "delete", revision: 3 }),
     );
@@ -236,6 +256,32 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       where: { id: first.id },
       data: { expiresAt: new Date(0) },
     });
+    await processAssets(db, env);
+    expect(objects.has(assetKey(first.id, true))).toBe(true);
+    await expect(
+      db.$transaction((tx) => assetStatus(tx, teacher, env, alias.id)),
+    ).resolves.toMatchObject({ state: "ready", url: expect.any(String) });
+    const again = await db.$transaction((tx) =>
+      duplicateDraft(tx, teacher, clone.id, {
+        title: "Another copy",
+        revision: 1,
+      }),
+    );
+    const refs = await db.privateAsset.findMany({
+      where: { sourceId: first.id },
+    });
+    expect(refs).toHaveLength(2);
+    for (const item of [clone, again]) {
+      await db.$transaction((tx) =>
+        changeDraft(tx, teacher, item.id, { action: "delete", revision: 1 }),
+      );
+      await db.privateAsset.updateMany({
+        where: { id: { in: refs.map((ref) => ref.id) }, state: "deleted" },
+        data: { expiresAt: new Date(0) },
+      });
+      await processAssets(db, env);
+      expect(objects.has(assetKey(first.id, true))).toBe(true);
+    }
     await processAssets(db, env);
     expect(objects.has(assetKey(first.id, true))).toBe(false);
     const pinned = await db.$transaction((tx) =>

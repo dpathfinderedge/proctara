@@ -8,6 +8,7 @@ import { principal, provision, changeMember } from "../src/identity/tenancy.js";
 import { removeMember } from "../src/identity/members.js";
 import {
   createDraft,
+  duplicateDraft,
   changeDraft,
   listDrafts,
   readQuestions,
@@ -330,12 +331,85 @@ test("drafts serialize quota, ownership and stale edits across membership change
     );
     const v2 = await publishRevision(4);
     expect(v2).toMatchObject({ number: 2, totalMarks: 5 });
+    const copy = (revision: number, actor = second.actor) =>
+      db.$transaction((tx) =>
+        duplicateDraft(tx, actor, disposable.id, {
+          title: "Independent copy",
+          revision,
+        }),
+      );
+    for (const actor of [
+      first.actor,
+      admin,
+      learner.actor,
+      { ...second.actor, activeOrganizationId: foreign.id },
+    ]) {
+      await expect(copy(4, actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+    }
+    await expect(copy(3)).rejects.toMatchObject({ code: "STALE_DRAFT" });
+    await expect(copy(4)).rejects.toMatchObject({ code: "ASSESSMENT_LIMIT" });
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { assessmentLimit: 2 },
+    });
+    const copies = await Promise.allSettled([copy(4), copy(4)]);
+    expect(copies.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(copies.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { code: "ASSESSMENT_LIMIT" },
+    });
+    const result = copies.find((r) => r.status === "fulfilled");
+    if (!result) throw Error("Missing duplicate");
+    const duplicate = result.value;
+    expect(duplicate).toMatchObject({
+      title: "Independent copy",
+      revision: 1,
+      versions: [],
+      durationMinutes: input.durationMinutes,
+      instructions: input.instructions,
+      passingPercent: input.passingPercent,
+      shuffleQuestions: input.shuffleQuestions,
+      shuffleOptions: input.shuffleOptions,
+    });
+    expect(duplicate).not.toHaveProperty("questions");
+    expect(duplicate.id).not.toBe(disposable.id);
+    expect(
+      await db.auditEvent.count({
+        where: { action: "assessment.duplicated", targetId: duplicate.id },
+      }),
+    ).toBe(1);
+    await expect(
+      db.$transaction((tx) => readQuestions(tx, second.actor, duplicate.id)),
+    ).resolves.toMatchObject({
+      questions: [{ prompt: "Updated", correct: true, marks: 5 }],
+    });
+    await db.$transaction((tx) =>
+      changeDraft(tx, second.actor, duplicate.id, {
+        action: "questions",
+        input: { revision: 1, questions: [] },
+      }),
+    );
+    await expect(read(second.actor)).resolves.toMatchObject({
+      questions: [{ prompt: "Updated", correct: true }],
+    });
+    await db.$transaction((tx) =>
+      changeDraft(tx, second.actor, duplicate.id, {
+        action: "delete",
+        revision: 2,
+      }),
+    );
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { assessmentLimit: 1 },
+    });
     await db.$transaction((tx) =>
       changeDraft(tx, second.actor, disposable.id, {
         action: "archive",
         revision: 4,
       }),
     );
+    await expect(copy(5)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     await expect(publishRevision(5)).rejects.toMatchObject({
       code: "ACCESS_DENIED",
     });

@@ -223,6 +223,11 @@ model PrivateAsset {
   purpose String
   draftId String?
   draft AssessmentDraft? @relation(fields: [organizationId, draftId], references: [organizationId, id], onDelete: Restrict)
+  sourceId String?
+  source PrivateAsset? @relation("AssetCopies", fields: [organizationId, ownerId, sourceId], references: [organizationId, ownerId, id], onDelete: Restrict, onUpdate: Restrict)
+  copies PrivateAsset[] @relation("AssetCopies")
+  @@unique([organizationId, ownerId, id])
+  @@index([sourceId])
   published Boolean @default(false)
   attached Boolean @default(false)
   @@index([organizationId, draftId])

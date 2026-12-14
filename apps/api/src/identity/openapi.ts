@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   organizationInput,
   draftCreate,
+  duplicateDraftInput,
   versionSummary,
   versionPage,
   draftEdit,
@@ -74,6 +75,13 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Read an owned immutable snapshot",
     versionDetail,
+  ],
+  [
+    "assessments/{id}/copies",
+    "post",
+    "Copy own saved assessment revision into an unpublished draft",
+    draftRow,
+    duplicateDraftInput,
   ],
   ["assessments", "get", "List own drafts or archived assessments", draftPage],
   [
