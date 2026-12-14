@@ -78,7 +78,7 @@ export async function checkOversight(page: Page, info: TestInfo) {
     }),
   ).toHaveCount(0);
   await page.getByLabel("Search assessments").fill("training instructor");
-  await page.getByLabel("Status", { exact: true }).selectOption("archived");
+  await page.getByRole("combobox", { name: "Status" }).selectOption("archived");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText("Induction review")).toBeVisible();
   await page.getByLabel("Appearance").selectOption("light");
@@ -99,7 +99,9 @@ export async function checkOversight(page: Page, info: TestInfo) {
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel("Appearance").selectOption("light");
-  await page.getByLabel("Status", { exact: true }).selectOption("published");
+  await page
+    .getByRole("combobox", { name: "Status" })
+    .selectOption("published");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText(/No matching assessments/)).toBeVisible();
 }
