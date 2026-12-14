@@ -235,6 +235,66 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         path: info.outputPath("assessment-drafts.png"),
         fullPage: true,
       });
+      const click = (name: string) =>
+        invited.getByRole("button", { name, exact: true }).click();
+      await click("Questions");
+      await click("Multiple choice");
+      await click("Save questions");
+      await expect(invited.getByText(/Enter a prompt/)).toBeVisible();
+      await invited
+        .getByLabel("Question prompt")
+        .fill("Which document describes **fire exits**?");
+      await invited
+        .getByLabel("Option 1", { exact: true })
+        .fill("Evacuation plan");
+      await invited
+        .getByLabel("Option 2", { exact: true })
+        .fill("Course outline");
+      await invited.getByLabel("Correct option 1").check();
+      await expect(invited.getByText("1 question · 1 mark")).toBeVisible();
+      await invited.screenshot({
+        path: info.outputPath("question-editor.png"),
+        fullPage: true,
+      });
+      await click("Add question");
+      await invited.getByLabel("Question type").selectOption("gap");
+      await invited
+        .getByLabel("Question prompt")
+        .fill("Where do you meet after evacuation?");
+      await invited
+        .getByLabel(/Accepted answers/)
+        .fill("Assembly point\nMeeting point");
+      await click("Move up");
+      await click("Save questions");
+      await expect(invited.getByText("Revision 3 · Saved")).toBeVisible();
+      await click("Back to drafts");
+      await invited.reload();
+      await click("Questions");
+      await expect(invited.getByLabel(/Accepted answers/)).toHaveValue(
+        "Assembly point\nMeeting point",
+      );
+      await click("Preview");
+      await expect(
+        invited
+          .getByText("Where do you meet after evacuation?", { exact: true })
+          .last(),
+      ).toBeVisible();
+      await expect(invited.getByText(/Assembly point/)).toHaveCount(0);
+      await invited.getByLabel("Appearance").selectOption("dark");
+      await invited.setViewportSize({ width: 390, height: 844 });
+      await expect(invited.getByText("1 mark · Required")).toBeVisible();
+      await invited.screenshot({
+        path: info.outputPath("question-preview-mobile.png"),
+        fullPage: true,
+      });
+      expect(
+        await invited.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await invited.setViewportSize({ width: 1280, height: 800 });
+      await invited.getByLabel("Appearance").selectOption("light");
+      await click("Back to drafts");
       await invited
         .getByRole("button", { name: "Archive", exact: true })
         .click();

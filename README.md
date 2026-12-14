@@ -65,3 +65,9 @@ Migration `20261205000100_member_removal` adds nullable `removedAt`, a constrain
 ## Hosted services
 
 Vercel serves the web app with a server-side API origin. Railway runs the API and worker as separate processes with `pnpm --filter @proctara/api start` and `start:worker`, and supplies Redis. Set the exact HTTPS web origin and distinct database and Redis credentials per environment. Use isolated Neon databases for staging and production and a direct migration connection where required. Cloudflare DNS maps the approved application domains. Private R2 buckets and scoped credentials, Resend sender verification and sandbox delivery, Paystack test keys and signed webhooks, and Sentry DSNs with redaction require configuration during their respective integrations. No hosted resources or live credentials are required for local setup.
+
+### Instructor question authoring
+
+Apply `20261213000100_draft_questions` with `pnpm db:deploy` and regenerate the client with `pnpm db:generate`. Existing drafts start with an empty ordered array. Roll back application code independently and preserve the column for a forward fix.
+
+In Assessments, open Questions on an active draft. Save replaces the ordered set at the current settings revision. Reload after a conflicting edit. The authoring request is limited to 512 KiB. The preview renders bold, italic and inline code as React elements and treats HTML as text. File settings use development ceilings of three files, 5 MiB each, for PDF, PNG and JPEG. These settings do not enable uploads. Question media, publication and learner delivery are separate work.

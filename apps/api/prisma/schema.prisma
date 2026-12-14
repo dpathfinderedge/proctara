@@ -155,6 +155,7 @@ model AssessmentDraft {
   ownerId String
   owner Membership @relation(fields: [organizationId, ownerId], references: [organizationId, id], onDelete: Restrict)
   title String
+  questions Json @default("[]")
   instructions String @default("")
   durationMinutes Int
   shuffleQuestions Boolean

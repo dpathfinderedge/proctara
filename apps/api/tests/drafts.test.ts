@@ -9,6 +9,7 @@ import {
   createDraft,
   changeDraft,
   listDrafts,
+  readQuestions,
 } from "../src/assessments/drafts.js";
 
 test("drafts serialize quota, ownership and stale edits across membership changes", async () => {
@@ -117,6 +118,16 @@ test("drafts serialize quota, ownership and stale edits across membership change
         },
       }),
     ).rejects.toMatchObject({ code: "P2003" });
+    for (const other of [
+      admin,
+      learner.actor,
+      second.actor,
+      { ...first.actor, activeOrganizationId: foreign.id },
+    ]) {
+      await expect(
+        db.$transaction((tx) => readQuestions(tx, other, id)),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    }
     for (const actor of [
       second.actor,
       { ...first.actor, activeOrganizationId: foreign.id },
@@ -198,10 +209,45 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const disposable = await db.$transaction((tx) =>
       createDraft(tx, second.actor, "Disposable"),
     );
+    const inputSheet = {
+      revision: 1,
+      questions: [
+        {
+          type: "boolean" as const,
+          prompt: "Is it true?",
+          correct: false,
+          required: true,
+          marks: 2,
+        },
+      ],
+    };
+    const save = (actor: typeof first.actor) =>
+      db.$transaction((tx) =>
+        changeDraft(tx, actor, disposable.id, {
+          action: "questions",
+          input: inputSheet,
+        }),
+      );
+    const read = (actor: typeof first.actor) =>
+      db.$transaction((tx) => readQuestions(tx, actor, disposable.id));
+    await expect(read(first.actor)).rejects.toMatchObject({ status: 403 });
+    await expect(save(first.actor)).rejects.toMatchObject({ status: 403 });
+    await expect(save(second.actor)).resolves.not.toHaveProperty("questions");
+    await expect(save(second.actor)).rejects.toMatchObject({
+      code: "STALE_DRAFT",
+    });
+    await expect(read(second.actor)).resolves.toMatchObject({
+      ...inputSheet,
+      revision: 2,
+    });
+    const active = await db.$transaction((tx) =>
+      listDrafts(tx, second.actor, { archived: "false" }),
+    );
+    expect(active.items[0]).not.toHaveProperty("questions");
     await db.$transaction((tx) =>
       changeDraft(tx, second.actor, disposable.id, {
         action: "delete",
-        revision: 1,
+        revision: 2,
       }),
     );
     const race = await Promise.allSettled([

@@ -16,8 +16,12 @@ import { apiRequest } from "@/lib/identity";
 import { Card } from "@/components/ui/card";
 import { ActionForm } from "../identity/form";
 
+import { QuestionEditor } from "./question-editor";
 type Draft = z.infer<typeof draftRow>;
-type Selection = { draft: Draft; mode: "edit" | "archive" | "delete" };
+type Selection = {
+  draft: Draft;
+  mode: "questions" | "edit" | "archive" | "delete";
+};
 export function Drafts({
   organizationId,
   userId,
@@ -57,6 +61,16 @@ export function Drafts({
   if (selection) {
     const { draft, mode } = selection;
     const path = "assessments/" + draft.id;
+    if (mode === "questions")
+      return (
+        <QuestionEditor
+          title={draft.title}
+          path={path + "/questions"}
+          organizationId={organizationId}
+          userId={userId}
+          close={() => select(null)}
+        />
+      );
     if (mode === "edit")
       return (
         <Editor
@@ -194,11 +208,13 @@ export function Drafts({
                     <p>{draft.instructions}</p>
                   ) : (
                     <div className={toolsRow}>
-                      {(["edit", "archive", "delete"] as const).map((mode) => (
+                      {(
+                        ["questions", "edit", "archive", "delete"] as const
+                      ).map((mode) => (
                         <Button
                           key={mode}
                           variant={
-                            mode === "edit"
+                            mode === "questions"
                               ? "primary"
                               : mode === "delete"
                                 ? "danger"
@@ -208,6 +224,7 @@ export function Drafts({
                         >
                           {
                             {
+                              questions: "Questions",
                               edit: "Edit",
                               archive: "Archive",
                               delete: "Delete",

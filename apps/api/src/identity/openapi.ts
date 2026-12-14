@@ -44,6 +44,19 @@ const invite = z.object({
 const page = (row: z.ZodType) =>
   z.object({ items: z.array(row), next: z.string().nullable() });
 const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
+  [
+    "assessments/{id}/questions",
+    "get",
+    "Read own active draft questions and answer keys",
+    questionSheet,
+  ],
+  [
+    "assessments/{id}/questions",
+    "patch",
+    "Replace ordered questions at the supplied draft revision",
+    draftRow,
+    questionEdit,
+  ],
   ["assessments", "get", "List own drafts or archived assessments", draftPage],
   [
     "assessments",
@@ -330,3 +343,5 @@ for (const [path, method, summary, output, input] of routes) {
     },
   };
 }
+
+import { questionSheet, questionEdit } from "../assessments/questions.js";

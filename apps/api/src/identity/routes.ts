@@ -80,6 +80,7 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
   router.all("/api/auth/*splat", toNodeHandler(auth));
   const api = express.Router();
   router.use("/api/v1", api);
+  api.patch("/assessments/:id/questions", express.json({ limit: "512kb" }));
   api.use(express.json({ limit: "16kb" }));
   type Operation = (tx: Tx, actor: Actor, request: Request) => Promise<unknown>;
   function route(
