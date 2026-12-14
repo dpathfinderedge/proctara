@@ -407,13 +407,33 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(invited.getByLabel("New assessment title")).toHaveValue(
         "Copy of Induction review",
       );
+      await invited.getByLabel("New assessment title").fill("   ");
+      await click("Create copy");
+      await expect(
+        invited.getByText("Enter a title for the new assessment."),
+      ).toBeVisible();
+      await click("Cancel");
+      await click("Duplicate");
       await invited.getByLabel("New assessment title").fill("Practice edition");
       await invited.screenshot({
         path: info.outputPath("duplicate-assessment.png"),
         fullPage: true,
       });
+      await invited.getByLabel("Appearance").selectOption("dark");
+      await invited.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await invited.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await invited.screenshot({
+        path: info.outputPath("duplicate-mobile.png"),
+        fullPage: true,
+      });
       await click("Create copy");
       await expect(invited.getByLabel("Duration in minutes")).toHaveValue("45");
+      await invited.setViewportSize({ width: 1280, height: 800 });
+      await invited.getByLabel("Appearance").selectOption("light");
       await click("Back to drafts");
       const practice = invited
         .getByRole("listitem")

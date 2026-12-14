@@ -73,7 +73,7 @@ export function Drafts({
     const path = "assessments/" + draft.id;
     if (mode === "duplicate")
       return (
-        <Card>
+        <Card className="w-full max-w-2xl">
           <div className="flex items-center gap-3">
             <span className="rounded-xl bg-accent p-3 text-primary">
               <Copy size={20} />
@@ -103,7 +103,10 @@ export function Drafts({
               },
             ]}
             submit="Create copy"
+            onCancel={() => select(null)}
             run={async (v) => {
+              if (!v.title?.trim())
+                throw Error("Enter a title for the new assessment.");
               const copy = draftRow.parse(
                 await apiRequest(
                   path + "/copies",
@@ -122,7 +125,6 @@ export function Drafts({
               await cache.invalidateQueries({ queryKey: key });
             }}
           />
-          <Button onClick={() => select(null)}>Cancel</Button>
         </Card>
       );
     if (mode === "history")

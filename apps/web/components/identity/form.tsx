@@ -20,6 +20,7 @@ export function ActionForm({
   submit,
   run,
   children,
+  onCancel,
   layout = "stack",
   variant = "primary",
 }: {
@@ -27,6 +28,7 @@ export function ActionForm({
   submit: string;
   run: (data: Record<string, string>) => Promise<string | void>;
   children?: ReactNode;
+  onCancel?: () => void;
   layout?: "stack" | "inline" | "columns";
   variant?: "primary" | "secondary" | "danger";
 }) {
@@ -92,18 +94,27 @@ export function ActionForm({
           </label>
         ))}
         {children}
-        <Button
-          variant={variant}
-          className={cn(
-            "justify-self-start",
-            layout === "columns" && "col-span-full",
-            layout === "inline" && "min-h-11",
-          )}
-          type="submit"
-          disabled={!isReady || isSubmitting}
+        <div
+          className={
+            onCancel
+              ? "col-span-full flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4"
+              : "contents"
+          }
         >
-          {isSubmitting ? "Working…" : submit}
-        </Button>
+          {onCancel && <Button onClick={onCancel}>Cancel</Button>}
+          <Button
+            variant={variant}
+            className={cn(
+              "justify-self-start",
+              layout === "columns" && "col-span-full",
+              layout === "inline" && "min-h-11",
+            )}
+            type="submit"
+            disabled={!isReady || isSubmitting}
+          >
+            {isSubmitting ? "Working…" : submit}
+          </Button>
+        </div>
         {error && <p role="alert">{error}</p>}
         {feedback && <p role="status">{feedback}</p>}
       </fieldset>
