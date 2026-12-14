@@ -27,6 +27,7 @@ import {
 import { denied, IdentityError, requireFactor } from "./errors.js";
 import { listMembers, memberDetails, removeMember } from "./members.js";
 import { registerOrganizationRoutes } from "./organization-routes.js";
+import { registerBankRoutes } from "../assessments/bank-routes.js";
 import { registerDraftRoutes } from "../assessments/routes.js";
 import {
   beginAsset,
@@ -54,7 +55,12 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
   const auth = createIdentity(db, env);
   const router = express.Router();
   router.use(
-    ["/api/auth", "/api/v1/identity", "/api/v1/assessments"],
+    [
+      "/api/auth",
+      "/api/v1/identity",
+      "/api/v1/assessments",
+      "/api/v1/question-bank",
+    ],
     (req, res, next) => {
       // Replace the inbound header with the address resolved by Express against configured ingress peers.
       delete req.headers["x-proctara-client-ip"];
@@ -81,6 +87,7 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
   const api = express.Router();
   router.use("/api/v1", api);
   api.patch("/assessments/:id/questions", express.json({ limit: "512kb" }));
+  api.use("/question-bank", express.json({ limit: "512kb" }));
   api.use(express.json({ limit: "16kb" }));
   type Operation = (tx: Tx, actor: Actor, request: Request) => Promise<unknown>;
   function route(
@@ -88,7 +95,8 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
     path: string,
     operation: Operation,
   ) {
-    const assessment = path.startsWith("/assessments");
+    const assessment =
+      path.startsWith("/assessments") || path.startsWith("/question-bank");
     api[method](assessment ? path : "/identity" + path, async (req, res) => {
       const session = await auth.api.getSession({
         headers: fromNodeHeaders(req.headers),
@@ -124,6 +132,7 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
   }
   registerOrganizationRoutes(route);
   registerDraftRoutes(route);
+  registerBankRoutes(route);
   route("post", "/assets", (tx, a, req) =>
     beginAsset(tx, a, env, assetInput.parse(req.body)),
   );

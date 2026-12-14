@@ -1,4 +1,13 @@
 import { history, version, publish } from "../src/assessments/versions.js";
+import {
+  bankInput,
+  changeBank,
+  readBank,
+  listBank,
+  selectBank,
+  importBank,
+} from "../src/assessments/bank.js";
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { draftEdit } from "@proctara/contracts";
@@ -75,6 +84,133 @@ test("drafts serialize quota, ownership and stale edits across membership change
         db.$transaction((tx) => createDraft(tx, actor, "Blocked")),
       ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     }
+    const bankEntry = bankInput.parse({
+      collection: "Safety",
+      topic: "Orientation",
+      difficulty: "easy",
+      question: {
+        type: "boolean",
+        prompt: "Exits must be clear.",
+        correct: true,
+        required: true,
+        marks: 1,
+      },
+    });
+    await db.plan.update({ where: { id: plan.id }, data: { bankLimit: 1 } });
+    const create = () =>
+      db.$transaction((tx) =>
+        changeBank(tx, first.actor, { kind: "create", input: bankEntry }),
+      );
+    const raceBank = await Promise.allSettled([create(), create()]);
+    expect(raceBank.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(raceBank.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { code: "BANK_LIMIT" },
+    });
+    const page = await db.$transaction((tx) =>
+      listBank(tx, first.actor, {
+        archived: "false",
+        q: "EXITS",
+        topic: "orient",
+        difficulty: "easy",
+        collection: "Safety",
+        type: "boolean",
+      }),
+    );
+    expect(page.collections).toEqual(["Safety"]);
+    const bank = page.items[0];
+    if (!bank) throw Error("Missing question");
+    expect(bank).not.toHaveProperty("question");
+    for (const actor of [
+      second.actor,
+      admin,
+      learner.actor,
+      { ...first.actor, activeOrganizationId: randomUUID() },
+    ]) {
+      await expect(
+        db.$transaction((tx) => readBank(tx, actor, bank.id)),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+      await expect(
+        db.$transaction((tx) => selectBank(tx, actor, { ids: [bank.id] })),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+      await expect(
+        db.$transaction((tx) =>
+          changeBank(tx, actor, {
+            kind: "archive",
+            id: bank.id,
+            input: { revision: 1 },
+          }),
+        ),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    }
+    const selected = await db.$transaction((tx) =>
+      selectBank(tx, first.actor, { ids: [bank.id] }),
+    );
+    const csv = readFileSync(
+      new URL("../../web/public/question-bank.csv", import.meta.url),
+      "utf8",
+    );
+    const batch = (confirm: boolean, text = csv) =>
+      db.$transaction((tx) =>
+        importBank(tx, first.actor, { confirm, csv: text }),
+      );
+    await expect(batch(true)).rejects.toMatchObject({
+      code: "IMPORT_UNAVAILABLE",
+    });
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { bankImports: true, bankLimit: 6 },
+    });
+    await expect(batch(false)).resolves.toMatchObject({
+      created: 0,
+      errors: [],
+    });
+    await expect(
+      batch(true, csv.replace("Timetable,1", "Timetable,9")),
+    ).resolves.toMatchObject({ created: 0, errors: [{ row: 2 }] });
+    expect(
+      await db.bankQuestion.count({ where: { organizationId: org.id } }),
+    ).toBe(1);
+    await expect(batch(true)).resolves.toMatchObject({ created: 5 });
+    const sample = await db.$transaction((tx) =>
+      selectBank(tx, first.actor, { collection: "Induction", count: 5 }),
+    );
+    expect(new Set(sample.questions.map((q) => q.prompt)).size).toBe(5);
+    await expect(
+      db.$transaction((tx) =>
+        selectBank(tx, first.actor, { collection: "Induction", count: 6 }),
+      ),
+    ).rejects.toMatchObject({ code: "INSUFFICIENT_QUESTIONS" });
+    await db.$transaction((tx) =>
+      changeBank(tx, first.actor, {
+        kind: "edit",
+        id: bank.id,
+        input: {
+          ...bankEntry,
+          question: { ...bankEntry.question, prompt: "Changed" },
+          revision: 1,
+        },
+      }),
+    );
+    expect(selected.questions[0]?.prompt).toBe("Exits must be clear.");
+    await expect(
+      db.$transaction((tx) =>
+        changeBank(tx, first.actor, {
+          kind: "archive",
+          id: bank.id,
+          input: { revision: 1 },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "STALE_QUESTION" });
+    await db.$transaction((tx) =>
+      changeBank(tx, first.actor, {
+        kind: "archive",
+        id: bank.id,
+        input: { revision: 2 },
+      }),
+    );
+    await expect(
+      db.$transaction((tx) => selectBank(tx, first.actor, { ids: [bank.id] })),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     const attempts = await Promise.allSettled(
       [1, 2].map((n) =>
         db.$transaction((tx) => createDraft(tx, first.actor, "Exam " + n)),

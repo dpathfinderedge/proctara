@@ -195,6 +195,60 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         invited.getByText("No eligible learners match."),
       ).toBeVisible();
       await expect(invited.getByRole("checkbox")).toHaveCount(0);
+      const bankClick = (name: string) =>
+        invited.getByRole("button", { name, exact: true }).click();
+      await invited
+        .getByRole("link", { name: "Question bank", exact: true })
+        .click();
+      await expect(
+        invited.getByRole("button", { name: "Import CSV" }),
+      ).toBeDisabled();
+      await bankClick("New question");
+      await invited.getByLabel("Question type").selectOption("boolean");
+      await invited
+        .getByLabel("Question prompt")
+        .fill("Keep evacuation routes clear.");
+      await invited.getByLabel("Collection", { exact: true }).fill("Induction");
+      await invited
+        .getByLabel("Topic", { exact: true })
+        .fill("Emergency procedures");
+      await invited.getByLabel("Difficulty").selectOption("easy");
+      await bankClick("Save question");
+      await expect(invited.getByText("Question saved.")).toBeVisible();
+      await bankClick("Duplicate");
+      await expect(invited.getByText("Question duplicated.")).toBeVisible();
+      await invited
+        .getByRole("button", { name: "Edit", exact: true })
+        .first()
+        .click();
+      await invited.getByLabel("Question prompt").fill("Report blocked exits.");
+      await bankClick("Save question");
+      await expect(invited.getByText("Report blocked exits.")).toBeVisible();
+      await invited.screenshot({
+        path: info.outputPath("bank-desktop.png"),
+        fullPage: true,
+      });
+      await invited.getByLabel("Search questions").fill("blocked");
+      await bankClick("Apply filters");
+      await expect(
+        invited.getByText("Keep evacuation routes clear."),
+      ).toHaveCount(0);
+      await bankClick("Preview");
+      await expect(invited.getByText("Report blocked exits.")).toBeVisible();
+      await bankClick("Back to bank");
+      await invited.getByLabel("Appearance").selectOption("dark");
+      await invited.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await invited.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await invited.screenshot({
+        path: info.outputPath("bank-mobile.png"),
+        fullPage: true,
+      });
+      await invited.setViewportSize({ width: 1280, height: 800 });
+      await invited.getByLabel("Appearance").selectOption("light");
       await invited
         .getByRole("link", { name: "Assessments", exact: true })
         .click();
@@ -443,9 +497,32 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(invited.getByLabel(/Accepted answers/)).toHaveValue(
         "Assembly point\nMeeting point",
       );
+      await click("From question bank");
+      await invited
+        .getByRole("checkbox", { name: "Select Report blocked exits." })
+        .check();
+      await click("Add selected (1)");
+      await expect(invited.getByLabel("Question prompt")).toHaveValue(
+        "Report blocked exits.",
+      );
+      await click("From question bank");
+      await click("Induction");
+      await click("Draw from collection");
+      await expect(
+        invited.getByRole("heading", { name: "Question 4", exact: true }),
+      ).toBeVisible();
+      await click("Save questions");
+      await expect(invited.getByText("Revision 2 · Saved")).toBeVisible();
       await click("Back to drafts");
+      await expect(practice.getByText(/Revision 2/)).toBeVisible();
+      const deletion = invited.waitForResponse(
+        (r) =>
+          r.request().method() === "DELETE" &&
+          r.url().includes("/api/v1/assessments/"),
+      );
       await practice.getByRole("button", { name: "Delete" }).click();
       await click("Confirm deletion");
+      expect((await deletion).ok()).toBe(true);
       await expect(invited.getByText("Draft deleted.")).toBeVisible();
       await invited
         .getByRole("button", { name: "Archive", exact: true })

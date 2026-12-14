@@ -1,6 +1,11 @@
 import { z } from "zod";
 import {
   organizationInput,
+  bankPage,
+  bankRow,
+  bankSelection,
+  importReport,
+  importRequest,
   draftCreate,
   duplicateDraftInput,
   versionSummary,
@@ -43,6 +48,12 @@ const invite = z.object({
 const page = (row: z.ZodType) =>
   z.object({ items: z.array(row), next: z.string().nullable() });
 import { versionDetail } from "../assessments/versions.js";
+import {
+  bankInput,
+  bankChange,
+  bankDetail,
+  selectionResult,
+} from "../assessments/bank.js";
 const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "assessments/{id}/questions",
@@ -82,6 +93,44 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "Copy own saved assessment revision into an unpublished draft",
     draftRow,
     duplicateDraftInput,
+  ],
+  ["question-bank", "get", "Filter own bank questions", bankPage],
+  ["question-bank", "post", "Create a private question", bankRow, bankInput],
+  ["question-bank/{id}", "get", "Read own question and key", bankDetail],
+  [
+    "question-bank/{id}",
+    "patch",
+    "Update a saved question",
+    bankRow,
+    bankChange,
+  ],
+  [
+    "question-bank/{id}/duplicate",
+    "post",
+    "Duplicate a private question",
+    bankRow,
+    draftRevision,
+  ],
+  [
+    "question-bank/{id}/archive",
+    "post",
+    "Archive a private question",
+    bankRow,
+    draftRevision,
+  ],
+  [
+    "question-bank/selections",
+    "post",
+    "Resolve private questions for draft insertion",
+    selectionResult,
+    bankSelection,
+  ],
+  [
+    "question-bank/imports",
+    "post",
+    "Check or confirm a question CSV",
+    importReport,
+    importRequest,
   ],
   ["assessments", "get", "List own drafts or archived assessments", draftPage],
   [
@@ -288,9 +337,27 @@ const json = (schema: z.ZodType) => ({
 export const identityPaths: Record<string, Record<string, unknown>> = {};
 for (const [path, method, summary, output, input] of routes) {
   const key =
-    (path.startsWith("assessments") ? "/api/v1/" : "/api/v1/identity/") + path;
+    (path.startsWith("assessments") || path.startsWith("question-bank")
+      ? "/api/v1/"
+      : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path === "question-bank" && method === "get")
+    for (const name of [
+      "q",
+      "after",
+      "archived",
+      "topic",
+      "difficulty",
+      "collection",
+      "type",
+    ])
+      parameters.push({
+        name,
+        in: "query",
+        required: false,
+        schema: { type: "string" },
+      });
   if (path.includes("{versionId}"))
     parameters.push({
       name: "versionId",
@@ -314,6 +381,7 @@ for (const [path, method, summary, output, input] of routes) {
     });
   if (
     path.startsWith("assessments") ||
+    path.startsWith("question-bank") ||
     path.startsWith("invitations") ||
     path.startsWith("members") ||
     path.startsWith("organization/") ||

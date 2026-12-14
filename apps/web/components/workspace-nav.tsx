@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef } from "react";
 import {
+  LibraryBig,
   LayoutGrid,
   Users,
   ClipboardList,
@@ -45,7 +46,10 @@ function linksFor(info: WorkspaceInfo) {
       ["Members", "/workspace/members", Users],
     );
   if (info.role === "instructor")
-    items.push(["Assessments", "/workspace/assessments", ClipboardList]);
+    items.push(
+      ["Assessments", "/workspace/assessments", ClipboardList],
+      ["Question bank", "/workspace/question-bank", LibraryBig],
+    );
   if (info.role !== "learner")
     items.push(
       ["Learners", "/workspace/learners", GraduationCap],
