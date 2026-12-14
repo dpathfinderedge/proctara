@@ -31,7 +31,7 @@ export async function checkImport(
       await click("Validate CSV");
     };
     await upload(csv.replace("Timetable,1", "Timetable,9"));
-    await expect(page.getByRole("alert")).toContainText("Row 2");
+    await expect(page.locator("ul[role=alert]")).toContainText("Row 2");
     await expect(
       page.getByRole("button", { name: "Confirm import" }),
     ).toHaveCount(0);
