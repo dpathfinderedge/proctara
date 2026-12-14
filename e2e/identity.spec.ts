@@ -239,16 +239,12 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         invited.getByRole("button", { name, exact: true }).click();
       await click("Questions");
       await click("Multiple choice");
-      await invited
-        .getByLabel("Attach image")
-        .setInputFiles({
-          name: "bad.svg",
-          mimeType: "image/svg+xml",
-          buffer: Buffer.from("<svg/>"),
-        });
+      await invited.getByLabel("Attach image").setInputFiles({
+        name: "bad.svg",
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from("<svg/>"),
+      });
       await expect(invited.getByText(/Choose a PNG or JPEG/)).toBeVisible();
-      await click("Preview");
-      await click("Resume editing");
       await click("Save questions");
       await expect(invited.getByText(/Enter a prompt/)).toBeVisible();
       await invited
@@ -262,6 +258,71 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         .fill("Course outline");
       await invited.getByLabel("Correct option 1").check();
       await expect(invited.getByText("1 question · 1 mark")).toBeVisible();
+      // Browser-only fixture for the private asset service. PostgreSQL coverage
+      // separately verifies that an unknown image cannot be linked.
+      const attachment = invited.getByLabel("Attach image");
+      const png = await invited
+        .getByRole("heading", { name: "Outline" })
+        .screenshot();
+      const imageId = "ccd72071-c667-4733-b771-5846151b8487";
+      const base = new URL(invited.url()).origin;
+      const assetPath = base + "/api/v1/identity/assets";
+      const signed = base + "/test-image.png";
+      await invited.route(signed, (route) =>
+        route.fulfill({ contentType: "image/png", body: png }),
+      );
+      await invited.route(assetPath, (route) => {
+        expect(route.request().postDataJSON()).toMatchObject({
+          purpose: "question",
+          contentType: "image/png",
+          bytes: png.length,
+          draftId: expect.any(String),
+        });
+        return route.fulfill({ json: { data: { id: imageId, url: signed } } });
+      });
+      await invited.route(assetPath + "/" + imageId + "/submit", (route) =>
+        route.fulfill({
+          json: { data: { id: imageId, state: "scanning", url: null } },
+        }),
+      );
+      await invited.route(assetPath + "/" + imageId, (route) =>
+        route.fulfill({
+          json: { data: { id: imageId, state: "ready", url: signed } },
+        }),
+      );
+      await attachment.setInputFiles({
+        name: "diagram.png",
+        mimeType: "image/png",
+        buffer: png,
+      });
+      await click("Save questions");
+      await expect(
+        invited.getByText(/Describe the attached image/),
+      ).toBeVisible();
+      await invited.getByLabel("Image description").fill("Assessment outline");
+      await click("Preview");
+      const illustration = invited.getByRole("img", {
+        name: "Assessment outline",
+      });
+      await expect(illustration).toBeVisible();
+      await expect
+        .poll(() =>
+          illustration.evaluate(
+            (el) => el instanceof HTMLImageElement && el.naturalWidth > 0,
+          ),
+        )
+        .toBe(true);
+      await invited.screenshot({
+        path: info.outputPath("question-image.png"),
+        fullPage: true,
+      });
+      await click("Resume editing");
+      await click("Remove image");
+      await expect(attachment).toBeAttached();
+      await invited.unroute(assetPath);
+      await invited.unroute(assetPath + "/" + imageId);
+      await invited.unroute(assetPath + "/" + imageId + "/submit");
+      await invited.unroute(signed);
       await invited.screenshot({
         path: info.outputPath("question-editor.png"),
         fullPage: true,
