@@ -1,0 +1,6 @@
+type,prompt,marks,required,collection,topic,difficulty,options,answer,multiple,ignoreCase,normalizeWhitespace,allowedTypes,maxFiles,maxMiB
+choice,Which item shows the exit route?,1,true,Induction,Safety,easy,Evacuation plan|Timetable,1,false,,,,,
+boolean,Exits must be clear.,1,true,Induction,Safety,easy,,true,,,,,,
+gap,Where should you meet?,2,true,Induction,Safety,medium,,Assembly point|Meeting point,,true,true,,,
+written,Explain the evacuation procedure.,5,true,Induction,Safety,hard,,,,,,,,
+file,Upload your route diagram.,4,true,Induction,Safety,medium,,,,,,application/pdf|image/png,1,5

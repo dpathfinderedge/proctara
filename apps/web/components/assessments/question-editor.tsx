@@ -27,6 +27,7 @@ import {
 } from "./question-sheet";
 import { Answers, Preview, Prompt } from "./question-fields";
 
+import { QuestionBank } from "./question-bank";
 import { QuestionImage } from "./question-image";
 type Props = {
   draftId: string;
@@ -75,6 +76,7 @@ function Editor({
   const cache = useQueryClient();
   const [index, select] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [picking, pick] = useState(false);
   const [preview, setPreview] = useState(false);
   const [revision, setRevision] = useState(initial.revision);
   const [message, report] = useState("");
@@ -155,6 +157,18 @@ function Editor({
   const total = Number(
     questions.reduce((sum, item) => sum + item.marks, 0).toPrecision(12),
   );
+  if (picking)
+    return (
+      <QuestionBank
+        organizationId={organizationId}
+        userId={userId}
+        cancel={() => pick(false)}
+        insert={(items) => {
+          update([...questions, ...items], questions.length);
+          pick(false);
+        }}
+      />
+    );
   const media = q && (
     <QuestionImage
       key={index}
@@ -197,6 +211,9 @@ function Editor({
             </p>
           </div>
           <div className={toolsRow}>
+            {!preview && (
+              <Button onClick={() => pick(true)}>From question bank</Button>
+            )}
             <Button disabled={!q} onClick={() => setPreview(!preview)}>
               <Eye size={16} />
               {preview ? "Resume editing" : "Preview"}

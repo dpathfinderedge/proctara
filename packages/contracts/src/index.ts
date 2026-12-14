@@ -8,3 +8,5 @@ export const healthResponse = z.object({
 export const errorResponse = z.object({
   error: z.object({ code: z.string(), message: z.string() }),
 });
+
+export * from "./bank.js";

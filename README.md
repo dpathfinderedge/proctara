@@ -85,3 +85,11 @@ Keep version records, triggers and image pins on rollback. Pause assessment writ
 Apply `20261214000300_assessment_copies` and regenerate Prisma. Upgrade all private asset workers before enabling duplication. Older workers do not check shared image references before removing objects. On rollback pause cleanup and duplication and keep the new columns and constraints until compatible workers are restored.
 
 Duplicate copies the latest saved revision of an active assessment into an independent, unpublished draft. It consumes an active assessment slot. The instructor can rename the copy before creating it. A copied question receives its own draft-scoped reference to the already validated private image. The original storage object is counted once and retained until its final reference expires. Publication history, deliveries and results remain with the original.
+
+### Private instructor question bank
+
+Apply `20261214000400_question_bank` and regenerate Prisma before deploying the API. The migration adds a membership-scoped table and two plan fields. Existing plans have basic bank access. A null `bankLimit` leaves the active question count uncapped until limits are configured. Set `bankImports` only on eligible plans. Preserve the table and plan fields on rollback.
+
+In Question bank, create questions in any of the five formats. An optional collection name groups questions within the instructor's workspace. Search by prompt, filter by topic, collection, difficulty or type, and preview or archive questions. In the assessment editor, choose From question bank to insert selected questions in order or sample up to 50 from one collection. Save the draft to persist the independent copies. Images are attached in the draft editor after insertion. The bank rejects draft image references.
+
+For eligible plans, download the example CSV from the bank. Use UTF-8 with the exact header, up to 100 data rows and 200 KB. Each question occupies one line. Quote commas, double embedded quotes and use | to separate values. Answer numbers start at 1. Review row errors before confirmation. The server rechecks the entire batch and available capacity in the import transaction.

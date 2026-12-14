@@ -5,10 +5,14 @@ import { OrganizationPanel, type OrganizationView } from "./organization-panel";
 export async function OrganizationScreen({ view }: { view: OrganizationView }) {
   const me = await currentUser();
   const org = await currentWorkspace();
-  if (view === "assessments" && org?.role !== "instructor") notFound();
+  if ((view === "bank" || view === "assessments") && org?.role !== "instructor")
+    notFound();
   if (
     !org ||
-    (view === "cohorts" || view === "learners" || view === "assessments"
+    (view === "cohorts" ||
+    view === "learners" ||
+    view === "assessments" ||
+    view === "bank"
       ? org.role === "learner"
       : org.role !== "admin")
   )

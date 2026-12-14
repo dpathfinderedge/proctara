@@ -96,3 +96,43 @@ test("rejects invalid publication data and incompatible keys", () => {
     expect(schema.safeParse([question]).success).toBe(false);
   }
 });
+
+import { readFileSync } from "node:fs";
+import { bankInput } from "../src/assessments/bank.js";
+import { parseBankCsv } from "../src/assessments/bank-csv.js";
+test("bank CSV validates the downloadable template and gives actionable row numbers", () => {
+  const csv = readFileSync(
+    new URL("../../web/public/question-bank.csv", import.meta.url),
+    "utf8",
+  );
+  const valid = parseBankCsv(
+    csv.replace("Exits must be clear.", '"Exit, ""clear""?"'),
+    bankInput,
+  );
+  expect(valid.errors).toEqual([]);
+  expect(valid.rows.map((row) => row.question.type)).toEqual([
+    "choice",
+    "boolean",
+    "gap",
+    "written",
+    "file",
+  ]);
+  expect(valid.rows[1]?.question.prompt).toBe('Exit, "clear"?');
+  const invalid = parseBankCsv(
+    csv
+      .replace("Timetable,1", "Timetable,9")
+      .replace(",,true,,,,,,", ",,maybe,,,,,,"),
+    bankInput,
+  );
+  expect(invalid.errors.map((e) => e.row)).toEqual([2, 3]);
+  expect(parseBankCsv("invalid", bankInput).errors[0]?.row).toBe(1);
+  expect(
+    bankInput.safeParse({
+      ...valid.rows[0],
+      question: {
+        ...valid.rows[0]?.question,
+        image: { id: "ad88fbde-2177-4fd8-940b-a8fac8fed917", alt: "Private" },
+      },
+    }).success,
+  ).toBe(false);
+});

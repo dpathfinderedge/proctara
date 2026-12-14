@@ -98,6 +98,8 @@ model RateLimit {
 
 model Plan {
   id String @id
+  bankLimit Int?
+  bankImports Boolean @default(false)
   assessmentLimit Int?
   memberLimit Int?
   cohortLimit Int?
@@ -133,6 +135,7 @@ model Organization {
 
 model Membership {
   id String @id @default(uuid())
+  bankQuestions BankQuestion[]
   drafts AssessmentDraft[]
   userId String
   user User @relation(fields: [userId], references: [id])
@@ -147,6 +150,25 @@ model Membership {
   @@index([userId, active])
   @@index([organizationId, id])
   @@unique([organizationId, id])
+}
+
+model BankQuestion {
+  id String @id @default(uuid())
+  organizationId String
+  ownerId String
+  owner Membership @relation(fields: [organizationId,ownerId], references: [organizationId,id], onDelete: Restrict)
+  collection String
+  topic String
+  difficulty String
+  prompt String
+  type String
+  question Json
+  revision Int @default(1)
+  archivedAt DateTime?
+  updatedAt DateTime @updatedAt
+  @@index([organizationId, ownerId, archivedAt, id])
+  @@index([organizationId, ownerId, collection, archivedAt])
+  @@index([organizationId, archivedAt])
 }
 
 model AssessmentDraft {
