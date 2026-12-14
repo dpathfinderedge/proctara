@@ -16,8 +16,20 @@ export const draftSettings = draftCreate.extend({
   shuffleOptions: z.boolean(),
 });
 export const draftEdit = draftSettings.extend(draftRevision.shape);
+export const versionSummary = draftRevision.extend({
+  id: z.uuid(),
+  number: z.int().positive(),
+  publishedAt: z.iso.datetime(),
+  questionCount: z.int().positive(),
+  totalMarks: z.number().positive(),
+});
+export const versionPage = z.strictObject({
+  items: z.array(versionSummary),
+  next: z.int().positive().nullable(),
+});
 export const draftRow = draftEdit.extend({
   id: z.uuid(),
+  versions: z.array(versionSummary).max(1),
   updatedAt: z.iso.datetime(),
   archivedAt: z.iso.datetime().nullable(),
 });

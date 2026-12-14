@@ -1,3 +1,4 @@
+import { history, version, publish } from "../src/assessments/versions.js";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { draftEdit } from "@proctara/contracts";
@@ -209,6 +210,13 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const disposable = await db.$transaction((tx) =>
       createDraft(tx, second.actor, "Disposable"),
     );
+    const publishRevision = (revision: number) =>
+      db.$transaction((tx) =>
+        publish(tx, second.actor, disposable.id, revision),
+      );
+    await expect(publishRevision(1)).rejects.toMatchObject({
+      code: "INVALID_ASSESSMENT",
+    });
     const inputSheet = {
       revision: 1,
       questions: [
@@ -244,10 +252,111 @@ test("drafts serialize quota, ownership and stale edits across membership change
       listDrafts(tx, second.actor, { archived: "false" }),
     );
     expect(active.items[0]).not.toHaveProperty("questions");
+    await expect(publishRevision(1)).rejects.toMatchObject({
+      code: "STALE_DRAFT",
+    });
+    const [v1, retry] = await Promise.all([
+      publishRevision(2),
+      publishRevision(2),
+    ]);
+    expect(retry).toEqual(v1);
+    expect(v1).toMatchObject({
+      number: 1,
+      revision: 2,
+      totalMarks: 2,
+      questionCount: 1,
+    });
+    expect(v1).not.toHaveProperty("questions");
+    expect(
+      await db.auditEvent.count({
+        where: { targetId: v1.id, action: "assessment.published" },
+      }),
+    ).toBe(1);
+    for (const actor of [
+      admin,
+      learner.actor,
+      first.actor,
+      { ...second.actor, activeOrganizationId: foreign.id },
+    ]) {
+      await expect(
+        db.$transaction((tx) => publish(tx, actor, disposable.id, 2)),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+      await expect(
+        db.$transaction((tx) => version(tx, actor, disposable.id, v1.id)),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+      await expect(
+        db.$transaction((tx) => history(tx, actor, disposable.id)),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    }
+    await expect(
+      db.assessmentVersion.update({
+        where: { id: v1.id },
+        data: { totalMarks: 5 },
+      }),
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      db.assessmentVersion.delete({ where: { id: v1.id } }),
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      db.$transaction((tx) =>
+        changeDraft(tx, second.actor, disposable.id, {
+          action: "delete",
+          revision: 2,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "PUBLISHED_ASSESSMENT" });
     await db.$transaction((tx) =>
       changeDraft(tx, second.actor, disposable.id, {
+        action: "edit",
+        input: { ...input, revision: 2, title: "Revised" },
+      }),
+    );
+    await db.$transaction((tx) =>
+      changeDraft(tx, second.actor, disposable.id, {
+        action: "questions",
+        input: {
+          revision: 3,
+          questions: [
+            {
+              type: "boolean",
+              correct: true,
+              prompt: "Updated",
+              required: true,
+              marks: 5,
+            },
+          ],
+        },
+      }),
+    );
+    const v2 = await publishRevision(4);
+    expect(v2).toMatchObject({ number: 2, totalMarks: 5 });
+    await db.$transaction((tx) =>
+      changeDraft(tx, second.actor, disposable.id, {
+        action: "archive",
+        revision: 4,
+      }),
+    );
+    await expect(publishRevision(5)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    const old = await db.$transaction((tx) =>
+      version(tx, second.actor, disposable.id, v1.id),
+    );
+    expect(old.settings.title).toBe("Disposable");
+    expect(old.questions).toEqual(inputSheet.questions);
+    await expect(
+      db.$transaction((tx) => history(tx, second.actor, disposable.id)),
+    ).resolves.toEqual({ items: [v2, v1], next: null });
+    await expect(
+      db.$transaction((tx) => history(tx, second.actor, disposable.id, 2)),
+    ).resolves.toEqual({ items: [v1], next: null });
+    const unused = await db.$transaction((tx) =>
+      createDraft(tx, second.actor, "Unused"),
+    );
+    await db.$transaction((tx) =>
+      changeDraft(tx, second.actor, unused.id, {
         action: "delete",
-        revision: 2,
+        revision: 1,
       }),
     );
     const race = await Promise.allSettled([

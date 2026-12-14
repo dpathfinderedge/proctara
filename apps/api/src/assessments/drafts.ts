@@ -15,7 +15,16 @@ export async function readQuestions(tx: Tx, actor: Actor, id: string) {
   return questionSheet.parse({ ...row, limits: fileLimits });
 }
 
+export const summaryFields = {
+  id: true,
+  number: true,
+  revision: true,
+  publishedAt: true,
+  questionCount: true,
+  totalMarks: true,
+} as const;
 const fields = {
+  versions: { orderBy: { number: "desc" }, take: 1, select: summaryFields },
   id: true,
   title: true,
   instructions: true,
@@ -28,7 +37,7 @@ const fields = {
   updatedAt: true,
 } as const;
 
-async function author(tx: Tx, actor: Actor) {
+export async function author(tx: Tx, actor: Actor) {
   const member = await workspace(tx, actor, actor.activeOrganizationId);
   if (member.role !== "instructor" || member.removedAt) throw denied();
   return {
@@ -146,11 +155,27 @@ export async function changeDraft(
         );
     }
     await tx.privateAsset.updateMany({
-      where: { ...images, attached: true, id: { notIn: ids } },
+      where: {
+        ...images,
+        published: false,
+        attached: true,
+        id: { notIn: ids },
+      },
       data: { attached: false, expiresAt: new Date(now.getTime() + 3600000) },
     });
   }
   if (change.action === "delete") {
+    if (
+      await tx.assessmentVersion.findFirst({
+        where: { draftId: id, organizationId: scope.organizationId },
+        select: { id: true },
+      })
+    )
+      throw new IdentityError(
+        409,
+        "PUBLISHED_ASSESSMENT",
+        "Archive published assessments to preserve their history.",
+      );
     await tx.privateAsset.updateMany({
       where: images,
       data: {

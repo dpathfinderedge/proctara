@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   organizationInput,
   draftCreate,
+  versionSummary,
+  versionPage,
   draftEdit,
   draftRow,
   draftPage,
@@ -39,6 +41,7 @@ const invite = z.object({
 });
 const page = (row: z.ZodType) =>
   z.object({ items: z.array(row), next: z.string().nullable() });
+import { versionDetail } from "../assessments/versions.js";
 const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "assessments/{id}/questions",
@@ -52,6 +55,25 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "Replace ordered questions at the supplied draft revision",
     draftRow,
     questionEdit,
+  ],
+  [
+    "assessments/{id}/versions",
+    "post",
+    "Publish the saved revision once",
+    versionSummary,
+    draftRevision,
+  ],
+  [
+    "assessments/{id}/versions",
+    "get",
+    "List own published versions",
+    versionPage,
+  ],
+  [
+    "assessments/{id}/versions/{versionId}",
+    "get",
+    "Read an owned immutable snapshot",
+    versionDetail,
   ],
   ["assessments", "get", "List own drafts or archived assessments", draftPage],
   [
@@ -261,6 +283,20 @@ for (const [path, method, summary, output, input] of routes) {
     (path.startsWith("assessments") ? "/api/v1/" : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path.includes("{versionId}"))
+    parameters.push({
+      name: "versionId",
+      in: "path",
+      required: true,
+      schema: { type: "string", format: "uuid" },
+    });
+  if (path.endsWith("/versions") && method === "get")
+    parameters.push({
+      name: "before",
+      in: "query",
+      required: false,
+      schema: { type: "integer", minimum: 1 },
+    });
   if (path.includes("{id}"))
     parameters.push({
       name: "id",

@@ -16,11 +16,13 @@ import { apiRequest } from "@/lib/identity";
 import { Card } from "@/components/ui/card";
 import { ActionForm } from "../identity/form";
 
+import { Versions } from "./versions";
+import { versionSummary } from "@proctara/contracts";
 import { QuestionEditor } from "./question-editor";
 type Draft = z.infer<typeof draftRow>;
 type Selection = {
   draft: Draft;
-  mode: "questions" | "edit" | "archive" | "delete";
+  mode: "history" | "publish" | "questions" | "edit" | "archive" | "delete";
 };
 export function Drafts({
   organizationId,
@@ -61,6 +63,43 @@ export function Drafts({
   if (selection) {
     const { draft, mode } = selection;
     const path = "assessments/" + draft.id;
+    if (mode === "history")
+      return (
+        <Versions
+          draft={draft}
+          organizationId={organizationId}
+          userId={userId}
+          close={() => select(null)}
+        />
+      );
+    if (mode === "publish")
+      return (
+        <Card>
+          <h2>Publish “{draft.title}”?</h2>
+          <p>
+            Revision {draft.revision} will become version{" "}
+            {(draft.versions[0]?.number ?? 0) + 1}. Its questions, images,
+            answers and settings will be locked. Learners only receive access
+            through an assignment.
+          </p>
+          <ActionForm
+            fields={[]}
+            submit="Confirm publication"
+            run={async () => {
+              const published = versionSummary.parse(
+                await apiRequest(
+                  path + "/versions",
+                  "POST",
+                  { revision: draft.revision },
+                  organizationId,
+                ),
+              );
+              await finish("Published version " + published.number + ".");
+            }}
+          />
+          <Button onClick={() => select(null)}>Cancel</Button>
+        </Card>
+      );
     if (mode === "questions")
       return (
         <QuestionEditor
@@ -151,7 +190,7 @@ export function Drafts({
       )}
       <Card>
         <div className={toolsRow}>
-          <h2>{archived ? "Archived drafts" : "Drafts"}</h2>
+          <h2>{archived ? "Archived assessments" : "Active assessments"}</h2>
           <Button
             variant="secondary"
             onClick={() => {
@@ -198,6 +237,15 @@ export function Drafts({
                 <li key={draft.id}>
                   <div>
                     <h3>{draft.title}</h3>
+                    {draft.versions[0] && (
+                      <p className="mt-1 text-xs font-semibold text-primary">
+                        Published v{draft.versions[0].number}
+                        {!archived &&
+                        draft.revision !== draft.versions[0].revision
+                          ? " · Unpublished changes"
+                          : ""}
+                      </p>
+                    )}
                     <small>
                       {draft.durationMinutes} min · Revision {draft.revision} ·{" "}
                       {draft.passingPercent === null
@@ -206,33 +254,61 @@ export function Drafts({
                     </small>
                   </div>
                   {archived ? (
-                    <p>{draft.instructions}</p>
+                    <>
+                      <p>{draft.instructions}</p>
+                      {draft.versions.length > 0 && (
+                        <Button
+                          onClick={() => select({ draft, mode: "history" })}
+                        >
+                          Version history
+                        </Button>
+                      )}
+                    </>
                   ) : (
                     <div className={toolsRow}>
                       {(
-                        ["questions", "edit", "archive", "delete"] as const
-                      ).map((mode) => (
-                        <Button
-                          key={mode}
-                          variant={
-                            mode === "questions"
-                              ? "primary"
-                              : mode === "delete"
-                                ? "danger"
-                                : "secondary"
-                          }
-                          onClick={() => select({ draft, mode })}
-                        >
-                          {
+                        [
+                          "questions",
+                          "edit",
+                          "publish",
+                          "history",
+                          "archive",
+                          "delete",
+                        ] as const
+                      )
+                        .filter((mode) =>
+                          mode === "delete"
+                            ? !draft.versions.length
+                            : mode === "history"
+                              ? draft.versions.length > 0
+                              : mode === "publish"
+                                ? draft.versions[0]?.revision !== draft.revision
+                                : true,
+                        )
+                        .map((mode) => (
+                          <Button
+                            key={mode}
+                            variant={
+                              mode === "questions"
+                                ? "primary"
+                                : mode === "delete"
+                                  ? "danger"
+                                  : "secondary"
+                            }
+                            onClick={() => select({ draft, mode })}
+                          >
                             {
-                              questions: "Questions",
-                              edit: "Edit",
-                              archive: "Archive",
-                              delete: "Delete",
-                            }[mode]
-                          }
-                        </Button>
-                      ))}
+                              {
+                                questions: "Questions",
+                                publish: "Publish",
+                                history: "Version history",
+                                edit: "Edit",
+                                archive: "Archive",
+                                delete: "Delete",
+                              }[mode]
+                            }
+                          </Button>
+                        ))}
                     </div>
                   )}
                 </li>

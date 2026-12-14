@@ -20,6 +20,7 @@ async function requireDraft(
   tx: Tx,
   member: { role: string; id: string; organizationId: string },
   id: string | null,
+  includeArchived = false,
 ) {
   if (
     !id ||
@@ -29,7 +30,7 @@ async function requireDraft(
         id,
         organizationId: member.organizationId,
         ownerId: member.id,
-        archivedAt: null,
+        ...(includeArchived ? {} : { archivedAt: null }),
       },
       select: { id: true },
     }))
@@ -117,7 +118,7 @@ export async function assetStatus(
   if (!row || (row.purpose !== "logo" && row.ownerId !== a.user.id))
     throw denied();
   if (row.purpose === "question") {
-    await requireDraft(tx, m, row.draftId);
+    await requireDraft(tx, m, row.draftId, row.published && !submit);
     if (!row.attached && row.expiresAt <= new Date()) throw denied();
   }
   if (submit) {
