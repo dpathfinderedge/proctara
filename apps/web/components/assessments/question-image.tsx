@@ -29,25 +29,6 @@ export function QuestionImage({
 }: Props) {
   const [error, setError] = useState("");
   const { image, ...withoutImage } = q;
-  const id = image?.id;
-  const result = useQuery({
-    queryKey: ["question-image", organizationId, userId, draftId, id],
-    enabled: !!id,
-    gcTime: 0,
-    retry: false,
-    queryFn: async () =>
-      status.parse(
-        await command("assets/" + id, "GET", undefined, organizationId),
-      ),
-    refetchInterval: ({ state }) =>
-      state.error
-        ? false
-        : state.data?.state === "ready"
-          ? 45000
-          : state.data?.state === "scanning"
-            ? 3000
-            : false,
-  });
   async function attach(file: File) {
     setUploading(true);
     setError("");
@@ -93,20 +74,12 @@ export function QuestionImage({
   }
   return (
     <div className="grid min-w-0 gap-3 rounded-xl border border-border p-3">
-      {result.error ? (
-        <p role="alert">Image unavailable. Remove it or try again.</p>
-      ) : result.data?.state === "ready" && result.data.url ? (
-        <img
-          src={result.data.url}
-          alt={image.alt}
-          referrerPolicy="no-referrer"
-          className="max-h-96 max-w-full justify-self-center rounded-lg object-contain"
-        />
-      ) : result.data && ["rejected", "deleted"].includes(result.data.state) ? (
-        <p role="alert">Image rejected. Remove it and try a different file.</p>
-      ) : (
-        <p role="status">Checking image…</p>
-      )}
+      <ImageDisplay
+        image={image}
+        organizationId={organizationId}
+        userId={userId}
+        draftId={draftId}
+      />{" "}
       {!preview && (
         <>
           <label>
@@ -131,5 +104,52 @@ export function QuestionImage({
         </>
       )}
     </div>
+  );
+}
+export function ImageDisplay({
+  image,
+  organizationId,
+  userId,
+  draftId,
+}: Pick<Props, "organizationId" | "userId" | "draftId"> & {
+  image: NonNullable<Question["image"]>;
+}) {
+  const id = image?.id;
+  const result = useQuery({
+    queryKey: ["question-image", organizationId, userId, draftId, id],
+    enabled: !!id,
+    gcTime: 0,
+    retry: false,
+    queryFn: async () =>
+      status.parse(
+        await command("assets/" + id, "GET", undefined, organizationId),
+      ),
+    refetchInterval: ({ state }) =>
+      state.error
+        ? false
+        : state.data?.state === "ready"
+          ? 45000
+          : state.data?.state === "scanning"
+            ? 3000
+            : false,
+  });
+  return (
+    <>
+      {" "}
+      {result.error ? (
+        <p role="alert">Image unavailable. Please retry later.</p>
+      ) : result.data?.state === "ready" && result.data.url ? (
+        <img
+          src={result.data.url}
+          alt={image.alt}
+          referrerPolicy="no-referrer"
+          className="max-h-96 max-w-full justify-self-center rounded-lg object-contain"
+        />
+      ) : result.data && ["rejected", "deleted"].includes(result.data.state) ? (
+        <p role="alert">Image rejected. Remove it and try a different file.</p>
+      ) : (
+        <p role="status">Checking image…</p>
+      )}
+    </>
   );
 }

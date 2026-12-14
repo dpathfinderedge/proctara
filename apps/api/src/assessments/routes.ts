@@ -14,7 +14,36 @@ import {
   changeDraft,
 } from "./drafts.js";
 
+import { publish, history, version } from "./versions.js";
 export function registerDraftRoutes(route: Register) {
+  route("post", "/assessments/:id/versions", (tx, a, req) =>
+    publish(
+      tx,
+      a,
+      z.uuid().parse(req.params.id),
+      draftRevision.parse(req.body).revision,
+    ),
+  );
+  route("get", "/assessments/:id/versions", (tx, a, req) =>
+    history(
+      tx,
+      a,
+      z.uuid().parse(req.params.id),
+      z
+        .strictObject({
+          before: z.coerce.number().int().positive().max(2147483647).optional(),
+        })
+        .parse(req.query).before,
+    ),
+  );
+  route("get", "/assessments/:id/versions/:versionId", (tx, a, req) =>
+    version(
+      tx,
+      a,
+      z.uuid().parse(req.params.id),
+      z.uuid().parse(req.params.versionId),
+    ),
+  );
   route("get", "/assessments/:id/questions", (tx, a, req) =>
     readQuestions(tx, a, z.uuid().parse(req.params.id)),
   );

@@ -1,3 +1,4 @@
+import { publish } from "../src/assessments/versions.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import sharp from "sharp";
@@ -237,6 +238,32 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     });
     await processAssets(db, env);
     expect(objects.has(assetKey(first.id, true))).toBe(false);
+    const pinned = await db.$transaction((tx) =>
+      beginAsset(tx, teacher, env, { ...request, draftId: other.id }),
+    );
+    objects.set(assetKey(pinned.id), image);
+    await db.$transaction((tx) =>
+      assetStatus(tx, teacher, env, pinned.id, true),
+    );
+    await processAssets(db, env);
+    await save(1, [pinned.id], other.id);
+    await db.$transaction((tx) => publish(tx, teacher, other.id, 2));
+    await save(2, [], other.id);
+    await db.$transaction((tx) =>
+      changeDraft(tx, teacher, other.id, { action: "archive", revision: 3 }),
+    );
+    await db.privateAsset.update({
+      where: { id: pinned.id },
+      data: { expiresAt: new Date(0) },
+    });
+    await processAssets(db, env);
+    expect(objects.has(assetKey(pinned.id, true))).toBe(true);
+    await expect(
+      db.$transaction((tx) => assetStatus(tx, teacher, env, pinned.id)),
+    ).resolves.toMatchObject({ state: "ready", url: expect.any(String) });
+    await expect(
+      db.privateAsset.delete({ where: { id: pinned.id } }),
+    ).rejects.toThrow(/immutable/);
   } finally {
     await deps.close();
   }

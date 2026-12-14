@@ -366,6 +366,43 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.setViewportSize({ width: 1280, height: 800 });
       await invited.getByLabel("Appearance").selectOption("light");
       await click("Back to drafts");
+      await click("Publish");
+      await click("Confirm publication");
+      await expect(invited.getByText("Published version 1.")).toBeVisible();
+      await expect(
+        invited.getByRole("button", { name: "Delete", exact: true }),
+      ).toHaveCount(0);
+      await click("Edit");
+      await invited.getByLabel("Duration in minutes").fill("45");
+      await click("Save draft");
+      await expect(invited.getByText(/Unpublished changes/)).toBeVisible();
+      await click("Publish");
+      await click("Confirm publication");
+      await expect(invited.getByText("Published version 2.")).toBeVisible();
+      await click("Version history");
+      await expect(invited.getByText(/45 min · 2 total marks/)).toBeVisible();
+      await invited.getByRole("button", { name: /Version 1 / }).click();
+      await expect(invited.getByText(/42 min · 2 total marks/)).toBeVisible();
+      await click("Next question");
+      await expect(invited.getByText("Evacuation plan")).toBeVisible();
+      await invited.screenshot({
+        path: info.outputPath("version-history.png"),
+        fullPage: true,
+      });
+      await invited.getByLabel("Appearance").selectOption("dark");
+      await invited.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await invited.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await invited.screenshot({
+        path: info.outputPath("version-mobile.png"),
+        fullPage: true,
+      });
+      await invited.setViewportSize({ width: 1280, height: 800 });
+      await invited.getByLabel("Appearance").selectOption("light");
+      await click("Back to assessments");
       await invited
         .getByRole("button", { name: "Archive", exact: true })
         .click();
@@ -373,6 +410,8 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(invited.getByText("Draft archived.")).toBeVisible();
       await invited.getByRole("button", { name: "View archive" }).click();
       await expect(invited.getByText("Induction review")).toBeVisible();
+      await click("Version history");
+      await expect(invited.getByText(/Version 2 · Read only/)).toBeVisible();
       await invited.goto("/workspace");
       await invited
         .getByText("Create an organization", { exact: true })
