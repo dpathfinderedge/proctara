@@ -179,7 +179,7 @@ export function QuestionBank({
               : "Only you can access these questions in this workspace."}
           </p>
         </div>
-        <div className={toolsRow}>
+        <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:grow max-sm:[&>button]:px-2">
           {insert ? (
             <Button onClick={cancel} disabled={busy}>
               Back to editor
@@ -221,14 +221,14 @@ export function QuestionBank({
       </div>
       {!insert && !archived && page && !page.imports && (
         <p className="text-xs text-muted-foreground">
-          CSV imports require a plan with question imports enabled.
+          Your current plan does not include CSV imports.
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
       <Card className="grid gap-4">
         <form
-          className="grid min-w-0 items-end gap-3 sm:grid-cols-2 xl:grid-cols-3 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:text-sm [&_label]:font-medium"
+          className="grid min-w-0 grid-cols-2 items-end gap-3 xl:grid-cols-3 max-xl:[&>label:first-child]:col-span-full max-xl:[&>div]:col-span-full [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:text-sm [&_label]:font-medium"
           onSubmit={handleSubmit(apply)}
         >
           <label>
@@ -409,7 +409,7 @@ export function QuestionBank({
                       </p>
                     </div>
                   </div>
-                  <div className={toolsRow}>
+                  <div className="flex flex-wrap items-center gap-1 max-sm:[&>button]:px-2">
                     <Button
                       disabled={busy}
                       onClick={() => edit({ id: row.id, preview: true })}
@@ -431,14 +431,15 @@ export function QuestionBank({
                           onClick={() => modify(row, "duplicate")}
                         >
                           <Copy size={15} />
-                          Duplicate
+                          <span className="max-sm:sr-only">Duplicate</span>
                         </Button>
                         <Button
                           variant="ghost"
                           disabled={busy}
                           onClick={() => modify(row, "archive")}
                         >
-                          Archive
+                          <Archive size={15} />
+                          <span className="max-sm:sr-only">Archive</span>
                         </Button>
                       </>
                     )}

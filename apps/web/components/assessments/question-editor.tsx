@@ -143,11 +143,12 @@ function Editor({
       const row = draftRow.parse(
         await apiRequest(path, "PATCH", payload, organizationId),
       );
-      setRevision(row.revision);
-      reset(data);
+      // Keep the editor busy until list actions can use the acknowledged revision.
       await cache.invalidateQueries({
         queryKey: ["assessments", organizationId, userId],
       });
+      setRevision(row.revision);
+      reset(data);
     } catch (error) {
       report(
         error instanceof Error ? error.message : "Could not save questions.",

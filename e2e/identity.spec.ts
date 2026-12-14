@@ -514,8 +514,15 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await click("Save questions");
       await expect(invited.getByText("Revision 2 · Saved")).toBeVisible();
       await click("Back to drafts");
+      await expect(practice.getByText(/Revision 2/)).toBeVisible();
+      const deletion = invited.waitForResponse(
+        (r) =>
+          r.request().method() === "DELETE" &&
+          r.url().includes("/api/v1/assessments/"),
+      );
       await practice.getByRole("button", { name: "Delete" }).click();
       await click("Confirm deletion");
+      expect((await deletion).ok()).toBe(true);
       await expect(invited.getByText("Draft deleted.")).toBeVisible();
       await invited
         .getByRole("button", { name: "Archive", exact: true })
