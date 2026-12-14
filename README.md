@@ -79,3 +79,9 @@ Attach one PNG or JPEG per prompt, add a description and save after scanning. Un
 Apply `20261214000200_assessment_versions` and regenerate Prisma. Publishing copies a saved revision into an immutable snapshot and pins its validated images. Repeated publication of the same revision returns the existing version. Editing creates a new draft revision. Archive published assessments to retain their history. Publishing does not assign or deliver an exam.
 
 Keep version records, triggers and image pins on rollback. Pause assessment writes and cleanup workers before reverting to code unaware of version retention. Prefer a forward fix. The migration creates an empty table and adds a default-false flag to existing assets.
+
+### Duplicating assessments
+
+Apply `20261214000300_assessment_copies` and regenerate Prisma. Upgrade all private asset workers before enabling duplication. Older workers do not check shared image references before removing objects. On rollback pause cleanup and duplication and keep the new columns and constraints until compatible workers are restored.
+
+Duplicate copies the latest saved revision of an active assessment into an independent, unpublished draft. It consumes an active assessment slot. The instructor can rename the copy before creating it. A copied question receives its own draft-scoped reference to the already validated private image. The original storage object is counted once and retained until its final reference expires. Publication history, deliveries and results remain with the original.

@@ -17,12 +17,20 @@ import { Card } from "@/components/ui/card";
 import { ActionForm } from "../identity/form";
 
 import { Versions } from "./versions";
-import { versionSummary } from "@proctara/contracts";
+import { Copy } from "lucide-react";
+import { duplicateDraftInput, versionSummary } from "@proctara/contracts";
 import { QuestionEditor } from "./question-editor";
 type Draft = z.infer<typeof draftRow>;
 type Selection = {
   draft: Draft;
-  mode: "history" | "publish" | "questions" | "edit" | "archive" | "delete";
+  mode:
+    | "duplicate"
+    | "history"
+    | "publish"
+    | "questions"
+    | "edit"
+    | "archive"
+    | "delete";
 };
 export function Drafts({
   organizationId,
@@ -63,6 +71,60 @@ export function Drafts({
   if (selection) {
     const { draft, mode } = selection;
     const path = "assessments/" + draft.id;
+    if (mode === "duplicate")
+      return (
+        <Card>
+          <div className="flex items-center gap-3">
+            <span className="rounded-xl bg-accent p-3 text-primary">
+              <Copy size={20} />
+            </span>
+            <h2>Duplicate assessment</h2>
+          </div>
+          <div className="my-5 rounded-xl border border-border bg-background p-4">
+            <h3 className="wrap-anywhere">{draft.title}</h3>
+            <p>
+              Saved revision {draft.revision} · {draft.durationMinutes} min
+            </p>
+          </div>
+          <p>
+            The new draft includes your settings, questions, answer keys and
+            images. It starts with no publication history or assignments.
+          </p>
+          <ActionForm
+            fields={[
+              {
+                name: "title",
+                label: "New assessment title",
+                min: 1,
+                max: 160,
+                initial: ("Copy of " + draft.title)
+                  .slice(0, 160)
+                  .replace(/[\uD800-\uDBFF]$/u, ""),
+              },
+            ]}
+            submit="Create copy"
+            run={async (v) => {
+              const copy = draftRow.parse(
+                await apiRequest(
+                  path + "/copies",
+                  "POST",
+                  duplicateDraftInput.parse({
+                    title: v.title,
+                    revision: draft.revision,
+                  }),
+                  organizationId,
+                ),
+              );
+              setAfter("");
+              setQ("");
+              setNotice("");
+              select({ draft: copy, mode: "edit" });
+              await cache.invalidateQueries({ queryKey: key });
+            }}
+          />
+          <Button onClick={() => select(null)}>Cancel</Button>
+        </Card>
+      );
     if (mode === "history")
       return (
         <Versions
@@ -270,6 +332,7 @@ export function Drafts({
                         [
                           "questions",
                           "edit",
+                          "duplicate",
                           "publish",
                           "history",
                           "archive",
@@ -300,6 +363,7 @@ export function Drafts({
                             {
                               {
                                 questions: "Questions",
+                                duplicate: "Duplicate",
                                 publish: "Publish",
                                 history: "Version history",
                                 edit: "Edit",

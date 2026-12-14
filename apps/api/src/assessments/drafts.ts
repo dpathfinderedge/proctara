@@ -1,9 +1,14 @@
+import { randomUUID } from "node:crypto";
 import type { z } from "zod";
-import type { draftEdit, draftQuery } from "@proctara/contracts";
+import type {
+  draftEdit,
+  draftQuery,
+  duplicateDraftInput,
+} from "@proctara/contracts";
 import { audit, workspace, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
 
-import { questionSheet, fileLimits, type questionEdit } from "./questions.js";
+import { questionSheet, fileLimits, questionEdit } from "./questions.js";
 
 export async function readQuestions(tx: Tx, actor: Actor, id: string) {
   const { scope } = await author(tx, actor);
@@ -69,8 +74,10 @@ export async function listDrafts(
   };
 }
 
-export async function createDraft(tx: Tx, actor: Actor, title: string) {
-  const { scope, org } = await author(tx, actor);
+async function ensureCapacity(
+  tx: Tx,
+  org: { id: string; plan: { assessmentLimit: number | null } },
+) {
   const limit = org.plan.assessmentLimit;
   if (
     limit !== null &&
@@ -83,6 +90,114 @@ export async function createDraft(tx: Tx, actor: Actor, title: string) {
       "ASSESSMENT_LIMIT",
       "Your organization has reached its active assessment limit.",
     );
+}
+
+export async function duplicateDraft(
+  tx: Tx,
+  actor: Actor,
+  id: string,
+  input: z.infer<typeof duplicateDraftInput>,
+) {
+  const { scope, org } = await author(tx, actor);
+  const original = await tx.assessmentDraft.findFirst({
+    where: { ...scope, id, archivedAt: null },
+    select: {
+      revision: true,
+      questions: true,
+      instructions: true,
+      durationMinutes: true,
+      passingPercent: true,
+      shuffleQuestions: true,
+      shuffleOptions: true,
+    },
+  });
+  if (!original) throw denied();
+  if (original.revision !== input.revision)
+    throw new IdentityError(
+      409,
+      "STALE_DRAFT",
+      "This assessment changed. Reload before making a copy.",
+    );
+  await ensureCapacity(tx, org);
+  const { questions: raw, revision, ...settings } = original;
+  const { questions } = questionEdit.parse({ revision, questions: raw });
+  const ids = [
+    ...new Set(questions.flatMap((q) => (q.image ? [q.image.id] : []))),
+  ];
+  const draftId = randomUUID();
+  const replacements = new Map(ids.map((id) => [id, randomUUID()]));
+  function copyId(id: string) {
+    const replacement = replacements.get(id);
+    if (!replacement) throw denied();
+    return replacement;
+  }
+  const copied = questions.map((q) =>
+    q.image ? { ...q, image: { ...q.image, id: copyId(q.image.id) } } : q,
+  );
+  const row = await tx.assessmentDraft.create({
+    data: {
+      id: draftId,
+      ...scope,
+      ...settings,
+      title: input.title,
+      questions: copied,
+    },
+    select: fields,
+  });
+  if (ids.length) {
+    const assets = await tx.privateAsset.findMany({
+      where: {
+        organizationId: scope.organizationId,
+        ownerId: actor.user.id,
+        draftId: id,
+        purpose: "question",
+        id: { in: ids },
+        state: "ready",
+        attached: true,
+      },
+      select: {
+        id: true,
+        sourceId: true,
+        bytes: true,
+        contentType: true,
+        uploadBytes: true,
+      },
+    });
+    if (assets.length !== ids.length)
+      throw new IdentityError(
+        409,
+        "IMAGE_UNAVAILABLE",
+        "Check the original images before making a copy.",
+      );
+    await tx.privateAsset.createMany({
+      data: assets.map((asset) => ({
+        ...asset,
+        id: copyId(asset.id),
+        sourceId: asset.sourceId ?? asset.id,
+        organizationId: scope.organizationId,
+        ownerId: actor.user.id,
+        draftId,
+        purpose: "question",
+        state: "ready",
+        attached: true,
+        quarantineCleaned: true,
+        expiresAt: new Date(),
+      })),
+    });
+  }
+  await audit(
+    tx,
+    actor.user.id,
+    scope.organizationId,
+    "assessment.duplicated",
+    row.id,
+  );
+  return row;
+}
+
+export async function createDraft(tx: Tx, actor: Actor, title: string) {
+  const { scope, org } = await author(tx, actor);
+  await ensureCapacity(tx, org);
   const row = await tx.assessmentDraft.create({
     data: {
       ...scope,
