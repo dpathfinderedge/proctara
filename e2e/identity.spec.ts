@@ -239,6 +239,16 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         invited.getByRole("button", { name, exact: true }).click();
       await click("Questions");
       await click("Multiple choice");
+      await invited
+        .getByLabel("Attach image")
+        .setInputFiles({
+          name: "bad.svg",
+          mimeType: "image/svg+xml",
+          buffer: Buffer.from("<svg/>"),
+        });
+      await expect(invited.getByText(/Choose a PNG or JPEG/)).toBeVisible();
+      await click("Preview");
+      await click("Resume editing");
       await click("Save questions");
       await expect(invited.getByText(/Enter a prompt/)).toBeVisible();
       await invited

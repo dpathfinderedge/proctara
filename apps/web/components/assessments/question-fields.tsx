@@ -277,7 +277,7 @@ export function Answers({ q, limits, change }: Props) {
   }
 }
 
-export function Preview({ q }: { q: Question }) {
+export function Preview({ q, media }: { q: Question; media: React.ReactNode }) {
   return (
     <div className="grid gap-4 py-4">
       <div className="text-base whitespace-pre-wrap wrap-anywhere">
@@ -295,6 +295,7 @@ export function Preview({ q }: { q: Question }) {
             ),
           )}
       </div>
+      {media}
       <p>
         {q.marks} {q.marks === 1 ? "mark" : "marks"} ·{" "}
         {q.required ? "Required" : "Optional"}

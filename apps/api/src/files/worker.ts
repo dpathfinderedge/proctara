@@ -19,6 +19,12 @@ export async function processAssets(db: PrismaClient, env: Environment) {
           { state: "scanning" },
           {
             state: "ready",
+            purpose: "question",
+            attached: false,
+            expiresAt: { lt: new Date() },
+          },
+          {
+            state: "ready",
             quarantineCleaned: false,
             expiresAt: { lt: new Date() },
           },
@@ -40,7 +46,10 @@ export async function processAssets(db: PrismaClient, env: Environment) {
               where: { id: candidate.id },
             });
             if (!row) return;
-            if (row.state === "ready") {
+            if (
+              row.state === "ready" &&
+              (row.purpose !== "question" || row.attached)
+            ) {
               if (!row.quarantineCleaned && row.expiresAt < new Date()) {
                 await store.remove(assetKey(row.id));
                 await tx.privateAsset.update({
@@ -83,22 +92,32 @@ export async function processAssets(db: PrismaClient, env: Environment) {
                 organizationId: row.organizationId,
                 userId: row.ownerId,
                 active: true,
+                removedAt: null,
+                ...(row.purpose === "question"
+                  ? {
+                      role: "instructor",
+                      drafts: {
+                        some: { id: row.draftId ?? "", archivedAt: null },
+                      },
+                    }
+                  : {}),
                 ...(row.purpose === "logo" ? { role: "admin" } : {}),
               },
             });
             if (!member) throw Error("Upload permission revoked");
-            await tx.privateAsset.updateMany({
-              where: {
-                organizationId: row.organizationId,
-                purpose: row.purpose,
-                state: "ready",
-                ...(row.purpose === "avatar" ? { ownerId: row.ownerId } : {}),
-              },
-              data: {
-                state: "deleted",
-                expiresAt: new Date(Date.now() + 300000),
-              },
-            });
+            if (row.purpose !== "question")
+              await tx.privateAsset.updateMany({
+                where: {
+                  organizationId: row.organizationId,
+                  purpose: row.purpose,
+                  state: "ready",
+                  ...(row.purpose === "avatar" ? { ownerId: row.ownerId } : {}),
+                },
+                data: {
+                  state: "deleted",
+                  expiresAt: new Date(Date.now() + 300000),
+                },
+              });
             await tx.privateAsset.update({
               where: { id: row.id },
               data: { state: "ready", bytes: clean.length },

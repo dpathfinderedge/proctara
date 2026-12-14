@@ -69,6 +69,14 @@ test("rejects invalid publication data and incompatible keys", () => {
   for (const question of [
     { ...written, prompt: " " },
     { ...written, marks: 0 },
+    {
+      ...written,
+      image: { id: "https://example.org/image", alt: "External URL" },
+    },
+    {
+      ...written,
+      image: { id: "3c7ee296-26f5-4ab4-9183-d0d89bb5641c", alt: " " },
+    },
     { ...written, prompt: "a\0b" },
     { ...written, prompt: "x".repeat(8001) },
     { ...written, correct: true },

@@ -3,8 +3,7 @@ import type { Environment } from "../config.js";
 import { workspace, audit, type Tx, type Actor } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
 import { storage } from "./storage.js";
-export const assetInput = z.strictObject({
-  purpose: z.enum(["logo", "avatar"]),
+const image = z.strictObject({
   contentType: z.enum(["image/png", "image/jpeg"]),
   bytes: z
     .number()
@@ -12,6 +11,32 @@ export const assetInput = z.strictObject({
     .min(1)
     .max(5 * 1024 * 1024),
 });
+export const assetInput = z.union([
+  image.extend({ purpose: z.enum(["logo", "avatar"]) }),
+  image.extend({ purpose: z.literal("question"), draftId: z.uuid() }),
+]);
+
+async function requireDraft(
+  tx: Tx,
+  member: { role: string; id: string; organizationId: string },
+  id: string | null,
+) {
+  if (
+    !id ||
+    member.role !== "instructor" ||
+    !(await tx.assessmentDraft.findFirst({
+      where: {
+        id,
+        organizationId: member.organizationId,
+        ownerId: member.id,
+        archivedAt: null,
+      },
+      select: { id: true },
+    }))
+  )
+    throw denied();
+}
+
 export function assetKey(id: string, clean = false) {
   return `${clean ? "validated" : "quarantine"}/${id}`;
 }
@@ -27,6 +52,7 @@ export async function beginAsset(
     a.activeOrganizationId,
     input.purpose === "logo",
   );
+  if (input.purpose === "question") await requireDraft(tx, m, input.draftId);
   const used = await tx.privateAsset.aggregate({
     where: {
       organizationId: m.organizationId,
@@ -88,8 +114,12 @@ export async function assetStatus(
   const row = await tx.privateAsset.findFirst({
     where: { id, organizationId: m.organizationId },
   });
-  if (!row || (row.purpose === "avatar" && row.ownerId !== a.user.id))
+  if (!row || (row.purpose !== "logo" && row.ownerId !== a.user.id))
     throw denied();
+  if (row.purpose === "question") {
+    await requireDraft(tx, m, row.draftId);
+    if (!row.attached && row.expiresAt <= new Date()) throw denied();
+  }
   if (submit) {
     if (
       row.ownerId !== a.user.id ||
@@ -143,6 +173,7 @@ export async function deleteAsset(tx: Tx, a: Actor, id: string) {
   });
   if (
     !row ||
+    row.purpose === "question" ||
     (row.purpose === "logo" ? m.role !== "admin" : row.ownerId !== a.user.id)
   )
     throw denied();

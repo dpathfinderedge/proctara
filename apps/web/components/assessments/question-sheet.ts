@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 // Private authoring responses only. The API validates scoring rules.
-const common = { prompt: z.string(), marks: z.number(), required: z.boolean() };
+const common = {
+  image: z.strictObject({ id: z.uuid(), alt: z.string() }).optional(),
+  prompt: z.string(),
+  marks: z.number(),
+  required: z.boolean(),
+};
 const files = {
   allowedTypes: z.array(z.string()),
   maxFiles: z.number(),
@@ -77,6 +82,7 @@ export function createQuestion(
 }
 
 export function problem(q: Question) {
+  if (q.image && !q.image.alt.trim()) return "Describe the attached image.";
   if (!q.prompt.trim()) return "Enter a prompt.";
   if (!(q.marks > 0)) return "Enter positive marks.";
   if (q.type === "choice") {

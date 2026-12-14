@@ -27,7 +27,9 @@ import {
 } from "./question-sheet";
 import { Answers, Preview, Prompt } from "./question-fields";
 
+import { QuestionImage } from "./question-image";
 type Props = {
+  draftId: string;
   organizationId: string;
   userId: string;
   path: string;
@@ -62,6 +64,7 @@ export function QuestionEditor(props: Props) {
 }
 
 function Editor({
+  draftId,
   initial,
   title,
   path,
@@ -71,6 +74,7 @@ function Editor({
 }: Props & { initial: Sheet }) {
   const cache = useQueryClient();
   const [index, select] = useState(0);
+  const [uploading, setUploading] = useState(false);
   const [preview, setPreview] = useState(false);
   const [revision, setRevision] = useState(initial.revision);
   const [message, report] = useState("");
@@ -151,9 +155,25 @@ function Editor({
   const total = Number(
     questions.reduce((sum, item) => sum + item.marks, 0).toPrecision(12),
   );
+  const media = q && (
+    <QuestionImage
+      key={index}
+      q={q}
+      change={change}
+      preview={preview}
+      draftId={draftId}
+      organizationId={organizationId}
+      userId={userId}
+      uploading={uploading}
+      setUploading={setUploading}
+    />
+  );
   return (
     <form onSubmit={save}>
-      <fieldset className="grid min-w-0 gap-5" disabled={isSubmitting}>
+      <fieldset
+        className="grid min-w-0 gap-5"
+        disabled={isSubmitting || uploading}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <Button
@@ -331,7 +351,9 @@ function Editor({
                   )}
                 </div>
                 {preview ? (
-                  <Preview key={index} q={q} />
+                  <>
+                    <Preview key={index} q={q} media={media} />
+                  </>
                 ) : (
                   <div className={formLayout}>
                     <div className="grid items-center gap-4 sm:grid-cols-[1fr_6rem_auto]">
@@ -356,6 +378,7 @@ function Editor({
                             change({
                               ...createQuestion(e.target.value, limits),
                               prompt: q.prompt,
+                              ...(q.image ? { image: q.image } : {}),
                               marks: q.marks,
                               required: q.required,
                             });
@@ -395,6 +418,7 @@ function Editor({
                       </label>
                     </div>
                     <Prompt q={q} change={change} />
+                    {media}
                     <Answers q={q} change={change} limits={limits} />
                   </div>
                 )}
