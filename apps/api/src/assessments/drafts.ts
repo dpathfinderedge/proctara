@@ -114,7 +114,52 @@ export async function changeDraft(
       "STALE_DRAFT",
       "This draft changed. Reload it before continuing.",
     );
+  const images = {
+    organizationId: scope.organizationId,
+    draftId: id,
+    purpose: "question",
+  };
+  if (change.action === "questions") {
+    // One asset may still be in use after duplicating or removing a question.
+    const ids = [
+      ...new Set(
+        change.input.questions.flatMap((q) => (q.image ? [q.image.id] : [])),
+      ),
+    ];
+    const now = new Date();
+    if (ids.length) {
+      const linked = await tx.privateAsset.updateMany({
+        where: {
+          ...images,
+          ownerId: actor.user.id,
+          id: { in: ids },
+          state: "ready",
+          OR: [{ attached: true }, { expiresAt: { gt: now } }],
+        },
+        data: { attached: true },
+      });
+      if (linked.count !== ids.length)
+        throw new IdentityError(
+          409,
+          "IMAGE_UNAVAILABLE",
+          "Wait for image checks to finish or remove unavailable images before saving.",
+        );
+    }
+    await tx.privateAsset.updateMany({
+      where: { ...images, attached: true, id: { notIn: ids } },
+      data: { attached: false, expiresAt: new Date(now.getTime() + 3600000) },
+    });
+  }
   if (change.action === "delete") {
+    await tx.privateAsset.updateMany({
+      where: images,
+      data: {
+        draftId: null,
+        attached: false,
+        state: "deleted",
+        expiresAt: new Date(Date.now() + 300000),
+      },
+    });
     await tx.assessmentDraft.delete({ where });
     await audit(
       tx,

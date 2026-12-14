@@ -64,6 +64,7 @@ export function Drafts({
     if (mode === "questions")
       return (
         <QuestionEditor
+          draftId={draft.id}
           title={draft.title}
           path={path + "/questions"}
           organizationId={organizationId}

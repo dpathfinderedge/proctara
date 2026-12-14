@@ -10,6 +10,12 @@ import {
   deleteAsset,
   assetKey,
 } from "../src/files/assets.js";
+import {
+  createDraft,
+  changeDraft,
+  readQuestions,
+} from "../src/assessments/drafts.js";
+import { currentAssets, assetInput } from "../src/files/assets.js";
 import { processAssets } from "../src/files/worker.js";
 const objects = vi.hoisted(() => new Map<string, Buffer>());
 vi.mock("../src/files/storage.js", () => ({
@@ -131,6 +137,106 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     expect(
       await db.$transaction((tx) => assetStatus(tx, a.actor, env, bad.id)),
     ).toMatchObject({ state: "rejected", url: null });
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { storageLimitBytes: 40n * 1024n * 1024n, assessmentLimit: 3 },
+    });
+    const teacher = { ...b.actor, activeOrganizationId: a.org.id };
+    await db.membership.create({
+      data: {
+        organizationId: a.org.id,
+        userId: teacher.user.id,
+        role: "instructor",
+      },
+    });
+    const draft = await db.$transaction((tx) =>
+      createDraft(tx, teacher, "Illustrated"),
+    );
+    const other = await db.$transaction((tx) =>
+      createDraft(tx, teacher, "Other draft"),
+    );
+    const request = {
+      ...input,
+      purpose: "question" as const,
+      draftId: draft.id,
+    };
+    expect(assetInput.safeParse({ ...input, draftId: draft.id }).success).toBe(
+      false,
+    );
+    await expect(
+      db.$transaction((tx) => beginAsset(tx, a.actor, env, request)),
+    ).rejects.toMatchObject({ status: 403 });
+    const reserve = () =>
+      db.$transaction((tx) => beginAsset(tx, teacher, env, request));
+    const first = await reserve(),
+      second = await reserve(),
+      abandoned = await reserve();
+    const save = (revision: number, ids: string[], id = draft.id) =>
+      db.$transaction((tx) =>
+        changeDraft(tx, teacher, id, {
+          action: "questions",
+          input: {
+            revision,
+            questions: ids.map((id) => ({
+              type: "written",
+              prompt: "Explain the diagram",
+              required: true,
+              marks: 2,
+              image: { id, alt: "Diagram" },
+            })),
+          },
+        }),
+      );
+    await expect(save(1, [first.id])).rejects.toMatchObject({
+      code: "IMAGE_UNAVAILABLE",
+    });
+    for (const item of [first, second, abandoned]) {
+      objects.set(assetKey(item.id), image);
+      await db.$transaction((tx) =>
+        assetStatus(tx, teacher, env, item.id, true),
+      );
+    }
+    await processAssets(db, env);
+    await expect(
+      db.$transaction((tx) => assetStatus(tx, teacher, env, first.id)),
+    ).resolves.toMatchObject({ state: "ready", url: expect.any(String) });
+    for (const actor of [a.actor, b.actor])
+      await expect(
+        db.$transaction((tx) => assetStatus(tx, actor, env, first.id)),
+      ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      db.$transaction((tx) => currentAssets(tx, teacher, env)),
+    ).resolves.toEqual([]);
+    await expect(
+      db.$transaction((tx) => deleteAsset(tx, teacher, first.id)),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(save(1, [first.id], other.id)).rejects.toMatchObject({
+      code: "IMAGE_UNAVAILABLE",
+    });
+    await save(1, [first.id, first.id, second.id]);
+    await save(2, [first.id]);
+    await expect(
+      db.$transaction((tx) => readQuestions(tx, teacher, draft.id)),
+    ).resolves.toMatchObject({
+      questions: [{ image: { id: first.id, alt: "Diagram" } }],
+    });
+    await db.privateAsset.updateMany({
+      where: { draftId: draft.id },
+      data: { expiresAt: new Date(0) },
+    });
+    await processAssets(db, env);
+    expect(objects.has(assetKey(first.id, true))).toBe(true);
+    for (const item of [second, abandoned])
+      expect(objects.has(assetKey(item.id, true))).toBe(false);
+    await db.$transaction((tx) =>
+      changeDraft(tx, teacher, draft.id, { action: "delete", revision: 3 }),
+    );
+    await db.privateAsset.update({
+      where: { id: first.id },
+      data: { expiresAt: new Date(0) },
+    });
+    await processAssets(db, env);
+    expect(objects.has(assetKey(first.id, true))).toBe(false);
   } finally {
     await deps.close();
   }

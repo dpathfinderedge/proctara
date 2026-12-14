@@ -10,6 +10,7 @@ const text = z
   .refine((s) => !s.includes("\0"));
 const distinct = (values: string[]) => new Set(values).size === values.length;
 const base = {
+  image: z.strictObject({ id: z.uuid(), alt: text }).optional(),
   prompt: z
     .string()
     .trim()

@@ -28,11 +28,7 @@ const asset = z.object({
   state: z.enum(["pending", "scanning", "ready", "rejected", "deleted"]),
   url: z.url().nullable(),
 });
-const upload = z.strictObject({
-  purpose: z.enum(["logo", "avatar"]),
-  contentType: z.enum(["image/png", "image/jpeg"]),
-  bytes: z.number().int().min(1).max(5242880),
-});
+import { assetInput as upload } from "../files/assets.js";
 const org = z.object({ organizationId: z.string() });
 const invite = z.object({
   id: z.string(),

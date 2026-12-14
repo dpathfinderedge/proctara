@@ -6,11 +6,7 @@ import { z } from "zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { command } from "@/lib/identity";
 import { ActionForm } from "./form";
-const status = z.object({
-  id: z.uuid(),
-  state: z.string(),
-  url: z.url().nullable(),
-});
+import { status, uploadImage } from "@/lib/upload-image";
 const current = z.array(status.extend({ purpose: z.enum(["logo", "avatar"]) }));
 export function PrivateImage({
   organizationId,
@@ -74,36 +70,7 @@ export function PrivateImage({
         submit="Upload image"
         run={async () => {
           if (!file) throw Error("Choose an image first.");
-          if (
-            !["image/png", "image/jpeg"].includes(file.type) ||
-            file.size > 5242880 ||
-            file.size < 1
-          )
-            throw Error("Choose a PNG or JPEG up to 5 MB.");
-          const reservation = z
-            .object({ id: z.uuid(), url: z.url() })
-            .parse(
-              await command(
-                "assets",
-                "POST",
-                { purpose, contentType: file.type, bytes: file.size },
-                organizationId,
-              ),
-            );
-          const response = await fetch(reservation.url, {
-            method: "PUT",
-            headers: { "Content-Type": file.type },
-            body: file,
-            credentials: "omit",
-          });
-          if (!response.ok) throw Error("Upload failed. Please try again.");
-          await command(
-            `assets/${reservation.id}/submit`,
-            "POST",
-            {},
-            organizationId,
-          );
-          setPending(reservation.id);
+          setPending(await uploadImage(file, organizationId, { purpose }));
           return "Uploaded. Validation is in progress.";
         }}
       >
