@@ -1,7 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { CalendarDays, UsersRound, ArrowLeft } from "lucide-react";
 import {
+  assignmentDefaults,
   assignmentInput,
   assignmentReview,
   assignmentRow,
@@ -44,6 +46,37 @@ function instant(value: string) {
   return d.toISOString();
 }
 export function Schedule(props: Props) {
+  const { data, error } = useQuery({
+    queryKey: [
+      "assignment-defaults",
+      props.userId,
+      props.organizationId,
+      props.versionId,
+    ],
+    gcTime: 0,
+    queryFn: async () =>
+      assignmentDefaults.parse(
+        await apiRequest(
+          "assignments/defaults",
+          "GET",
+          undefined,
+          props.organizationId,
+        ),
+      ),
+  });
+  if (error)
+    return (
+      <Card>
+        <p role="alert">{error.message}</p>
+        <Button onClick={props.back}>Version history</Button>
+      </Card>
+    );
+  if (!data) return <p role="status">Loading assignment settings…</p>;
+  return <ScheduleForm {...props} defaults={data} />;
+}
+function ScheduleForm(
+  props: Props & { defaults: z.infer<typeof assignmentDefaults> },
+) {
   const [kind, tab] = useState<"learners" | "cohorts">("learners");
   const [learners, setLearners] = useState<string[]>([]);
   const [cohorts, setCohorts] = useState<string[]>([]);
@@ -58,8 +91,8 @@ export function Schedule(props: Props) {
     defaultValues: {
       startsAt: "",
       endsAt: "",
-      attemptLimit: 1,
-      release: "manual",
+      attemptLimit: props.defaults.attemptLimit,
+      release: props.defaults.release,
       releaseAt: "",
       navigation: "free",
       instructions: "",
@@ -287,6 +320,9 @@ export function Schedule(props: Props) {
                       <Button
                         key={k}
                         variant={kind === k ? "secondary" : "ghost"}
+                        disabled={
+                          k === "cohorts" && !props.defaults.canUseCohorts
+                        }
                         aria-pressed={kind === k}
                         onClick={() => tab(k)}
                       >
@@ -296,6 +332,11 @@ export function Schedule(props: Props) {
                       </Button>
                     ))}
                   </div>
+                  {!props.defaults.canUseCohorts && (
+                    <p className="text-xs text-muted-foreground">
+                      Cohort selection requires a plan with cohort management.
+                    </p>
+                  )}
                   <Picker
                     key={kind}
                     {...props}

@@ -58,6 +58,7 @@ import {
 import {
   assignmentDetail,
   assignmentPage,
+  assignmentDefaults,
   assignmentRow,
   reviewRequest,
   assignmentReview,
@@ -103,6 +104,12 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "Copy own saved assessment revision into an unpublished draft",
     draftRow,
     duplicateDraftInput,
+  ],
+  [
+    "assignments/defaults",
+    "get",
+    "Load current organization scheduling defaults",
+    assignmentDefaults,
   ],
   ["assignments", "get", "List own assignments", assignmentPage],
   [
@@ -388,7 +395,10 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
-  if (path.startsWith("assignments") && method === "get")
+  if (
+    (path === "assignments" || path === "assignments/{id}") &&
+    method === "get"
+  )
     parameters.push({
       name: "after",
       in: "query",

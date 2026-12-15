@@ -77,3 +77,9 @@ export const assignmentDetail = roster.extend({ assignment: assignmentRow });
 export const stopRequest = z.strictObject({
   action: z.enum(["cancel", "close"]),
 });
+
+export const assignmentDefaults = z.strictObject({
+  attemptLimit: z.int().min(1).max(20),
+  release: settings.shape.release,
+  canUseCohorts: z.boolean(),
+});

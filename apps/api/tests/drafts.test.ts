@@ -12,6 +12,7 @@ import { listOversight } from "../src/assessments/oversight.js";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import {
+  defaults,
   review as preview,
   schedule,
   stop,
@@ -69,6 +70,8 @@ test("drafts serialize quota, ownership and stale edits across membership change
       data: {
         planId: plan.id,
         defaultDurationMinutes: 35,
+        defaultAttempts: 3,
+        defaultReleasePolicy: "scheduled",
         defaultShuffle: true,
       },
     });
@@ -674,6 +677,13 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       db.$transaction((tx) => stop(tx, second.actor, delivery.id, "cancel")),
     ).resolves.toMatchObject({ status: "cancelled" });
+    await expect(
+      db.$transaction((tx) => defaults(tx, second.actor)),
+    ).resolves.toEqual({
+      attemptLimit: 3,
+      release: "scheduled",
+      canUseCohorts: true,
+    });
     const activeDelivery = {
       ...delivery,
       id: randomUUID(),

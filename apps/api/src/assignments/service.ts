@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { z } from "zod";
 import {
+  assignmentDefaults,
   assignmentRow,
   assignmentReview,
   draftSettings,
@@ -111,6 +112,14 @@ async function resolve(
     next: items.length > size ? items[size - 1]?.id : null,
   });
   return { summary, ids };
+}
+export async function defaults(tx: Tx, actor: Actor) {
+  const { org } = await author(tx, actor);
+  return assignmentDefaults.parse({
+    attemptLimit: org.defaultAttempts,
+    release: org.defaultReleasePolicy,
+    canUseCohorts: org.plan.capabilities.includes("cohortManagement"),
+  });
 }
 export async function review(
   tx: Tx,

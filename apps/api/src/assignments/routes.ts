@@ -6,8 +6,9 @@ import {
   stopRequest,
 } from "@proctara/contracts";
 import type { Register } from "../identity/organization-routes.js";
-import { review, schedule, list, detail, stop } from "./service.js";
+import { defaults, review, schedule, list, detail, stop } from "./service.js";
 export function registerAssignments(route: Register) {
+  route("get", "/assignments/defaults", (tx, a) => defaults(tx, a));
   route("post", "/assignments/review", (tx, a, r) =>
     review(tx, a, reviewRequest.parse(r.body)),
   );
