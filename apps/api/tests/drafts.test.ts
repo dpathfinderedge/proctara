@@ -674,6 +674,35 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       db.$transaction((tx) => stop(tx, second.actor, delivery.id, "cancel")),
     ).resolves.toMatchObject({ status: "cancelled" });
+    const active = {
+      ...delivery,
+      id: randomUUID(),
+      everyone: true,
+      learners: [],
+      cohorts: [],
+      startsAt: new Date(Date.now() - 10000).toISOString(),
+    };
+    const all = await inspect(second.actor, active);
+    expect(all.count).toBe(2);
+    const open = await db.$transaction((tx) =>
+      schedule(tx, second.actor, { input: active, hash: all.hash }),
+    );
+    expect(open.status).toBe("active");
+    await expect(
+      db.$transaction((tx) => detail(tx, learner.actor, open.id, {})),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(
+      db.$transaction((tx) => stop(tx, second.actor, open.id, "cancel")),
+    ).rejects.toMatchObject({ code: "STATE_CHANGED" });
+    await expect(
+      db.$transaction((tx) => stop(tx, second.actor, open.id, "close")),
+    ).resolves.toMatchObject({ status: "closed" });
+    await expect(
+      db.$transaction((tx) =>
+        schedule(tx, second.actor, { input: active, hash: all.hash }),
+      ),
+    ).resolves.toMatchObject({ status: "closed" });
+
     await db.$transaction((tx) =>
       changeDraft(tx, second.actor, disposable.id, {
         action: "archive",

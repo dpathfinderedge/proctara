@@ -99,3 +99,11 @@ For eligible plans, download the example CSV from the bank. Use UTF-8 with the e
 Organization admins can search by assessment title or instructor and filter by status at `/workspace/assessments`. The read-only response excludes question content, answer keys, settings and image references. A published assessment stays listed as published while edits are pending. Its version and question count describe the latest publication.
 
 The Playwright import test uses a disposable plan for its generated organization and restores Free afterward. This fixture requires `APP_ENV=test` and the loopback Compose PostgreSQL database on port 55432. It does not change the shared Free plan or expose a plan-change API. The asset service test uses the Compose ClamAV scanner and an in-memory storage adapter.
+
+### Instructor assignments
+
+Apply `20261215000100_assignment_scheduling` with `pnpm db:deploy` and regenerate the Prisma client before starting the updated API. This adds assignment and recipient tables with tenant-scoped foreign keys. Preserve both tables on rollback and pause assessment archiving on older API builds because they lack the open-assignment guard.
+
+In Assessments, open Version history, select a published version and choose Schedule this version. Dates use the browser timezone and are stored as UTC. A start in the past opens immediately. The deadline must be in the future. Select individual learners, eligible cohorts or the entire eligible organization. The API checks membership again when you confirm and saves the unique learner IDs. Changes to a cohort after confirmation leave the saved list intact.
+
+Use Assignments to review the roster, cancel an upcoming assignment or close an active one. This increment supports standard security and records navigation, attempt and release settings. Learner delivery, reminders, accommodations, exam execution and grade release are still pending. No notification is sent on confirmation.
