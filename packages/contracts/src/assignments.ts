@@ -69,6 +69,7 @@ export const assignmentRow = settings.extend({
   durationMinutes: z.int(),
   count: z.int(),
   extendedUntil: instant.nullable(),
+  canEditSchedule: z.boolean(),
   status: z.enum(["scheduled", "active", "closed", "cancelled"]),
 });
 export const assignmentPage = z.strictObject({

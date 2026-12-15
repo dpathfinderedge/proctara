@@ -19,7 +19,10 @@ export function date(value: string) {
 export function Summary({
   row,
 }: {
-  row: Omit<Row, "status" | "extendedUntil" | "revision"> & {
+  row: Omit<
+    Row,
+    "status" | "extendedUntil" | "revision" | "canEditSchedule"
+  > & {
     extendedUntil?: string | null;
   };
 }) {

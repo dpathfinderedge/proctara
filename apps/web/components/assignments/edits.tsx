@@ -43,7 +43,7 @@ export function AssignmentEdits({
   const [learners, select] = useState<string[]>([]);
   const client = useQueryClient();
   const scheduled = row.status === "scheduled";
-  const open = scheduled || row.status === "active";
+  const open = row.canEditSchedule;
   const { register, handleSubmit, reset } = useForm({
     defaultValues: { start: local(row.startsAt), end: local(row.endsAt) },
   });
@@ -86,6 +86,12 @@ export function AssignmentEdits({
   };
   return (
     <>
+      {!open && row.status === "active" && (
+        <p className="text-sm text-muted-foreground">
+          The regular deadline has passed. Only individual extensions remain
+          open.
+        </p>
+      )}
       {open && !mode && (
         <div className={toolsRow}>
           <Button disabled={busy} onClick={() => show("schedule")}>
@@ -133,9 +139,11 @@ export function AssignmentEdits({
               </div>
               <p className="text-sm text-muted-foreground">
                 Times in {Intl.DateTimeFormat().resolvedOptions().timeZone}.
-                Changes apply to all {row.count}{" "}
-                {row.count === 1 ? "recipient" : "recipients"}. Later individual
-                deadlines stay in place.
+                Changes apply to{" "}
+                {row.count === 1
+                  ? "one recipient"
+                  : "all " + row.count + " recipients"}
+                . Later individual deadlines stay in place.
               </p>
             </>
           ) : mode === "add" ? (

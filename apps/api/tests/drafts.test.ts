@@ -798,7 +798,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     ).rejects.toMatchObject({ code: "STATE_CHANGED" });
     await expect(
       db.$transaction((tx) => stop(tx, second.actor, delivery.id, "cancel")),
-    ).resolves.toMatchObject({ status: "cancelled" });
+    ).resolves.toMatchObject({ status: "cancelled", canEditSchedule: false });
     await expect(
       db.$transaction((tx) => defaults(tx, second.actor)),
     ).resolves.toEqual({
@@ -824,7 +824,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const open = await db.$transaction((tx) =>
       schedule(tx, second.actor, { input: activeDelivery, hash: all.hash }),
     );
-    expect(open.status).toBe("active");
+    expect(open).toMatchObject({ status: "active", canEditSchedule: true });
     await expect(
       applyEdit({ ...drop, revision: 0 }, second.actor, open.id),
     ).rejects.toMatchObject({ code: "EDIT_CONFLICT" });

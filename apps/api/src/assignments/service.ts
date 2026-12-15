@@ -154,6 +154,8 @@ export function present(row: Awaited<ReturnType<typeof read>>) {
     instructions: row.instructions,
     navigation: row.navigation,
     security: row.security,
+    canEditSchedule:
+      !row.closedAt && !row.cancelledAt && row.endsAt.getTime() > now,
     status: row.cancelledAt
       ? "cancelled"
       : row.closedAt || (row.extendedUntil ?? row.endsAt).getTime() <= now
