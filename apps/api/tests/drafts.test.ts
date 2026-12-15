@@ -740,9 +740,9 @@ test("drafts serialize quota, ownership and stale edits across membership change
       code: "WINDOW_CLOSED",
     });
     const activeDelivery = {
+      ...delivery,
       release: "scheduled" as const,
       releaseAt: delivery.endsAt,
-      ...delivery,
       id: randomUUID(),
       everyone: true,
       learners: [],
