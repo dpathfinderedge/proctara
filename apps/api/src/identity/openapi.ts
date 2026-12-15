@@ -55,6 +55,15 @@ import {
   bankDetail,
   selectionResult,
 } from "../assessments/bank.js";
+import {
+  assignmentDetail,
+  assignmentPage,
+  assignmentRow,
+  reviewRequest,
+  assignmentReview,
+  scheduleRequest,
+  stopRequest,
+} from "@proctara/contracts";
 const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "assessments/{id}/questions",
@@ -94,6 +103,34 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "Copy own saved assessment revision into an unpublished draft",
     draftRow,
     duplicateDraftInput,
+  ],
+  ["assignments", "get", "List own assignments", assignmentPage],
+  [
+    "assignments/review",
+    "post",
+    "Review unique eligible recipients for a published version",
+    assignmentReview,
+    reviewRequest,
+  ],
+  [
+    "assignments",
+    "post",
+    "Schedule a reviewed roster",
+    assignmentRow,
+    scheduleRequest,
+  ],
+  [
+    "assignments/{id}",
+    "get",
+    "Read an assignment and its saved recipients",
+    assignmentDetail,
+  ],
+  [
+    "assignments/{id}/stop",
+    "post",
+    "Cancel a future assignment or close an active one",
+    assignmentRow,
+    stopRequest,
   ],
   ["question-bank", "get", "Filter own bank questions", bankPage],
   ["question-bank", "post", "Create a private question", bankRow, bankInput],
@@ -344,11 +381,19 @@ const json = (schema: z.ZodType) => ({
 export const identityPaths: Record<string, Record<string, unknown>> = {};
 for (const [path, method, summary, output, input] of routes) {
   const key =
-    (path.startsWith("assessments") || path.startsWith("question-bank")
+    (path.startsWith("assessments") ||
+    path.startsWith("assignments") ||
+    path.startsWith("question-bank")
       ? "/api/v1/"
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path.startsWith("assignments") && method === "get")
+    parameters.push({
+      name: "after",
+      in: "query",
+      schema: { type: "string", format: "uuid" },
+    });
   if (path === "question-bank" && method === "get")
     for (const name of [
       "q",
@@ -388,6 +433,7 @@ for (const [path, method, summary, output, input] of routes) {
     });
   if (
     path.startsWith("assessments") ||
+    path.startsWith("assignments") ||
     path.startsWith("question-bank") ||
     path.startsWith("invitations") ||
     path.startsWith("members") ||

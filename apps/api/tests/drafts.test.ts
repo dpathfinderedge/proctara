@@ -11,7 +11,13 @@ import { readFileSync } from "node:fs";
 import { listOversight } from "../src/assessments/oversight.js";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
-import { draftEdit } from "@proctara/contracts";
+import {
+  review as preview,
+  schedule,
+  stop,
+  detail,
+} from "../src/assignments/service.js";
+import { assignmentInput, draftEdit } from "@proctara/contracts";
 import { readEnvironment } from "../src/config.js";
 import { services } from "../src/services.js";
 import { principal, provision, changeMember } from "../src/identity/tenancy.js";
@@ -572,6 +578,102 @@ test("drafts serialize quota, ownership and stale edits across membership change
       where: { id: plan.id },
       data: { assessmentLimit: 1 },
     });
+    const cohort = await db.cohort.create({
+      data: { organizationId: org.id, name: "Induction", description: "" },
+    });
+    const enroll = (membershipId: string) =>
+      db.cohortMember.create({
+        data: { organizationId: org.id, cohortId: cohort.id, membershipId },
+      });
+    await enroll(learner.id);
+    const delivery = assignmentInput.parse({
+      id: randomUUID(),
+      versionId: v1.id,
+      startsAt: new Date(Date.now() + 60000).toISOString(),
+      endsAt: new Date(Date.now() + 3600000).toISOString(),
+      attemptLimit: 1,
+      instructions: "",
+      security: "standard",
+      navigation: "forward",
+      release: "manual",
+      releaseAt: null,
+      learners: [learner.id],
+      cohorts: [cohort.id],
+      everyone: false,
+    });
+    expect(
+      assignmentInput.safeParse({ ...delivery, startsAt: delivery.endsAt })
+        .success,
+    ).toBe(false);
+    expect(
+      assignmentInput.safeParse({ ...delivery, release: "scheduled" }).success,
+    ).toBe(false);
+    const inspect = (actor = second.actor, input = delivery) =>
+      db.$transaction((tx) => preview(tx, actor, { input }));
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { capabilities: [] },
+    });
+    await expect(inspect()).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { capabilities: ["cohortManagement"] },
+    });
+    for (const actor of [
+      admin,
+      learner.actor,
+      { ...second.actor, activeOrganizationId: foreign.id },
+      (await join("instructor")).actor,
+    ]) {
+      await expect(inspect(actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+    }
+    await expect(
+      inspect(second.actor, { ...delivery, learners: [second.id] }),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    const before = await inspect();
+    expect(before).toMatchObject({ number: 1, count: 1 });
+    expect(before).not.toHaveProperty("questions");
+    const confirm = (hash: string) =>
+      db.$transaction((tx) =>
+        schedule(tx, second.actor, { input: delivery, hash }),
+      );
+    await enroll((await join("learner")).id);
+    await expect(confirm(before.hash)).rejects.toMatchObject({
+      code: "ROSTER_CHANGED",
+    });
+    const reviewed = await inspect();
+    expect(reviewed.count).toBe(2);
+    const saved = await Promise.all([
+      confirm(reviewed.hash),
+      confirm(reviewed.hash),
+    ]);
+    expect(saved[0]).toEqual(saved[1]);
+    expect(saved[0]).toMatchObject({
+      status: "scheduled",
+      number: 1,
+      count: 2,
+    });
+    await db.cohortMember.deleteMany({ where: { cohortId: cohort.id } });
+    expect(
+      (await db.$transaction((tx) => detail(tx, second.actor, delivery.id, {})))
+        .items,
+    ).toEqual(reviewed.items);
+    await expect(
+      db.$transaction((tx) =>
+        changeDraft(tx, second.actor, disposable.id, {
+          action: "archive",
+          revision: 4,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "OPEN_ASSIGNMENTS" });
+    await expect(
+      db.$transaction((tx) => stop(tx, second.actor, delivery.id, "close")),
+    ).rejects.toMatchObject({ code: "STATE_CHANGED" });
+    await expect(
+      db.$transaction((tx) => stop(tx, second.actor, delivery.id, "cancel")),
+    ).resolves.toMatchObject({ status: "cancelled" });
     await db.$transaction((tx) =>
       changeDraft(tx, second.actor, disposable.id, {
         action: "archive",

@@ -8,7 +8,7 @@ import type {
 import { workspace, audit, type Tx, type Actor } from "./tenancy.js";
 import { denied, IdentityError } from "./errors.js";
 
-const eligible = {
+export const eligible = {
   active: true,
   removedAt: null,
   role: "learner" as const,

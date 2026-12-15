@@ -1,0 +1,79 @@
+import { z } from "zod";
+import { learnerRow } from "./organization.js";
+const instant = z.iso.datetime();
+const ids = z
+  .array(z.uuid())
+  .max(500)
+  .refine((values) => new Set(values).size === values.length);
+const settings = z.strictObject({
+  versionId: z.uuid(),
+  startsAt: instant,
+  endsAt: instant,
+  attemptLimit: z.int().min(1).max(2147483647),
+  instructions: z
+    .string()
+    .trim()
+    .max(3000)
+    .refine((v) => !v.includes("\0")),
+  navigation: z.enum(["free", "forward"]),
+  security: z.literal("standard"),
+  release: z.enum(["manual", "immediate", "scheduled"]),
+  releaseAt: instant.nullable(),
+});
+export const assignmentInput = settings
+  .extend({ id: z.uuid(), everyone: z.boolean(), learners: ids, cohorts: ids })
+  .refine(
+    (v) =>
+      v.everyone
+        ? v.learners.length + v.cohorts.length === 0
+        : v.learners.length + v.cohorts.length > 0,
+    "Select learners, cohorts or the whole organization.",
+  )
+  .refine(
+    (v) => Date.parse(v.startsAt) < Date.parse(v.endsAt),
+    "The deadline must follow the start.",
+  )
+  .refine(
+    (v) =>
+      v.release === "scheduled"
+        ? v.releaseAt !== null &&
+          Date.parse(v.releaseAt) >= Date.parse(v.endsAt)
+        : v.releaseAt === null,
+    "Scheduled release must be at or after the deadline.",
+  );
+export const reviewRequest = z.strictObject({
+  input: assignmentInput,
+  after: z.uuid().optional(),
+});
+export const scheduleRequest = z.strictObject({
+  input: assignmentInput,
+  hash: z.hash("sha256"),
+});
+export const assignmentQuery = z.strictObject({ after: z.uuid().optional() });
+const roster = z.strictObject({
+  items: z.array(learnerRow),
+  next: z.uuid().nullable(),
+});
+export const assignmentReview = roster.extend({
+  hash: z.hash("sha256"),
+  count: z.int().positive(),
+  title: z.string(),
+  number: z.int(),
+  durationMinutes: z.int(),
+});
+export const assignmentRow = settings.extend({
+  id: z.uuid(),
+  title: z.string(),
+  number: z.int(),
+  durationMinutes: z.int(),
+  count: z.int(),
+  status: z.enum(["scheduled", "active", "closed", "cancelled"]),
+});
+export const assignmentPage = z.strictObject({
+  items: z.array(assignmentRow),
+  next: z.uuid().nullable(),
+});
+export const assignmentDetail = roster.extend({ assignment: assignmentRow });
+export const stopRequest = z.strictObject({
+  action: z.enum(["cancel", "close"]),
+});

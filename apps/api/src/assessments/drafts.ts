@@ -238,6 +238,24 @@ export async function changeDraft(
       "STALE_DRAFT",
       "This draft changed. Reload it before continuing.",
     );
+  if (
+    change.action === "archive" &&
+    (await tx.assignment.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        version: { draftId: id },
+        endsAt: { gt: new Date() },
+        cancelledAt: null,
+        closedAt: null,
+      },
+      select: { id: true },
+    }))
+  )
+    throw new IdentityError(
+      409,
+      "OPEN_ASSIGNMENTS",
+      "Close or cancel open assignments before archiving.",
+    );
   const images = {
     organizationId: scope.organizationId,
     draftId: id,
