@@ -8,6 +8,7 @@ import {
   importBank,
 } from "../src/assessments/bank.js";
 import { readFileSync } from "node:fs";
+import { listOversight } from "../src/assessments/oversight.js";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { draftEdit } from "@proctara/contracts";
@@ -466,6 +467,38 @@ test("drafts serialize quota, ownership and stale edits across membership change
       }),
     );
     const v2 = await publishRevision(4);
+    const review = (
+      actor: typeof admin,
+      status: "published" | "archived" | "draft" | "all",
+    ) =>
+      db.$transaction((tx) =>
+        listOversight(tx, actor, { status, q: "revised" }),
+      );
+    for (const actor of [
+      second.actor,
+      learner.actor,
+      { ...admin, activeOrganizationId: foreign.id },
+    ]) {
+      await expect(review(actor, "all")).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+    }
+    await expect(review(admin, "published")).resolves.toEqual({
+      items: [
+        {
+          id: disposable.id,
+          title: "Revised",
+          instructor: "Draft fixture",
+          status: "published",
+          latest: { number: 2, publishedAt: v2.publishedAt, questionCount: 1 },
+        },
+      ],
+      next: null,
+    });
+    await expect(review(admin, "draft")).resolves.toEqual({
+      items: [],
+      next: null,
+    });
     expect(v2).toMatchObject({ number: 2, totalMarks: 5 });
     const copy = (revision: number, actor = second.actor) =>
       db.$transaction((tx) =>
@@ -545,6 +578,13 @@ test("drafts serialize quota, ownership and stale edits across membership change
         revision: 4,
       }),
     );
+    await expect(review(admin, "published")).resolves.toEqual({
+      items: [],
+      next: null,
+    });
+    await expect(review(admin, "archived")).resolves.toMatchObject({
+      items: [{ id: disposable.id, status: "archived" }],
+    });
     await expect(copy(5)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     await expect(publishRevision(5)).rejects.toMatchObject({
       code: "ACCESS_DENIED",

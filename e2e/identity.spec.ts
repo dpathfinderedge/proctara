@@ -5,6 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { randomUUID, createHmac } from "node:crypto";
+import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
 async function signIn(page: Page) {
@@ -249,6 +250,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       });
       await invited.setViewportSize({ width: 1280, height: 800 });
       await invited.getByLabel("Appearance").selectOption("light");
+      await checkImport(invited, email, info);
       await invited
         .getByRole("link", { name: "Assessments", exact: true })
         .click();
@@ -553,6 +555,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(
         invited.getByRole("heading", { name: "North Training" }),
       ).toBeVisible();
+      await checkOversight(page, info);
       await page.goto("/workspace/members");
       await page.getByLabel("Search name or email").fill(guest);
       await page.getByRole("button", { name: "Apply filters" }).click();

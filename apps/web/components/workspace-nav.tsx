@@ -44,6 +44,7 @@ function linksFor(info: WorkspaceInfo) {
     items.push(
       ["Dashboard", "/workspace/dashboard", ChartNoAxesCombined],
       ["Members", "/workspace/members", Users],
+      ["Assessments", "/workspace/assessments", ClipboardList],
     );
   if (info.role === "instructor")
     items.push(

@@ -1,4 +1,6 @@
 import type { Request } from "express";
+import { listOversight } from "../assessments/oversight.js";
+import { oversightQuery } from "@proctara/contracts";
 import { z } from "zod";
 import {
   cohortInput,
@@ -36,6 +38,9 @@ export function registerOrganizationRoutes(route: Register) {
   );
   route("get", "/organization/audit", (tx, a, req) =>
     listAudit(tx, a, auditQuery.parse(req.query)),
+  );
+  route("get", "/organization/assessments", (tx, a, req) =>
+    listOversight(tx, a, oversightQuery.parse(req.query)),
   );
   route("get", "/organization/dashboard", (tx, a) => dashboard(tx, a));
   route("get", "/cohorts", (tx, a, req) =>

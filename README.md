@@ -93,3 +93,9 @@ Apply `20261214000400_question_bank` and regenerate Prisma before deploying the 
 In Question bank, create questions in any of the five formats. An optional collection name groups questions within the instructor's workspace. Search by prompt, filter by topic, collection, difficulty or type, and preview or archive questions. In the assessment editor, choose From question bank to insert selected questions in order or sample up to 50 from one collection. Save the draft to persist the independent copies. Images are attached in the draft editor after insertion. The bank rejects draft image references.
 
 For eligible plans, download the example CSV from the bank. Use UTF-8 with the exact header, up to 100 data rows and 200 KB. Each question occupies one line. Quote commas, double embedded quotes and use | to separate values. Answer numbers start at 1. Review row errors before confirmation. The server rechecks the entire batch and available capacity in the import transaction.
+
+### Organization assessment oversight
+
+Organization admins can search by assessment title or instructor and filter by status at `/workspace/assessments`. The read-only response excludes question content, answer keys, settings and image references. A published assessment stays listed as published while edits are pending. Its version and question count describe the latest publication.
+
+The Playwright import test uses a disposable plan for its generated organization and restores Free afterward. This fixture requires `APP_ENV=test` and the loopback Compose PostgreSQL database on port 55432. It does not change the shared Free plan or expose a plan-change API. The asset service test uses the Compose ClamAV scanner and an in-memory storage adapter.
