@@ -12,6 +12,7 @@ import { apiRequest } from "@/lib/identity";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toolsRow } from "@/components/ui/styles";
+import { Schedule } from "../assignments/schedule";
 import { Preview } from "./question-fields";
 import { sheet } from "./question-sheet";
 import { ImageDisplay } from "./question-image";
@@ -61,7 +62,20 @@ export function Versions({ draft, organizationId, userId, close }: Props) {
         ),
       ),
   });
+  const [scheduling, setScheduling] = useState(false);
   const item = detail.data;
+  if (item && scheduling && !draft.archivedAt)
+    return (
+      <Schedule
+        versionId={item.id}
+        title={item.settings.title}
+        duration={item.settings.durationMinutes}
+        number={item.number}
+        organizationId={organizationId}
+        userId={userId}
+        back={() => setScheduling(false)}
+      />
+    );
   const q = item?.questions[index];
   const error = list.error ?? detail.error;
   function page(cursor: number | null) {
@@ -133,6 +147,11 @@ export function Versions({ draft, organizationId, userId, close }: Props) {
               Shuffle questions {item.settings.shuffleQuestions ? "on" : "off"}{" "}
               · Shuffle options {item.settings.shuffleOptions ? "on" : "off"}
             </p>
+            {!draft.archivedAt && (
+              <Button className="my-3" onClick={() => setScheduling(true)}>
+                Schedule this version
+              </Button>
+            )}
             {item.settings.instructions && (
               <p className="mt-4 whitespace-pre-wrap wrap-anywhere">
                 {item.settings.instructions}

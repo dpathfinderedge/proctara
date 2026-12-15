@@ -19,10 +19,12 @@ import { Card } from "@/components/ui/card";
 import { ActionForm } from "./form";
 import { Cohorts, Roster } from "./cohorts";
 import { Settings } from "./organization-settings";
+import { Assignments } from "../assignments/list";
 import { QuestionBank } from "../assessments/question-bank";
 import { Oversight } from "../assessments/oversight";
 import { Drafts } from "../assessments/drafts";
 export type OrganizationView =
+  | "assignments"
   | "bank"
   | "assessments"
   | "learners"
@@ -58,6 +60,7 @@ export function OrganizationPanel(
                 assessments: props.admin
                   ? "Assessment oversight"
                   : "My assessments",
+                assignments: "Assignments",
                 bank: "Question bank",
                 settings: "Organization settings",
                 audit: "Audit log",
@@ -67,6 +70,7 @@ export function OrganizationPanel(
           </h1>
         </div>
         {props.view === "cohorts" && <Cohorts {...props} />}
+        {props.view === "assignments" && <Assignments {...props} />}
         {props.view === "bank" && <QuestionBank {...props} />}
         {props.view === "assessments" &&
           (props.admin ? <Oversight {...props} /> : <Drafts {...props} />)}

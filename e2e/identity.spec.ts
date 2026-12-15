@@ -458,7 +458,48 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       });
       await invited.setViewportSize({ width: 1280, height: 800 });
       await invited.getByLabel("Appearance").selectOption("light");
-      await click("Back to assessments");
+      await click("Schedule this version");
+      const date = (hours: number) =>
+        new Date(Date.now() + hours * 3600000).toISOString().slice(0, 16);
+      await invited.getByLabel("Starts", { exact: true }).fill(date(24));
+      await invited.getByLabel("Deadline", { exact: true }).fill(date(27));
+      await invited.getByRole("checkbox", { name: /Alex Morgan/ }).check();
+      await invited.screenshot({
+        path: info.outputPath("schedule-desktop.png"),
+        fullPage: true,
+      });
+      await click("Review assignment");
+      await expect(
+        invited.getByText("1 recipient", { exact: true }),
+      ).toBeVisible();
+      await invited.getByLabel("Appearance").selectOption("dark");
+      await invited.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await invited.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await invited.screenshot({
+        path: info.outputPath("schedule-review.png"),
+        fullPage: true,
+      });
+      await click("Confirm assignment");
+      await invited.waitForURL("**/workspace/assignments");
+      await invited
+        .getByRole("button", { name: /Version 1 · 1 recipient/ })
+        .click();
+      await expect(invited.getByText("Alex Morgan")).toBeVisible();
+      await click("Cancel assignment");
+      await click("Confirm cancellation");
+      await expect(
+        invited.getByText("cancelled", { exact: true }),
+      ).toBeVisible();
+      await invited.setViewportSize({ width: 1280, height: 800 });
+      await invited.getByLabel("Appearance").selectOption("light");
+      await invited
+        .getByRole("link", { name: "Assessments", exact: true })
+        .first()
+        .click();
       await click("Duplicate");
       await expect(invited.getByLabel("New assessment title")).toHaveValue(
         "Copy of Induction review",
