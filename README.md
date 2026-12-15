@@ -113,3 +113,9 @@ Use Assignments to review the roster, cancel an upcoming assignment or close an 
 Apply `20261215000200_recipient_accommodations` before starting the API. The migration adds a nullable latest extension, a unique tenant key on recipients and an append-only history. Schedule the index build during low traffic on large installations. Preserve history on rollback and pause closure and archiving until all readers understand extended deadlines.
 
 Open an assignment and choose Adjust time beside a recipient. Extra minutes increase the allowed duration. A later deadline extends only that learner's window. Changes are additive, stop at scheduled result release and require a current eligible membership. An explicit closure ends every window. Exam execution and learner notifications remain pending.
+
+### Schedule and roster changes
+
+Apply `20261215000300_assignment_edits` before the updated API. Stop older API instances before enabling edits because they include removed recipients. Preserve the change log, revision and removal columns on rollback. Pause assignment access until compatible readers are restored.
+
+From an assignment, edit future start and deadline times, add eligible learners or remove a learner before opening. After opening, only additions and deadline extensions are permitted until the regular deadline. Scheduled result release caps the deadline. A later personal deadline and extra minutes are retained, including on reinstatement. Saved changes are audited with the previous schedule and the explicit roster or date change. Reload after a stale edit. Learner notification delivery is still pending.

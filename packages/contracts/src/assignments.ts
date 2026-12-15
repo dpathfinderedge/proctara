@@ -62,6 +62,7 @@ export const assignmentReview = roster.extend({
   durationMinutes: z.int(),
 });
 export const assignmentRow = settings.extend({
+  revision: z.int().nonnegative(),
   id: z.uuid(),
   title: z.string(),
   number: z.int(),
@@ -96,3 +97,23 @@ export const assignmentDefaults = z.strictObject({
   release: settings.shape.release,
   canUseCohorts: z.boolean(),
 });
+
+const revision = z.int().nonnegative();
+export const assignmentEdit = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("schedule"),
+    revision,
+    startsAt: instant,
+    endsAt: instant,
+  }),
+  z.strictObject({
+    action: z.literal("add"),
+    revision,
+    learners: ids.refine((ids) => ids.length > 0),
+  }),
+  z.strictObject({
+    action: z.literal("remove"),
+    revision,
+    membershipId: z.uuid(),
+  }),
+]);

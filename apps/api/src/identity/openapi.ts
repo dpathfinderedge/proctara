@@ -56,6 +56,7 @@ import {
   selectionResult,
 } from "../assessments/bank.js";
 import {
+  assignmentEdit,
   assignmentDetail,
   assignmentPage,
   accommodation,
@@ -119,6 +120,19 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "Extend an eligible recipient timing",
     accommodation,
     accommodationRequest,
+  ],
+  [
+    "assignments/{id}",
+    "patch",
+    "Revise assignment window or change roster",
+    assignmentRow,
+    assignmentEdit,
+  ],
+  [
+    "assignments/{id}/candidates",
+    "get",
+    "Find eligible learners outside the saved roster",
+    learnerPage,
   ],
   ["assignments", "get", "List own assignments", assignmentPage],
   [
@@ -489,6 +503,7 @@ for (const [path, method, summary, output, input] of routes) {
   if (
     method === "get" &&
     (path.startsWith("cohorts") ||
+      path === "assignments/{id}/candidates" ||
       path === "organization/assessments" ||
       path === "organization/audit" ||
       path === "assessments")

@@ -11,15 +11,9 @@ import type { z } from "zod";
 import { apiRequest } from "@/lib/identity";
 import { Button } from "@/components/ui/button";
 import { control, formLayout, toolsRow } from "@/components/ui/styles";
-import { date, type Row } from "./shared";
+import { local, date, type Row } from "./shared";
 import type { Scope } from "./picker";
 
-function local(value: string) {
-  const d = new Date(value);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
-}
 type Props = {
   row: Row;
   recipient: z.infer<typeof assignmentRecipient>;

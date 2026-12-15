@@ -523,6 +523,42 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         path: info.outputPath("schedule-saved.png"),
         fullPage: true,
       });
+      await click("Edit schedule");
+      await invited.getByLabel("Assignment deadline").fill(date(29));
+      await invited.screenshot({
+        path: info.outputPath("schedule-edit.png"),
+        fullPage: true,
+      });
+      await click("Save schedule");
+      await expect(
+        invited.getByRole("button", { name: "Edit schedule" }),
+      ).toBeVisible();
+      await expect(invited.getByText(/Latest extension/)).toBeVisible();
+      await click("Add learners");
+      await invited.getByRole("checkbox", { name: /Jordan Park/ }).check();
+      await invited.getByLabel("Appearance").selectOption("dark");
+      await invited.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await invited.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await invited.screenshot({
+        path: info.outputPath("schedule-add.png"),
+        fullPage: true,
+      });
+      await click("Add selected (1)");
+      await expect(
+        invited.getByText("2 recipients", { exact: true }),
+      ).toBeVisible();
+      await invited
+        .getByRole("button", { name: /Remove.*Jordan Park/ })
+        .click();
+      await click("Confirm removal");
+      await expect(
+        invited.getByText("1 recipient", { exact: true }),
+      ).toBeVisible();
+      await expect(invited.getByText(/57 min total/)).toBeVisible();
       await click("Cancel assignment");
       await click("Confirm cancellation");
       await expect(

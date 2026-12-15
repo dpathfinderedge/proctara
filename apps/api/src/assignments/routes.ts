@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  assignmentEdit,
+  listQuery,
   accommodationRequest,
   reviewRequest,
   scheduleRequest,
@@ -16,7 +18,19 @@ import {
   detail,
   stop,
 } from "./service.js";
+import { candidates, editAssignment } from "./edits.js";
 export function registerAssignments(route: Register) {
+  route("patch", "/assignments/:id", (tx, a, r) =>
+    editAssignment(
+      tx,
+      a,
+      z.uuid().parse(r.params.id),
+      assignmentEdit.parse(r.body),
+    ),
+  );
+  route("get", "/assignments/:id/candidates", (tx, a, r) =>
+    candidates(tx, a, z.uuid().parse(r.params.id), listQuery.parse(r.query)),
+  );
   route("get", "/assignments/defaults", (tx, a) => defaults(tx, a));
   route("post", "/assignments/review", (tx, a, r) =>
     review(tx, a, reviewRequest.parse(r.body)),

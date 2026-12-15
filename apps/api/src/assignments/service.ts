@@ -20,7 +20,7 @@ type Context = Awaited<ReturnType<typeof author>>;
 const versionFields = { number: true, settings: true };
 const fields = {
   version: { select: versionFields },
-  _count: { select: { recipients: true } },
+  _count: { select: { recipients: { where: { removedAt: null } } } },
 };
 const user = { select: { name: true, email: true } };
 const size = 20;
@@ -129,7 +129,7 @@ export async function review(
 ) {
   return (await resolve(tx, await author(tx, actor), request)).summary;
 }
-async function read(tx: Tx, context: Context, id: string) {
+export async function read(tx: Tx, context: Context, id: string) {
   const row = await tx.assignment.findFirst({
     where: { ...owned(context), id },
     include: fields,
@@ -137,12 +137,13 @@ async function read(tx: Tx, context: Context, id: string) {
   if (!row) throw denied();
   return row;
 }
-function present(row: Awaited<ReturnType<typeof read>>) {
+export function present(row: Awaited<ReturnType<typeof read>>) {
   const now = Date.now();
   return assignmentRow.parse({
     id: row.id,
     versionId: row.versionId,
     ...snapshot(row.version),
+    revision: row.revision,
     count: row._count.recipients,
     startsAt: row.startsAt.toISOString(),
     endsAt: row.endsAt.toISOString(),
@@ -258,7 +259,10 @@ function timing(
   return {
     revision: last?.revision ?? 0,
     extraMinutes: last?.extraMinutes ?? 0,
-    deadline: last?.deadline.toISOString() ?? endsAt,
+    deadline:
+      last && last.deadline.getTime() > Date.parse(endsAt)
+        ? last.deadline.toISOString()
+        : endsAt,
   };
 }
 export async function accommodate(
@@ -276,6 +280,7 @@ export async function accommodate(
       organizationId,
       assignmentId: id,
       membershipId,
+      removedAt: null,
       membership: eligible,
     },
     select: { accommodations: latest },
@@ -324,11 +329,15 @@ export async function accommodate(
     },
   });
   // Only the last open window controls closure and archiving. Other learners retain their original deadlines.
-  if (deadline > (assignment.extendedUntil ?? assignment.endsAt))
-    await tx.assignment.update({
-      where: { id, organizationId },
-      data: { extendedUntil: deadline },
-    });
+  await tx.assignment.update({
+    where: { id, organizationId },
+    data: {
+      revision: { increment: 1 },
+      ...(deadline > (assignment.extendedUntil ?? assignment.endsAt)
+        ? { extendedUntil: deadline }
+        : {}),
+    },
+  });
   await audit(
     tx,
     actor.user.id,
@@ -350,6 +359,7 @@ export async function detail(
     where: {
       organizationId: context.scope.organizationId,
       assignmentId: id,
+      removedAt: null,
       ...(after ? { membershipId: { gt: after } } : {}),
     },
     select: {
