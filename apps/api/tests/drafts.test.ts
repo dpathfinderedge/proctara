@@ -12,6 +12,7 @@ import { listOversight } from "../src/assessments/oversight.js";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import {
+  accommodate,
   defaults,
   review as preview,
   schedule,
@@ -662,7 +663,58 @@ test("drafts serialize quota, ownership and stale edits across membership change
     expect(
       (await db.$transaction((tx) => detail(tx, second.actor, delivery.id, {})))
         .items,
-    ).toEqual(reviewed.items);
+    ).toMatchObject(reviewed.items);
+    const adjustment = {
+      membershipId: learner.id,
+      revision: 0,
+      extraMinutes: 15,
+      deadline: new Date(Date.parse(delivery.endsAt) + 3600000).toISOString(),
+    };
+    const adjust = (
+      input = adjustment,
+      actor = second.actor,
+      assignmentId = delivery.id,
+    ) => db.$transaction((tx) => accommodate(tx, actor, assignmentId, input));
+    for (const actor of [
+      admin,
+      learner.actor,
+      { ...second.actor, activeOrganizationId: foreign.id },
+    ])
+      await expect(adjust(adjustment, actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+    await expect(
+      adjust({ ...adjustment, membershipId: second.id }),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    const editsTiming = await Promise.allSettled([
+      adjust(),
+      adjust({ ...adjustment, extraMinutes: 20 }),
+    ]);
+    expect(editsTiming.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(editsTiming.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { code: "STALE_ACCOMMODATION" },
+    });
+    const amended = await db.$transaction((tx) =>
+      detail(tx, second.actor, delivery.id, {}),
+    );
+    expect(amended.assignment).toMatchObject({
+      endsAt: delivery.endsAt,
+      extendedUntil: adjustment.deadline,
+    });
+    expect(amended.items.find((r) => r.id !== learner.id)?.timing).toEqual({
+      revision: 0,
+      extraMinutes: 0,
+      deadline: delivery.endsAt,
+    });
+    await expect(
+      adjust({ ...adjustment, revision: 1, extraMinutes: 1 }),
+    ).rejects.toMatchObject({ code: "TIME_REDUCTION" });
+    const increase = { ...adjustment, revision: 1, extraMinutes: 30 };
+    await expect(adjust(increase)).resolves.toMatchObject({ revision: 2 });
+    await expect(adjust(increase)).resolves.toMatchObject({ revision: 2 });
+    expect(
+      await db.accommodation.count({ where: { assignmentId: delivery.id } }),
+    ).toBe(2);
     await expect(
       db.$transaction((tx) =>
         changeDraft(tx, second.actor, disposable.id, {
@@ -684,7 +736,12 @@ test("drafts serialize quota, ownership and stale edits across membership change
       release: "scheduled",
       canUseCohorts: true,
     });
+    await expect(adjust(increase)).rejects.toMatchObject({
+      code: "WINDOW_CLOSED",
+    });
     const activeDelivery = {
+      release: "scheduled" as const,
+      releaseAt: delivery.endsAt,
       ...delivery,
       id: randomUUID(),
       everyone: true,
@@ -698,6 +755,9 @@ test("drafts serialize quota, ownership and stale edits across membership change
       schedule(tx, second.actor, { input: activeDelivery, hash: all.hash }),
     );
     expect(open.status).toBe("active");
+    await expect(
+      adjust(adjustment, second.actor, open.id),
+    ).rejects.toMatchObject({ code: "RELEASE_CONFLICT" });
     await expect(
       db.$transaction((tx) => detail(tx, learner.actor, open.id, {})),
     ).rejects.toMatchObject({ code: "ACCESS_DENIED" });

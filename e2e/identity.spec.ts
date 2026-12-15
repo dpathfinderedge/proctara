@@ -305,7 +305,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(invited.getByText(/Enter a prompt/)).toBeVisible();
       await invited
         .getByLabel("Question prompt")
-        .fill("Which document describes **fire exits**?");
+        .fill(
+          'Which document describes **fire exits**? <img data-test="inert" onerror="throw 1">',
+        );
       await invited
         .getByLabel("Option 1", { exact: true })
         .fill("Evacuation plan");
@@ -357,6 +359,13 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       ).toBeVisible();
       await invited.getByLabel("Image description").fill("Assessment outline");
       await click("Preview");
+      await expect(invited.locator('img[data-test="inert"]')).toHaveCount(0);
+      await expect(
+        invited.getByText(/<img data-test="inert"/).last(),
+      ).toBeVisible();
+      await expect(
+        invited.locator("strong").filter({ hasText: "fire exits" }).last(),
+      ).toBeVisible();
       const illustration = invited.getByRole("img", {
         name: "Assessment outline",
       });
@@ -489,6 +498,27 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         .getByRole("button", { name: /Version 1 · 1 recipient/ })
         .click();
       await expect(invited.getByText("Alex Morgan")).toBeVisible();
+      await click("Adjust time for Alex Morgan");
+      await invited.getByLabel(/Extra minutes above/).fill("15");
+      await invited.getByLabel("Individual deadline").fill(date(30));
+      expect(
+        await invited.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await invited.screenshot({
+        path: info.outputPath("schedule-accommodation.png"),
+        fullPage: true,
+      });
+      await click("Save timing");
+      await expect(invited.getByText(/57 min total/)).toBeVisible();
+      await expect(invited.getByText(/Latest extension/)).toBeVisible();
+      await invited.setViewportSize({ width: 1280, height: 800 });
+      await invited.getByLabel("Appearance").selectOption("light");
+      await invited.screenshot({
+        path: info.outputPath("schedule-saved.png"),
+        fullPage: true,
+      });
       await click("Cancel assignment");
       await click("Confirm cancellation");
       await expect(

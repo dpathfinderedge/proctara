@@ -67,13 +67,26 @@ export const assignmentRow = settings.extend({
   number: z.int(),
   durationMinutes: z.int(),
   count: z.int(),
+  extendedUntil: instant.nullable(),
   status: z.enum(["scheduled", "active", "closed", "cancelled"]),
 });
 export const assignmentPage = z.strictObject({
   items: z.array(assignmentRow),
   next: z.uuid().nullable(),
 });
-export const assignmentDetail = roster.extend({ assignment: assignmentRow });
+export const accommodation = z.strictObject({
+  revision: z.int().nonnegative(),
+  extraMinutes: z.int().min(0).max(2147483647),
+  deadline: instant,
+});
+export const accommodationRequest = accommodation.extend({
+  membershipId: z.uuid(),
+});
+export const assignmentRecipient = learnerRow.extend({ timing: accommodation });
+export const assignmentDetail = roster.extend({
+  assignment: assignmentRow,
+  items: z.array(assignmentRecipient),
+});
 export const stopRequest = z.strictObject({
   action: z.enum(["cancel", "close"]),
 });

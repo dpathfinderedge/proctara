@@ -1,5 +1,6 @@
 import type { z } from "zod";
-import type { assignmentRow, learnerPage } from "@proctara/contracts";
+import type { ReactNode } from "react";
+import type { assignmentRow, learnerRow } from "@proctara/contracts";
 import { Button } from "@/components/ui/button";
 import { toolsRow } from "@/components/ui/styles";
 export type Row = z.infer<typeof assignmentRow>;
@@ -9,7 +10,13 @@ export function date(value: string) {
     timeStyle: "short",
   }).format(new Date(value));
 }
-export function Summary({ row }: { row: Omit<Row, "status"> }) {
+export function Summary({
+  row,
+}: {
+  row: Omit<Row, "status" | "extendedUntil"> & {
+    extendedUntil?: string | null;
+  };
+}) {
   return (
     <div className="grid min-w-0 gap-4">
       <div>
@@ -26,6 +33,11 @@ export function Summary({ row }: { row: Omit<Row, "status"> }) {
         <div>
           <dt>Deadline</dt>
           <dd>{date(row.endsAt)}</dd>
+          {row.extendedUntil && (
+            <dd className="mt-1 text-xs text-primary">
+              Latest extension · {date(row.extendedUntil)}
+            </dd>
+          )}
         </div>
         <div>
           <dt>Exam rules</dt>
@@ -51,7 +63,8 @@ export function Summary({ row }: { row: Omit<Row, "status"> }) {
     </div>
   );
 }
-export function Roster({
+export function Roster<T extends z.infer<typeof learnerRow>>({
+  renderTiming,
   count,
   items,
   next,
@@ -63,7 +76,10 @@ export function Roster({
   after?: string | null;
   busy: boolean;
   page: (cursor: string | null) => void;
-} & z.infer<typeof learnerPage>) {
+  items: T[];
+  next: string | null;
+  renderTiming?: (item: T) => ReactNode;
+}) {
   return (
     <div className="grid gap-3">
       <h3>
@@ -77,6 +93,7 @@ export function Roster({
           >
             <strong className="font-medium">{row.name}</strong>
             <span className="text-muted-foreground">{row.email}</span>
+            {renderTiming?.(row)}
           </li>
         ))}
       </ul>

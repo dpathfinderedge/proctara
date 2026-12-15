@@ -11,6 +11,7 @@ import { apiRequest } from "@/lib/identity";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toolsRow, pageStack } from "@/components/ui/styles";
+import { Timing } from "./timing";
 import { date, Roster, Summary } from "./shared";
 import type { Scope } from "./picker";
 
@@ -147,6 +148,15 @@ export function Assignments({ userId, organizationId }: Scope) {
             <Summary row={row} />
             <Roster
               {...data}
+              renderTiming={(recipient) => (
+                <Timing
+                  key={recipient.timing.revision}
+                  row={row}
+                  recipient={recipient}
+                  scope={{ userId, organizationId }}
+                  disabled={!!confirmation || stop.isPending}
+                />
+              )}
               after={cursor}
               page={roster}
               count={row.count}
@@ -183,7 +193,8 @@ export function Assignments({ userId, organizationId }: Scope) {
                     <span className="text-xs text-muted-foreground">
                       Version {item.number} · {item.count}{" "}
                       {item.count === 1 ? "recipient" : "recipients"} ·{" "}
-                      {date(item.startsAt)} – {date(item.endsAt)}
+                      {date(item.startsAt)} –{" "}
+                      {date(item.extendedUntil ?? item.endsAt)}
                     </span>
                   </span>
                   <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium capitalize">

@@ -226,6 +226,7 @@ model Assignment {
   security String
   release String
   releaseAt DateTime?
+  extendedUntil DateTime?
   reviewHash String
   createdAt DateTime @default(now())
   closedAt DateTime?
@@ -241,8 +242,23 @@ model AssignmentRecipient {
   membershipId String
   assignment Assignment @relation(fields:[organizationId, assignmentId], references:[organizationId,id],onDelete:Restrict,onUpdate:Restrict)
   membership Membership @relation(fields:[organizationId,membershipId],references:[organizationId,id],onDelete:Restrict,onUpdate:Restrict)
+  accommodations Accommodation[]
   @@id([assignmentId,membershipId])
+  @@unique([organizationId,assignmentId,membershipId],map:"recipient_tenant_key")
   @@index([organizationId,membershipId,assignmentId])
+}
+
+model Accommodation {
+  id String @id @default(uuid())
+  organizationId String
+  assignmentId String
+  membershipId String
+  revision Int
+  extraMinutes Int
+  deadline DateTime
+  createdAt DateTime @default(now())
+  recipient AssignmentRecipient @relation(fields:[organizationId,assignmentId,membershipId],references:[organizationId,assignmentId,membershipId],onDelete:Restrict,onUpdate:Restrict)
+  @@unique([assignmentId,membershipId,revision])
 }
 
 model Cohort {

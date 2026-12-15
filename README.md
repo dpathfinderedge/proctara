@@ -107,3 +107,9 @@ Apply `20261215000100_assignment_scheduling` with `pnpm db:deploy` and regenerat
 In Assessments, open Version history, select a published version and choose Schedule this version. Dates use the browser timezone and are stored as UTC. A start in the past opens immediately. The deadline must be in the future. Select individual learners, eligible cohorts or the entire eligible organization. The API checks membership again when you confirm and saves the unique learner IDs. Changes to a cohort after confirmation leave the saved list intact.
 
 Use Assignments to review the roster, cancel an upcoming assignment or close an active one. This increment supports standard security and records navigation, attempt and release settings. Learner delivery, reminders, accommodations, exam execution and grade release are still pending. No notification is sent on confirmation.
+
+### Individual timing
+
+Apply `20261215000200_recipient_accommodations` before starting the API. The migration adds a nullable latest extension, a unique tenant key on recipients and an append-only history. Schedule the index build during low traffic on large installations. Preserve history on rollback and pause closure and archiving until all readers understand extended deadlines.
+
+Open an assignment and choose Adjust time beside a recipient. Extra minutes increase the allowed duration. A later deadline extends only that learner's window. Changes are additive, stop at scheduled result release and require a current eligible membership. An explicit closure ends every window. Exam execution and learner notifications remain pending.
