@@ -497,8 +497,12 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited
         .getByRole("button", { name: /Version 1 · 1 recipient/ })
         .click();
-      await expect(invited.getByText("Alex Morgan")).toBeVisible();
-      await click("Adjust time for Alex Morgan");
+      await expect(
+        invited.getByText("Alex Morgan", { exact: true }),
+      ).toBeVisible();
+      await invited
+        .getByRole("button", { name: /Adjust time.*Alex Morgan/ })
+        .click();
       await invited.getByLabel(/Extra minutes above/).fill("15");
       await invited.getByLabel("Individual deadline").fill(date(30));
       expect(
