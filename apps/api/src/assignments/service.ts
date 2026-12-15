@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { z } from "zod";
 import {
+  type accommodationRequest,
   assignmentDefaults,
   assignmentRow,
   assignmentReview,
@@ -145,6 +146,7 @@ function present(row: Awaited<ReturnType<typeof read>>) {
     count: row._count.recipients,
     startsAt: row.startsAt.toISOString(),
     endsAt: row.endsAt.toISOString(),
+    extendedUntil: row.extendedUntil?.toISOString() ?? null,
     releaseAt: row.releaseAt?.toISOString() ?? null,
     attemptLimit: row.attemptLimit,
     release: row.release,
@@ -153,7 +155,7 @@ function present(row: Awaited<ReturnType<typeof read>>) {
     security: row.security,
     status: row.cancelledAt
       ? "cancelled"
-      : row.closedAt || row.endsAt.getTime() <= now
+      : row.closedAt || (row.extendedUntil ?? row.endsAt).getTime() <= now
         ? "closed"
         : row.startsAt.getTime() > now
           ? "scheduled"
@@ -244,6 +246,98 @@ export async function list(tx: Tx, actor: Actor, { after }: Query) {
     next: rows.length > size ? rows[size - 1]?.id : null,
   };
 }
+const latest = {
+  orderBy: { revision: "desc" },
+  take: 1,
+  select: { revision: true, extraMinutes: true, deadline: true },
+} as const;
+function timing(
+  last: { revision: number; extraMinutes: number; deadline: Date } | undefined,
+  endsAt: string,
+) {
+  return {
+    revision: last?.revision ?? 0,
+    extraMinutes: last?.extraMinutes ?? 0,
+    deadline: last?.deadline.toISOString() ?? endsAt,
+  };
+}
+export async function accommodate(
+  tx: Tx,
+  actor: Actor,
+  id: string,
+  input: z.infer<typeof accommodationRequest>,
+) {
+  const context = await author(tx, actor);
+  const { organizationId } = context.scope;
+  const assignment = await read(tx, context, id);
+  const { membershipId, extraMinutes, revision } = input;
+  const recipient = await tx.assignmentRecipient.findFirst({
+    where: {
+      organizationId,
+      assignmentId: id,
+      membershipId,
+      membership: eligible,
+    },
+    select: { accommodations: latest },
+  });
+  if (!recipient) throw denied();
+  const previous = timing(
+    recipient.accommodations[0],
+    assignment.endsAt.toISOString(),
+  );
+  const deadline = new Date(input.deadline);
+  const prior = Date.parse(previous.deadline);
+  if (assignment.cancelledAt || assignment.closedAt || prior <= Date.now())
+    throw new IdentityError(
+      409,
+      "WINDOW_CLOSED",
+      "This assignment window has closed.",
+    );
+  if (deadline.getTime() === prior && extraMinutes === previous.extraMinutes)
+    return previous;
+  if (previous.revision !== revision)
+    throw new IdentityError(
+      409,
+      "STALE_ACCOMMODATION",
+      "Timing changed. Reload the assignment before editing.",
+    );
+  if (deadline.getTime() < prior || extraMinutes < previous.extraMinutes)
+    throw new IdentityError(
+      409,
+      "TIME_REDUCTION",
+      "You can only add time or extend a deadline.",
+    );
+  if (assignment.releaseAt && deadline > assignment.releaseAt)
+    throw new IdentityError(
+      409,
+      "RELEASE_CONFLICT",
+      "The deadline cannot follow scheduled result release.",
+    );
+  const updated = await tx.accommodation.create({
+    data: {
+      assignmentId: id,
+      membershipId,
+      organizationId,
+      deadline,
+      extraMinutes,
+      revision: revision + 1,
+    },
+  });
+  // Only the last open window controls closure and archiving. Other learners retain their original deadlines.
+  if (deadline > (assignment.extendedUntil ?? assignment.endsAt))
+    await tx.assignment.update({
+      where: { id, organizationId },
+      data: { extendedUntil: deadline },
+    });
+  await audit(
+    tx,
+    actor.user.id,
+    organizationId,
+    "assignment.accommodated",
+    updated.id,
+  );
+  return timing(updated, assignment.endsAt.toISOString());
+}
 export async function detail(
   tx: Tx,
   actor: Actor,
@@ -258,15 +352,21 @@ export async function detail(
       assignmentId: id,
       ...(after ? { membershipId: { gt: after } } : {}),
     },
-    select: { membershipId: true, membership: { select: { user } } },
+    select: {
+      accommodations: latest,
+      membershipId: true,
+      membership: { select: { user } },
+    },
     orderBy: { membershipId: "asc" },
     take: size + 1,
   });
   return {
     assignment,
-    items: rows
-      .slice(0, size)
-      .map((r) => ({ id: r.membershipId, ...r.membership.user })),
+    items: rows.slice(0, size).map((r) => ({
+      id: r.membershipId,
+      ...r.membership.user,
+      timing: timing(r.accommodations[0], assignment.endsAt),
+    })),
     next: rows.length > size ? rows[size - 1]?.membershipId : null,
   };
 }

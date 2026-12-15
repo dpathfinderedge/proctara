@@ -244,7 +244,10 @@ export async function changeDraft(
       where: {
         organizationId: scope.organizationId,
         version: { draftId: id },
-        endsAt: { gt: new Date() },
+        OR: [
+          { endsAt: { gt: new Date() } },
+          { extendedUntil: { gt: new Date() } },
+        ],
         cancelledAt: null,
         closedAt: null,
       },

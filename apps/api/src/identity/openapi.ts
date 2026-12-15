@@ -58,6 +58,8 @@ import {
 import {
   assignmentDetail,
   assignmentPage,
+  accommodation,
+  accommodationRequest,
   assignmentDefaults,
   assignmentRow,
   reviewRequest,
@@ -110,6 +112,13 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Load current organization scheduling defaults",
     assignmentDefaults,
+  ],
+  [
+    "assignments/{id}/accommodations",
+    "post",
+    "Extend an eligible recipient timing",
+    accommodation,
+    accommodationRequest,
   ],
   ["assignments", "get", "List own assignments", assignmentPage],
   [
