@@ -28,6 +28,7 @@ import { denied, IdentityError, requireFactor } from "./errors.js";
 import { listMembers, memberDetails, removeMember } from "./members.js";
 import { registerOrganizationRoutes } from "./organization-routes.js";
 import { registerBankRoutes } from "../assessments/bank-routes.js";
+import { registerAssignments } from "../assignments/routes.js";
 import { registerDraftRoutes } from "../assessments/routes.js";
 import {
   beginAsset,
@@ -58,6 +59,7 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
     [
       "/api/auth",
       "/api/v1/identity",
+      "/api/v1/assignments",
       "/api/v1/assessments",
       "/api/v1/question-bank",
     ],
@@ -87,6 +89,7 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
   const api = express.Router();
   router.use("/api/v1", api);
   api.patch("/assessments/:id/questions", express.json({ limit: "512kb" }));
+  api.use("/assignments", express.json({ limit: "64kb" }));
   api.use("/question-bank", express.json({ limit: "512kb" }));
   api.use(express.json({ limit: "16kb" }));
   type Operation = (tx: Tx, actor: Actor, request: Request) => Promise<unknown>;
@@ -96,7 +99,9 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
     operation: Operation,
   ) {
     const assessment =
-      path.startsWith("/assessments") || path.startsWith("/question-bank");
+      path.startsWith("/assignments") ||
+      path.startsWith("/assessments") ||
+      path.startsWith("/question-bank");
     api[method](assessment ? path : "/identity" + path, async (req, res) => {
       const session = await auth.api.getSession({
         headers: fromNodeHeaders(req.headers),
@@ -131,6 +136,7 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
     });
   }
   registerOrganizationRoutes(route);
+  registerAssignments(route);
   registerDraftRoutes(route);
   registerBankRoutes(route);
   route("post", "/assets", (tx, a, req) =>

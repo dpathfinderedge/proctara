@@ -39,7 +39,20 @@ try {
       where: { id: org.id },
       data: { planId: action === "enable" ? id : "free" },
     });
-    if (action === "restore") await tx.plan.delete({ where: { id } });
+    if (action === "restore") {
+      await tx.plan.delete({ where: { id } });
+      const learner = await tx.user.create({
+        data: {
+          id: crypto.randomUUID(),
+          name: "Alex Morgan",
+          email: crypto.randomUUID() + "@example.test",
+          emailVerified: true,
+        },
+      });
+      await tx.membership.create({
+        data: { userId: learner.id, organizationId: org.id, role: "learner" },
+      });
+    }
   });
 } finally {
   await db.$disconnect();

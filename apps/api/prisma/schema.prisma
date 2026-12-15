@@ -135,6 +135,7 @@ model Organization {
 
 model Membership {
   id String @id @default(uuid())
+  deliveries AssignmentRecipient[]
   bankQuestions BankQuestion[]
   drafts AssessmentDraft[]
   userId String
@@ -195,6 +196,7 @@ model AssessmentDraft {
 }
 
 model AssessmentVersion {
+  assignments Assignment[]
   id String @id @default(uuid())
   organizationId String
   draftId String
@@ -209,6 +211,38 @@ model AssessmentVersion {
   @@unique([organizationId, id])
   @@unique([draftId, number])
   @@unique([draftId, revision])
+}
+
+model Assignment {
+  id String @id @default(uuid())
+  organizationId String
+  versionId String
+  version AssessmentVersion @relation(fields: [organizationId, versionId], references: [organizationId, id], onDelete: Restrict, onUpdate: Restrict)
+  startsAt DateTime
+  endsAt DateTime
+  attemptLimit Int
+  instructions String
+  navigation String
+  security String
+  release String
+  releaseAt DateTime?
+  reviewHash String
+  createdAt DateTime @default(now())
+  closedAt DateTime?
+  cancelledAt DateTime?
+  recipients AssignmentRecipient[]
+  @@unique([organizationId,id])
+  @@index([organizationId,versionId,endsAt])
+}
+
+model AssignmentRecipient {
+  organizationId String
+  assignmentId String
+  membershipId String
+  assignment Assignment @relation(fields:[organizationId, assignmentId], references:[organizationId,id],onDelete:Restrict,onUpdate:Restrict)
+  membership Membership @relation(fields:[organizationId,membershipId],references:[organizationId,id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([assignmentId,membershipId])
+  @@index([organizationId,membershipId,assignmentId])
 }
 
 model Cohort {
