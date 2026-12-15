@@ -674,7 +674,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       db.$transaction((tx) => stop(tx, second.actor, delivery.id, "cancel")),
     ).resolves.toMatchObject({ status: "cancelled" });
-    const active = {
+    const activeDelivery = {
       ...delivery,
       id: randomUUID(),
       everyone: true,
@@ -682,10 +682,10 @@ test("drafts serialize quota, ownership and stale edits across membership change
       cohorts: [],
       startsAt: new Date(Date.now() - 10000).toISOString(),
     };
-    const all = await inspect(second.actor, active);
+    const all = await inspect(second.actor, activeDelivery);
     expect(all.count).toBe(2);
     const open = await db.$transaction((tx) =>
-      schedule(tx, second.actor, { input: active, hash: all.hash }),
+      schedule(tx, second.actor, { input: activeDelivery, hash: all.hash }),
     );
     expect(open.status).toBe("active");
     await expect(
@@ -699,7 +699,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     ).resolves.toMatchObject({ status: "closed" });
     await expect(
       db.$transaction((tx) =>
-        schedule(tx, second.actor, { input: active, hash: all.hash }),
+        schedule(tx, second.actor, { input: activeDelivery, hash: all.hash }),
       ),
     ).resolves.toMatchObject({ status: "closed" });
 
