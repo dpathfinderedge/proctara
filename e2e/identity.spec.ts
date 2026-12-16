@@ -73,7 +73,7 @@ async function joinWorkspace(
   await member.getByLabel("Email address").fill(email);
   await member.getByLabel("Password", { exact: true }).fill(password);
   await signIn(member);
-  await expect(invited).toHaveURL(/\/join$/);
+  await expect(member).toHaveURL(/\/join$/);
   await member.getByRole("button", { name: "Accept invitation" }).click();
   await expect(
     member.getByRole("heading", { name: "North Training" }),
