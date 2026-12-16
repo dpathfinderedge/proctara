@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import {
   draftSettings,
+  examReceipt,
   learnerAssignment,
   learnerInstructions,
   type myAssignmentsQuery,
@@ -9,7 +10,7 @@ import { workspace, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied } from "../identity/errors.js";
 import { latest, timing } from "./service.js";
 
-async function learnerScope(tx: Tx, actor: Actor) {
+export async function learnerScope(tx: Tx, actor: Actor) {
   const member = await workspace(tx, actor, actor.activeOrganizationId);
   if (member.role !== "learner" || member.removedAt) throw denied();
   return {
@@ -22,6 +23,18 @@ async function learnerScope(tx: Tx, actor: Actor) {
 // Keep grading configuration, question bodies and the surrounding roster out of the projection.
 const selection = {
   accommodations: latest,
+  attempts: {
+    orderBy: { number: "desc" },
+    take: 1,
+    select: {
+      id: true,
+      number: true,
+      revision: true,
+      deadline: true,
+      finishedAt: true,
+      outcome: true,
+    },
+  },
   assignment: {
     select: {
       id: true,
@@ -53,7 +66,7 @@ async function recipient(tx: Tx, actor: Actor, id: string) {
   return row;
 }
 type Saved = Awaited<ReturnType<typeof recipient>>;
-type Summary = Pick<Saved, "accommodations"> & {
+type Summary = Pick<Saved, "accommodations" | "attempts"> & {
   assignment: Omit<
     Saved["assignment"],
     "instructions" | "navigation" | "security"
@@ -66,7 +79,14 @@ function overview(row: Summary, now: Date) {
     row.accommodations[0],
     a.endsAt.toISOString(),
   );
+  const last = row.attempts[0];
+  const active = last && !last.finishedAt && last.deadline > now;
   return learnerAssignment.parse({
+    used: last?.number ?? 0,
+    current: active
+      ? { deadline: last.deadline.toISOString(), revision: last.revision }
+      : null,
+    receipt: last && !active ? receipt(last) : null,
     id: a.id,
     title,
     versionNumber: a.version.number,
@@ -146,4 +166,20 @@ export async function mine(
     items: rows.slice(0, size).map((row) => overview(row, now)),
     next: rows.length > size ? rows[size - 1]?.assignment.id : null,
   };
+}
+
+export function receipt(row: {
+  id: string;
+  number: number;
+  finishedAt: Date | null;
+  deadline: Date;
+  outcome: string | null;
+}) {
+  return examReceipt.parse({
+    state: "submitted",
+    id: row.id,
+    number: row.number,
+    finishedAt: (row.finishedAt ?? row.deadline).toISOString(),
+    outcome: row.outcome ?? "expired",
+  });
 }

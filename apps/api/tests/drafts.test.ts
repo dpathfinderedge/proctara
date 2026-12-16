@@ -2,7 +2,8 @@ import {
   mine,
   instructions as learnerView,
 } from "../src/assignments/learner.js";
-import { dispatch } from "../src/assignments/worker.js";
+import { exam } from "../src/assignments/exam.js";
+import { dispatch, expireAttempts } from "../src/assignments/worker.js";
 import { currentMessage } from "../src/assignments/messages.js";
 import { candidates, editAssignment } from "../src/assignments/edits.js";
 import { history, version, publish } from "../src/assessments/versions.js";
@@ -815,6 +816,9 @@ test("drafts serialize quota, ownership and stale edits across membership change
         "deadline",
         "durationMinutes",
         "attemptLimit",
+        "current",
+        "used",
+        "receipt",
         "window",
         "instructions",
         "assessmentInstructions",
@@ -1034,6 +1038,90 @@ test("drafts serialize quota, ownership and stale edits across membership change
         where: { assignmentId: open.id, kind: "deadline" },
       }),
     ).toBe(0);
+    const candidate = {
+      clientId: randomUUID(),
+      action: "start" as const,
+      revision: 0,
+      number: 1,
+    };
+    const runExam = (
+      input: Parameters<typeof exam>[3],
+      actor = learner.actor,
+    ) => db.$transaction((tx) => exam(tx, actor, open.id, input));
+    await expect(runExam(candidate, second.actor)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    const [a, b] = await Promise.all([runExam(candidate), runExam(candidate)]);
+    expect(a.id).toBe(b.id);
+    if (a.state !== "active") throw Error("Expected active exam");
+    expect(a.question).toEqual({
+      prompt: "Is it true?",
+      type: "boolean",
+      multiple: false,
+      required: true,
+      options: ["True", "False"],
+    });
+    expect(Date.parse(a.deadline)).toBeLessThanOrEqual(Date.parse(open.endsAt));
+    await expect(
+      runExam({ ...candidate, clientId: randomUUID() }),
+    ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    const resume = {
+      ...candidate,
+      action: "resume" as const,
+      clientId: randomUUID(),
+    };
+    const resumed = await runExam(resume);
+    expect(resumed).toMatchObject({
+      id: a.id,
+      deadline: a.deadline,
+      revision: 1,
+      question: a.question,
+    });
+    await expect(
+      runExam({ ...candidate, action: "read" }),
+    ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    const saveAnswer = {
+      ...resume,
+      action: "save" as const,
+      revision: 1,
+      position: 0,
+      answer: [1],
+    };
+    await expect(runExam({ ...saveAnswer, answer: [2] })).rejects.toMatchObject(
+      { code: "EXAM_CONFLICT" },
+    );
+    await expect(
+      runExam({ ...resume, action: "submit", revision: 1 }),
+    ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    await Promise.all([runExam(saveAnswer), runExam(saveAnswer)]);
+    await expect(runExam({ ...saveAnswer, answer: [0] })).rejects.toMatchObject(
+      { code: "EXAM_CONFLICT" },
+    );
+    const submit = { ...resume, action: "submit" as const, revision: 2 };
+    const receipts = await Promise.all([runExam(submit), runExam(submit)]);
+    expect(receipts[0]).toEqual(receipts[1]);
+    expect(receipts[0]).toMatchObject({ outcome: "manual", id: a.id });
+    await expect(runExam({ ...candidate, number: 2 })).rejects.toMatchObject({
+      code: "EXAM_CONFLICT",
+    });
+    const disconnected = await runExam(candidate, otherLearner.actor);
+    await db.examAttempt.update({
+      where: { id: disconnected.id },
+      data: {
+        startedAt: new Date(Date.now() - 60000),
+        deadline: new Date(Date.now() - 1000),
+      },
+    });
+    await expireAttempts(db);
+    await expect(
+      runExam(
+        { ...saveAnswer, clientId: candidate.clientId },
+        otherLearner.actor,
+      ),
+    ).resolves.toMatchObject({ outcome: "expired" });
+    expect(
+      await db.examAttempt.findUnique({ where: { id: disconnected.id } }),
+    ).toMatchObject({ answers: {}, outcome: "expired" });
     await expect(
       db.$transaction((tx) => stop(tx, second.actor, open.id, "close")),
     ).resolves.toMatchObject({ status: "closed" });

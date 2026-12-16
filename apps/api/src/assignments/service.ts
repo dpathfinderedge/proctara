@@ -324,6 +324,12 @@ export async function accommodate(
       "RELEASE_CONFLICT",
       "The deadline cannot follow scheduled result release.",
     );
+  const added = extraMinutes - previous.extraMinutes;
+  await tx.$executeRaw`UPDATE "ExamAttempt"
+    SET "durationEnd"="durationEnd"+${added}*INTERVAL '1 minute',
+        "deadline"=LEAST(${deadline},"durationEnd"+${added}*INTERVAL '1 minute')
+    WHERE "organizationId"=${organizationId} AND "assignmentId"=${id} AND "membershipId"=${membershipId}
+      AND "finishedAt" IS NULL AND "deadline">clock_timestamp() AT TIME ZONE 'UTC'`;
   const updated = await tx.accommodation.create({
     data: {
       assignmentId: id,
@@ -416,6 +422,10 @@ export async function stop(
     action === "cancel" ? "assignment.cancelled" : "assignment.closed",
     id,
   );
+  if (action === "close")
+    await tx.$executeRaw`UPDATE "ExamAttempt"
+    SET "finishedAt"=LEAST("deadline",${now}),"outcome"=CASE WHEN "deadline"<=${now} THEN 'expired' ELSE 'closed' END
+    WHERE "organizationId"=${context.scope.organizationId} AND "assignmentId"=${id} AND "finishedAt" IS NULL`;
   await planMessages(tx, changed, action === "cancel" ? "cancelled" : "closed");
   return present(changed);
 }

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   organizationInput,
+  examCommand,
+  examResponse,
   bankPage,
   bankRow,
   bankSelection,
@@ -147,6 +149,13 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Read learner instructions without beginning an attempt",
     learnerInstructions,
+  ],
+  [
+    "assignments/mine/{id}/attempts",
+    "post",
+    "Start, resume, read, save, navigate or submit a personal attempt",
+    examResponse,
+    examCommand,
   ],
   ["assignments", "get", "List own assignments", assignmentPage],
   [

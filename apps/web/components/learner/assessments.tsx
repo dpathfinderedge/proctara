@@ -69,10 +69,15 @@ function Entry({ item }: { item: z.infer<typeof learnerAssignment> }) {
       <div className="grid min-w-0 flex-1 gap-2">
         <div className={toolsRow}>
           <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium capitalize">
-            {item.window}
+            {item.current
+              ? "In progress"
+              : item.receipt && item.used === item.attemptLimit
+                ? "Submitted"
+                : item.window}
           </span>
           <span className="text-xs text-muted-foreground">
-            Version {item.versionNumber}
+            Version {item.versionNumber} · {item.attemptLimit - item.used}{" "}
+            attempts left
           </span>
         </div>
         <strong className="text-base font-semibold wrap-anywhere">
@@ -216,7 +221,11 @@ export function LearnerPanel({ id, ...scope }: Scope & { id: string | null }) {
   return (
     <QueryClientProvider client={client}>
       {id ? (
-        <Instructions key={id} {...scope} id={id} />
+        <Instructions
+          key={scope.organizationId + scope.userId + id}
+          {...scope}
+          id={id}
+        />
       ) : (
         <Collection {...scope} />
       )}

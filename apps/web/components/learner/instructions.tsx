@@ -1,3 +1,4 @@
+import { Exam, Receipt, send, type Session } from "./exam";
 import Link from "next/link";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -31,6 +32,9 @@ export function Instructions({
   userId,
   organizationId,
 }: Scope & { id: string }) {
+  const [session, enter] = useState<Session | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
   const [check, setCheck] = useState<{ error: string; time: string } | null>(
     null,
   );
@@ -38,6 +42,7 @@ export function Instructions({
     queryKey: ["learner-instructions", organizationId, userId, id],
     retry: false,
     gcTime: 0,
+    enabled: !session,
     refetchInterval: 30000,
     networkMode: "always",
     queryFn: async ({ signal }) =>
@@ -52,6 +57,32 @@ export function Instructions({
       ),
   });
   const item = query.data;
+  if (session)
+    return <Exam initial={session} organizationId={organizationId} />;
+  async function begin() {
+    if (!item || browserCheck()) {
+      setCheck(null);
+      return;
+    }
+    setPending(true);
+    setError("");
+    try {
+      const clientId = crypto.randomUUID();
+      const result = await send(organizationId, id, {
+        action: item.current ? "resume" : "start",
+        number: item.current ? item.used : item.used + 1,
+        revision: item.current?.revision ?? 0,
+        clientId,
+      });
+      if (result.state === "active") enter({ clientId, item, result });
+      else await query.refetch();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not connect.");
+      await query.refetch();
+    } finally {
+      setPending(false);
+    }
+  }
   async function run() {
     setCheck(null);
     const result = await query.refetch();
@@ -119,8 +150,10 @@ export function Instructions({
                   <dd>{item.durationMinutes} minutes</dd>
                 </div>
                 <div>
-                  <dt>Attempt limit</dt>
-                  <dd>{item.attemptLimit}</dd>
+                  <dt>New attempts remaining</dt>
+                  <dd>
+                    {item.attemptLimit - item.used} of {item.attemptLimit}
+                  </dd>
                 </div>
               </dl>
               <p className="text-xs text-muted-foreground">
@@ -161,10 +194,13 @@ export function Instructions({
                 <MonitorCheck size={20} className="text-primary" />
                 {past ? "Entry unavailable" : "Readiness checks"}
               </h2>
+              {item.receipt && <Receipt value={item.receipt} />}
               {past ? (
                 <p>
                   This assignment is {item.window}. You cannot start an attempt.
                 </p>
+              ) : !item.current && item.used >= item.attemptLimit ? (
+                <p>No attempts remaining.</p>
               ) : (
                 <>
                   <p className="text-sm">
@@ -205,8 +241,22 @@ export function Instructions({
                   <p className="border-t border-border pt-4 text-sm text-muted-foreground">
                     {item.window === "upcoming"
                       ? "This assessment opens " + date(item.startsAt) + "."
-                      : "The assessment window is open. Starting attempts is not enabled yet."}
+                      : item.current
+                        ? "Resume here to take control from any other window. Your timer continues until " +
+                          date(item.current.deadline) +
+                          "."
+                        : "Starting uses one attempt. Your timer continues even if you leave."}
                   </p>
+                  {check && !check.error && item.window === "available" && (
+                    <Button
+                      variant="primary"
+                      disabled={pending || query.isFetching}
+                      onClick={begin}
+                    >
+                      {item.current ? "Resume exam" : "Start exam"}
+                    </Button>
+                  )}
+                  {error && <p role="alert">{error}</p>}
                 </>
               )}
             </Card>

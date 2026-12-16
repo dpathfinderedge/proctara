@@ -136,6 +136,11 @@ export async function editAssignment(
     },
   });
   if (input.action === "schedule") {
+    if (endsAt > row.endsAt)
+      await tx.$executeRaw`UPDATE "ExamAttempt"
+      SET "deadline"=LEAST("durationEnd",${endsAt})
+      WHERE "organizationId"=${organizationId} AND "assignmentId"=${id}
+      AND "finishedAt" IS NULL AND "deadline"<${endsAt} AND "deadline">clock_timestamp() AT TIME ZONE 'UTC'`;
     const sameDates =
       startsAt.getTime() === row.startsAt.getTime() &&
       endsAt.getTime() === row.endsAt.getTime();

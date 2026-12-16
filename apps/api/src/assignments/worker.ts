@@ -29,6 +29,12 @@ export async function dispatch(db: PrismaClient, env: Environment, id: string) {
   });
 }
 
+export async function expireAttempts(db: PrismaClient) {
+  return db.$executeRaw`WITH due AS (
+ SELECT id FROM "ExamAttempt" WHERE "finishedAt" IS NULL AND "deadline" <= clock_timestamp() AT TIME ZONE 'UTC'
+ ORDER BY "deadline" LIMIT 100 FOR UPDATE SKIP LOCKED)
+ UPDATE "ExamAttempt" SET "finishedAt"="deadline","outcome"='expired' FROM due WHERE "ExamAttempt".id=due.id`;
+}
 export async function startAssignmentWorker(
   db: PrismaClient,
   env: Environment,
@@ -53,6 +59,7 @@ export async function startAssignmentWorker(
         !z.strictObject({}).safeParse(job.data).success
       )
         throw Error("Invalid assignment job");
+      await expireAttempts(db);
       const due = await db.assignmentMessage.findMany({
         where: { processedAt: null, dueAt: { lte: new Date() } },
         select: { id: true },
