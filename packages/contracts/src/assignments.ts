@@ -5,7 +5,9 @@ const ids = z
   .array(z.uuid())
   .max(500)
   .refine((values) => new Set(values).size === values.length);
+export const reminderMinutes = z.literal([0, 15, 60, 1440]);
 const settings = z.strictObject({
+  reminderMinutes: reminderMinutes.default(0),
   versionId: z.uuid(),
   startsAt: instant,
   endsAt: instant,
@@ -103,6 +105,7 @@ const revision = z.int().nonnegative();
 export const assignmentEdit = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("schedule"),
+    reminderMinutes: reminderMinutes.optional(),
     revision,
     startsAt: instant,
     endsAt: instant,

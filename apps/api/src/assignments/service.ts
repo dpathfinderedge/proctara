@@ -1,3 +1,4 @@
+import { planMessages } from "./messages.js";
 import { createHash } from "node:crypto";
 import type { z } from "zod";
 import {
@@ -150,6 +151,7 @@ export function present(row: Awaited<ReturnType<typeof read>>) {
     extendedUntil: row.extendedUntil?.toISOString() ?? null,
     releaseAt: row.releaseAt?.toISOString() ?? null,
     attemptLimit: row.attemptLimit,
+    reminderMinutes: row.reminderMinutes,
     release: row.release,
     instructions: row.instructions,
     navigation: row.navigation,
@@ -209,7 +211,7 @@ export async function schedule(
       "ROSTER_CHANGED",
       "Recipients or settings changed. Review again before scheduling.",
     );
-  await tx.assignment.create({
+  const created = await tx.assignment.create({
     data: {
       id,
       organizationId,
@@ -222,6 +224,7 @@ export async function schedule(
       security,
       release,
       releaseAt,
+      reminderMinutes: input.reminderMinutes,
       reviewHash,
     },
   });
@@ -233,6 +236,7 @@ export async function schedule(
         membershipId,
       })),
     });
+  await planMessages(tx, created, "assigned");
   await audit(tx, actor.user.id, organizationId, "assignment.scheduled", id);
   return present(await read(tx, context, id));
 }
@@ -347,6 +351,7 @@ export async function accommodate(
     "assignment.accommodated",
     updated.id,
   );
+  await planMessages(tx, assignment, "timing", [membershipId]);
   return timing(updated, assignment.endsAt.toISOString());
 }
 export async function detail(
@@ -411,5 +416,6 @@ export async function stop(
     action === "cancel" ? "assignment.cancelled" : "assignment.closed",
     id,
   );
+  await planMessages(tx, changed, action === "cancel" ? "cancelled" : "closed");
   return present(changed);
 }

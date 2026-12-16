@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Reminders } from "./reminders";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { CalendarDays, UsersRound, ArrowLeft } from "lucide-react";
@@ -93,6 +94,7 @@ function ScheduleForm(
       endsAt: "",
       attemptLimit: props.defaults.attemptLimit,
       release: props.defaults.release,
+      reminderMinutes: 0,
       releaseAt: "",
       navigation: "free",
       instructions: "",
@@ -167,7 +169,8 @@ function ScheduleForm(
         />
         <p className="text-sm">
           The roster will be saved as shown. Later cohort changes won’t update
-          it. Learner notifications are not enabled yet.
+          it. Learners receive an in-app notice and email. Optional reminders
+          follow their preferences.
         </p>
         {message}
         <div className={toolsRow}>
@@ -269,6 +272,9 @@ function ScheduleForm(
                   <option value="forward">Forward only</option>
                 </select>
               </label>
+              <Reminders
+                field={register("reminderMinutes", { valueAsNumber: true })}
+              />
               <label className="col-span-full">
                 Result release
                 <select className={control} {...register("release")}>

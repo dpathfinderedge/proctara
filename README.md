@@ -106,16 +106,24 @@ Apply `20261215000100_assignment_scheduling` with `pnpm db:deploy` and regenerat
 
 In Assessments, open Version history, select a published version and choose Schedule this version. Dates use the browser timezone and are stored as UTC. A start in the past opens immediately. The deadline must be in the future. Select individual learners, eligible cohorts or the entire eligible organization. The API checks membership again when you confirm and saves the unique learner IDs. Changes to a cohort after confirmation leave the saved list intact.
 
-Use Assignments to review the roster, cancel an upcoming assignment or close an active one. This increment supports standard security and records navigation, attempt and release settings. Learner delivery, reminders, accommodations, exam execution and grade release are still pending. No notification is sent on confirmation.
+Use Assignments to review the roster, cancel an upcoming assignment or close an active one. This increment supports standard security and records navigation, attempt and release settings. Assignment notices are queued on confirmation. Exam execution and grade release are still pending.
 
 ### Individual timing
 
 Apply `20261215000200_recipient_accommodations` before starting the API. The migration adds a nullable latest extension, a unique tenant key on recipients and an append-only history. Schedule the index build during low traffic on large installations. Preserve history on rollback and pause closure and archiving until all readers understand extended deadlines.
 
-Open an assignment and choose Adjust time beside a recipient. Extra minutes increase the allowed duration. A later deadline extends only that learner's window. Changes are additive, stop at scheduled result release and require a current eligible membership. An explicit closure ends every window. Exam execution and learner notifications remain pending.
+Open an assignment and choose Adjust time beside a recipient. Extra minutes increase the allowed duration. A later deadline extends only that learner's window. Changes are additive, stop at scheduled result release and require a current eligible membership. An explicit closure ends every window. The affected learner receives an updated timing notice.
 
 ### Schedule and roster changes
 
 Apply `20261215000300_assignment_edits` before the updated API. Stop older API instances before enabling edits because they include removed recipients. Preserve the change log, revision and removal columns on rollback. Pause assignment access until compatible readers are restored.
 
-From an assignment, edit future start and deadline times, add eligible learners or remove a learner before opening. After opening, only additions and deadline extensions are permitted until the regular deadline. Scheduled result release caps the deadline. A later personal deadline and extra minutes are retained, including on reinstatement. Saved changes are audited with the previous schedule and the explicit roster or date change. Reload after a stale edit. Learner notification delivery is still pending.
+From an assignment, edit future start and deadline times, add eligible learners or remove a learner before opening. After opening, only additions and deadline extensions are permitted until the regular deadline. Scheduled result release caps the deadline. A later personal deadline and extra minutes are retained, including on reinstatement. Saved changes are audited with the previous schedule and the explicit roster or date change. Reload after a stale edit. Schedule changes notify the current roster. Roster changes notify affected learners.
+
+### Assignment messages
+
+Apply `20261216000100_assignment_messages` and regenerate Prisma before updating the API and worker together. Existing assignments default to reminders off. The migration sends no historical announcements. Keep the table on rollback and pause assignment writes and mail workers until compatible readers are restored.
+
+Choose Off, 15 minutes, 1 hour or 1 day for reminders. The same lead time applies to opening and the learner's deadline. The worker skips past reminders and deadline reminders that would precede opening. Optional notices can be disabled in account settings. Transactional changes still reach eligible learners.
+
+PostgreSQL stores due messages alongside assignment changes. The BullMQ assignment worker reconciles them every five seconds, creating the account notice and encrypted email in one transaction. Updates supersede obsolete pending messages. The email worker checks eligibility again before sending through Mailpit or Resend. Messages already accepted by the provider cannot be recalled. The worker does not send a second announcement for a reminder-only change.
