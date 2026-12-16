@@ -11,6 +11,7 @@ import { apiRequest } from "@/lib/identity";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toolsRow, pageStack } from "@/components/ui/styles";
+import { AssignmentEdits } from "./edits";
 import { Timing } from "./timing";
 import { date, Roster, Summary } from "./shared";
 import type { Scope } from "./picker";
@@ -146,22 +147,35 @@ export function Assignments({ userId, organizationId }: Scope) {
             )}
             {stop.error && <p role="alert">{stop.error.message}</p>}
             <Summary row={row} />
-            <Roster
-              {...data}
-              renderTiming={(recipient) => (
-                <Timing
-                  key={recipient.timing.revision}
-                  row={row}
-                  recipient={recipient}
-                  scope={{ userId, organizationId }}
-                  disabled={!!confirmation || stop.isPending}
+            <AssignmentEdits
+              key={row.id + ":" + row.revision}
+              row={row}
+              scope={{ userId, organizationId }}
+              disabled={!!confirmation || stop.isPending}
+              first={() => roster(null)}
+            >
+              {(remove, busy) => (
+                <Roster
+                  {...data}
+                  renderTiming={(recipient) => (
+                    <>
+                      <Timing
+                        key={recipient.timing.revision}
+                        row={row}
+                        recipient={recipient}
+                        scope={{ userId, organizationId }}
+                        disabled={busy}
+                      />
+                      {remove(recipient)}
+                    </>
+                  )}
+                  after={cursor}
+                  page={roster}
+                  count={row.count}
+                  busy={detail.isFetching || busy}
                 />
               )}
-              after={cursor}
-              page={roster}
-              count={row.count}
-              busy={detail.isFetching || stop.isPending}
-            />
+            </AssignmentEdits>
           </Card>
         )
       ) : (

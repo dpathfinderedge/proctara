@@ -4,6 +4,12 @@ import type { assignmentRow, learnerRow } from "@proctara/contracts";
 import { Button } from "@/components/ui/button";
 import { toolsRow } from "@/components/ui/styles";
 export type Row = z.infer<typeof assignmentRow>;
+export function local(value: string) {
+  const d = new Date(value);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+}
 export function date(value: string) {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
@@ -13,7 +19,10 @@ export function date(value: string) {
 export function Summary({
   row,
 }: {
-  row: Omit<Row, "status" | "extendedUntil"> & {
+  row: Omit<
+    Row,
+    "status" | "extendedUntil" | "revision" | "canEditSchedule"
+  > & {
     extendedUntil?: string | null;
   };
 }) {

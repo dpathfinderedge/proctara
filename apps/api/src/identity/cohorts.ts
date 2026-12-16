@@ -123,6 +123,7 @@ export async function listLearners(
   actor: Actor,
   query: z.infer<typeof listQuery>,
   cohortId?: string,
+  excludeAssignment?: string,
 ) {
   const m = cohortId ? await access(tx, actor) : await rosterAccess(tx, actor);
   if (
@@ -140,6 +141,13 @@ export async function listLearners(
     where: {
       organizationId: m.organizationId,
       ...eligible,
+      ...(excludeAssignment
+        ? {
+            deliveries: {
+              none: { assignmentId: excludeAssignment, removedAt: null },
+            },
+          }
+        : {}),
       ...(query.after ? { id: { gt: query.after } } : {}),
       ...(cohortId
         ? { cohorts: { some: { cohortId, organizationId: m.organizationId } } }

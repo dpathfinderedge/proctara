@@ -41,17 +41,19 @@ try {
     });
     if (action === "restore") {
       await tx.plan.delete({ where: { id } });
-      const learner = await tx.user.create({
-        data: {
-          id: crypto.randomUUID(),
-          name: "Alex Morgan",
-          email: crypto.randomUUID() + "@example.test",
-          emailVerified: true,
-        },
-      });
-      await tx.membership.create({
-        data: { userId: learner.id, organizationId: org.id, role: "learner" },
-      });
+      for (const name of ["Alex Morgan", "Jordan Park"]) {
+        const learner = await tx.user.create({
+          data: {
+            id: crypto.randomUUID(),
+            name,
+            email: crypto.randomUUID() + "@example.test",
+            emailVerified: true,
+          },
+        });
+        await tx.membership.create({
+          data: { userId: learner.id, organizationId: org.id, role: "learner" },
+        });
+      }
     }
   });
 } finally {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { learnerPage, cohortPage } from "@proctara/contracts";
-import { command } from "@/lib/identity";
+import { apiRequest, command } from "@/lib/identity";
 import { Button } from "@/components/ui/button";
 import { control, check, toolsRow } from "@/components/ui/styles";
 export type Scope = { userId: string; organizationId: string };
@@ -9,27 +9,37 @@ export function Picker({
   userId,
   organizationId,
   kind,
+  assignmentId,
   ids,
   change,
 }: Scope & {
   kind: "learners" | "cohorts";
+  assignmentId?: string;
   ids: string[];
   change: (ids: string[]) => void;
 }) {
   const [q, search] = useState("");
   const [after, page] = useState<string | null>(null);
   const { data, error, isPending } = useQuery({
-    queryKey: ["pick", userId, organizationId, kind, q, after],
+    queryKey: ["pick", assignmentId, userId, organizationId, kind, q, after],
     gcTime: 0,
     queryFn: async () => {
       const query =
         "?q=" + encodeURIComponent(q) + (after ? "&after=" + after : "");
-      const result = await command(
-        (kind === "learners" ? "cohorts/eligible-learners" : "cohorts") + query,
-        "GET",
-        undefined,
-        organizationId,
-      );
+      const result = assignmentId
+        ? await apiRequest(
+            "assignments/" + assignmentId + "/candidates" + query,
+            "GET",
+            undefined,
+            organizationId,
+          )
+        : await command(
+            (kind === "learners" ? "cohorts/eligible-learners" : "cohorts") +
+              query,
+            "GET",
+            undefined,
+            organizationId,
+          );
       return kind === "learners"
         ? learnerPage.parse(result)
         : cohortPage.parse(result);

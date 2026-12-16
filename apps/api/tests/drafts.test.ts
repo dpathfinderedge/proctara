@@ -1,3 +1,4 @@
+import { candidates, editAssignment } from "../src/assignments/edits.js";
 import { history, version, publish } from "../src/assessments/versions.js";
 import {
   bankInput,
@@ -712,6 +713,75 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const increase = { ...adjustment, revision: 1, extraMinutes: 30 };
     await expect(adjust(increase)).resolves.toMatchObject({ revision: 2 });
     await expect(adjust(increase)).resolves.toMatchObject({ revision: 2 });
+    const drop = {
+      action: "remove" as const,
+      revision: 2,
+      membershipId: learner.id,
+    };
+    const applyEdit = (
+      input: Parameters<typeof editAssignment>[3],
+      actor = second.actor,
+      id = delivery.id,
+    ) => db.$transaction((tx) => editAssignment(tx, actor, id, input));
+    for (const actor of [
+      admin,
+      learner.actor,
+      { ...second.actor, activeOrganizationId: foreign.id },
+    ])
+      await expect(applyEdit(drop, actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+    const removals = await Promise.allSettled([
+      applyEdit(drop),
+      applyEdit(drop),
+    ]);
+    expect(removals.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { code: "STALE_ASSIGNMENT" },
+    });
+    expect(removals.find((r) => r.status === "fulfilled")).toMatchObject({
+      value: { count: 1, extendedUntil: null },
+    });
+    await expect(adjust(increase)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    await expect(applyEdit({ ...drop, revision: 3 })).rejects.toMatchObject({
+      code: "EDIT_CONFLICT",
+    });
+    const options = await db.$transaction((tx) =>
+      candidates(tx, second.actor, delivery.id, {}),
+    );
+    expect(options.items.map((x) => x.id)).toEqual([learner.id]);
+    const addBack = {
+      action: "add" as const,
+      revision: 3,
+      learners: [learner.id],
+    };
+    await expect(
+      applyEdit({ ...addBack, learners: [learner.id, second.id] }),
+    ).rejects.toMatchObject({ code: "EDIT_CONFLICT" });
+    await expect(applyEdit(addBack)).resolves.toMatchObject({
+      count: 2,
+      extendedUntil: adjustment.deadline,
+    });
+    const reschedule = {
+      action: "schedule" as const,
+      revision: 4,
+      startsAt: delivery.startsAt,
+      endsAt: new Date(Date.parse(adjustment.deadline) + 3600000).toISOString(),
+    };
+    await expect(applyEdit(reschedule)).resolves.toMatchObject({
+      extendedUntil: null,
+      revision: 5,
+    });
+    const revised = await db.$transaction((tx) =>
+      detail(tx, second.actor, delivery.id, {}),
+    );
+    expect(
+      revised.items.find((r) => r.id === learner.id)?.timing,
+    ).toMatchObject({ extraMinutes: 30, deadline: reschedule.endsAt });
+    expect(
+      await db.assignmentChange.count({ where: { assignmentId: delivery.id } }),
+    ).toBe(3);
     expect(
       await db.accommodation.count({ where: { assignmentId: delivery.id } }),
     ).toBe(2);
@@ -728,7 +798,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     ).rejects.toMatchObject({ code: "STATE_CHANGED" });
     await expect(
       db.$transaction((tx) => stop(tx, second.actor, delivery.id, "cancel")),
-    ).resolves.toMatchObject({ status: "cancelled" });
+    ).resolves.toMatchObject({ status: "cancelled", canEditSchedule: false });
     await expect(
       db.$transaction((tx) => defaults(tx, second.actor)),
     ).resolves.toEqual({
@@ -754,7 +824,29 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const open = await db.$transaction((tx) =>
       schedule(tx, second.actor, { input: activeDelivery, hash: all.hash }),
     );
-    expect(open.status).toBe("active");
+    expect(open).toMatchObject({ status: "active", canEditSchedule: true });
+    await expect(
+      applyEdit({ ...drop, revision: 0 }, second.actor, open.id),
+    ).rejects.toMatchObject({ code: "EDIT_CONFLICT" });
+    await expect(
+      applyEdit(
+        { ...reschedule, revision: 0, startsAt: open.startsAt },
+        second.actor,
+        open.id,
+      ),
+    ).rejects.toMatchObject({ code: "EDIT_CONFLICT" });
+    await expect(
+      applyEdit(
+        {
+          ...reschedule,
+          revision: 0,
+          startsAt: open.startsAt,
+          endsAt: new Date(Date.parse(open.endsAt) - 60000).toISOString(),
+        },
+        second.actor,
+        open.id,
+      ),
+    ).rejects.toMatchObject({ code: "EDIT_CONFLICT" });
     await expect(
       adjust(adjustment, second.actor, open.id),
     ).rejects.toMatchObject({ code: "RELEASE_CONFLICT" });
