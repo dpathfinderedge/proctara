@@ -121,3 +121,29 @@ export const assignmentEdit = z.discriminatedUnion("action", [
     membershipId: z.uuid(),
   }),
 ]);
+
+const learnerWindow = z.enum(["available", "upcoming", "closed", "cancelled"]);
+export const myAssignmentsQuery = assignmentQuery.extend({
+  window: z.enum(["available", "upcoming", "past"]),
+});
+export const learnerAssignment = z.strictObject({
+  id: z.uuid(),
+  title: z.string(),
+  versionNumber: z.int().positive(),
+  startsAt: instant,
+  deadline: instant,
+  durationMinutes: z.int().positive(),
+  attemptLimit: z.int().positive(),
+  window: learnerWindow,
+});
+export const learnerAssignments = z.strictObject({
+  items: z.array(learnerAssignment),
+  next: z.uuid().nullable(),
+});
+export const learnerInstructions = learnerAssignment.extend({
+  instructions: z.string(),
+  assessmentInstructions: z.string(),
+  navigation: settings.shape.navigation,
+  security: settings.shape.security,
+  serverTime: instant,
+});

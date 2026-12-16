@@ -14,9 +14,11 @@ export async function apiRequest<T>(
   method: string,
   body: unknown,
   workspace?: string,
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch("/api/v1/" + path, {
     method,
+    ...(signal ? { signal } : {}),
     credentials: "same-origin",
     cache: "no-store",
     headers: {

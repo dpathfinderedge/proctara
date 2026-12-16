@@ -49,6 +49,36 @@ function authenticatorCode(secret: string) {
     "0",
   );
 }
+async function joinWorkspace(
+  member: Page,
+  request: APIRequestContext,
+  link: string,
+  email: string,
+  password: string,
+  name: string,
+) {
+  member.setDefaultTimeout(15000);
+  await member.goto(link);
+  await member.getByRole("link", { name: "Create an account" }).click();
+  await member.getByLabel("Your name").fill(name);
+  await member.getByLabel("Email address").fill(email);
+  await member.getByLabel("Password", { exact: true }).fill(password);
+  await member.getByRole("button", { name: "Create account" }).click();
+  await expect(member.locator("form").getByRole("status")).toContainText(
+    "Check your email",
+  );
+  await member.goto(
+    await verificationLink(request, email, "Verify your Proctara email"),
+  );
+  await member.getByLabel("Email address").fill(email);
+  await member.getByLabel("Password", { exact: true }).fill(password);
+  await signIn(member);
+  await expect(member).toHaveURL(/\/join$/);
+  await member.getByRole("button", { name: "Accept invitation" }).click();
+  await expect(
+    member.getByRole("heading", { name: "North Training" }),
+  ).toBeVisible();
+}
 async function verificationLink(
   request: APIRequestContext,
   email: string,
@@ -158,27 +188,14 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     });
     try {
       const invited = await context.newPage();
-      invited.setDefaultTimeout(15000);
-      await invited.goto(link);
-      await invited.getByRole("link", { name: "Create an account" }).click();
-      await invited.getByLabel("Your name").fill("Training Instructor");
-      await invited.getByLabel("Email address").fill(guest);
-      await invited.getByLabel("Password", { exact: true }).fill(password);
-      await invited.getByRole("button", { name: "Create account" }).click();
-      await expect(invited.locator("form").getByRole("status")).toContainText(
-        "Check your email",
+      await joinWorkspace(
+        invited,
+        request,
+        link,
+        guest,
+        password,
+        "Training Instructor",
       );
-      await invited.goto(
-        await verificationLink(request, guest, "Verify your Proctara email"),
-      );
-      await invited.getByLabel("Email address").fill(guest);
-      await invited.getByLabel("Password", { exact: true }).fill(password);
-      await signIn(invited);
-      await expect(invited).toHaveURL(/\/join$/);
-      await invited.getByRole("button", { name: "Accept invitation" }).click();
-      await expect(
-        invited.getByRole("heading", { name: "North Training" }),
-      ).toBeVisible();
       await expect(
         invited.getByRole("button", { name: "Send invitation" }),
       ).toHaveCount(0);
@@ -250,6 +267,30 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       });
       await invited.setViewportSize({ width: 1280, height: 800 });
       await invited.getByLabel("Appearance").selectOption("light");
+      const alex = randomUUID() + "@example.test";
+      await page.goto("/workspace");
+      await page.getByLabel("Invitee email").fill(alex);
+      await page.getByLabel("Organization role").selectOption("learner");
+      await page.getByRole("button", { name: "Send invitation" }).click();
+      const invitation = await verificationLink(
+        request,
+        alex,
+        "Invitation to North Training",
+      );
+      const student = await browser.newPage({
+        baseURL: "http://127.0.0.1:3100",
+      });
+      await joinWorkspace(
+        student,
+        request,
+        invitation,
+        alex,
+        password,
+        "Alex Morgan",
+      );
+      await expect(
+        student.getByText("No available or upcoming assessments."),
+      ).toBeVisible();
       await checkImport(invited, email, info);
       await invited
         .getByRole("link", { name: "Assessments", exact: true })
@@ -572,11 +613,48 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         invited.getByText("1 recipient", { exact: true }),
       ).toBeVisible();
       await expect(invited.getByText(/57 min total/)).toBeVisible();
+      await student.reload();
+      await expect(student.getByText(/57 min/)).toBeVisible();
+      await student
+        .getByRole("link", { name: "View all", exact: true })
+        .click();
+      await student
+        .getByRole("button", { name: "Upcoming", exact: true })
+        .click();
+      await student.getByRole("link", { name: /57 min/ }).click();
+      await expect(
+        student.getByText("57 minutes", { exact: true }),
+      ).toBeVisible();
+      await expect(student.getByText("Evacuation plan")).toHaveCount(0);
+      await student.getByLabel("Appearance").selectOption("light");
+      await student.getByRole("button", { name: "Run checks" }).press("Enter");
+      await expect(student.getByText("Checks passed")).toBeVisible();
+      await student.screenshot({
+        path: info.outputPath("schedule-learner.png"),
+        fullPage: true,
+      });
+      await student.getByLabel("Appearance").selectOption("dark");
+      await student.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await student.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await student.screenshot({
+        path: info.outputPath("schedule-learner-mobile.png"),
+        fullPage: true,
+      });
       await click("Cancel assignment");
       await click("Confirm cancellation");
       await expect(
         invited.getByText("cancelled", { exact: true }),
       ).toBeVisible();
+      await student.reload();
+      await expect(student.getByText("Entry unavailable")).toBeVisible();
+      await expect(
+        student.getByRole("button", { name: "Run checks" }),
+      ).toHaveCount(0);
+      await student.close();
       await invited.setViewportSize({ width: 1280, height: 800 });
       await invited.getByLabel("Appearance").selectOption("light");
       await invited

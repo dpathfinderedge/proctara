@@ -253,12 +253,12 @@ export async function list(tx: Tx, actor: Actor, { after }: Query) {
     next: rows.length > size ? rows[size - 1]?.id : null,
   };
 }
-const latest = {
+export const latest = {
   orderBy: { revision: "desc" },
   take: 1,
   select: { revision: true, extraMinutes: true, deadline: true },
 } as const;
-function timing(
+export function timing(
   last: { revision: number; extraMinutes: number; deadline: Date } | undefined,
   endsAt: string,
 ) {

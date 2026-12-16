@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  myAssignmentsQuery,
   assignmentEdit,
   listQuery,
   accommodationRequest,
@@ -19,7 +20,14 @@ import {
   stop,
 } from "./service.js";
 import { candidates, editAssignment } from "./edits.js";
+import { mine, instructions } from "./learner.js";
 export function registerAssignments(route: Register) {
+  route("get", "/assignments/mine", (tx, a, r) =>
+    mine(tx, a, myAssignmentsQuery.parse(r.query)),
+  );
+  route("get", "/assignments/mine/:id", (tx, a, r) =>
+    instructions(tx, a, z.uuid().parse(r.params.id)),
+  );
   route("patch", "/assignments/:id", (tx, a, r) =>
     editAssignment(
       tx,

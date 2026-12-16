@@ -56,6 +56,8 @@ import {
   selectionResult,
 } from "../assessments/bank.js";
 import {
+  learnerAssignments,
+  learnerInstructions,
   assignmentEdit,
   assignmentDetail,
   assignmentPage,
@@ -133,6 +135,18 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Find eligible learners outside the saved roster",
     learnerPage,
+  ],
+  [
+    "assignments/mine",
+    "get",
+    "List the current learner's assignments by personal availability",
+    learnerAssignments,
+  ],
+  [
+    "assignments/mine/{id}",
+    "get",
+    "Read learner instructions without beginning an attempt",
+    learnerInstructions,
   ],
   ["assignments", "get", "List own assignments", assignmentPage],
   [
@@ -418,8 +432,17 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path === "assignments/mine")
+    parameters.push({
+      name: "window",
+      in: "query",
+      required: true,
+      schema: { type: "string", enum: ["available", "upcoming", "past"] },
+    });
   if (
-    (path === "assignments" || path === "assignments/{id}") &&
+    (path === "assignments" ||
+      path === "assignments/mine" ||
+      path === "assignments/{id}") &&
     method === "get"
   )
     parameters.push({
