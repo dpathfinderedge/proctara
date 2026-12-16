@@ -127,3 +127,9 @@ Apply `20261216000100_assignment_messages` and regenerate Prisma before updating
 Choose Off, 15 minutes, 1 hour or 1 day for reminders. The same lead time applies to opening and the learner's deadline. The worker skips past reminders and deadline reminders that would precede opening. Optional notices can be disabled in account settings. Transactional changes still reach eligible learners.
 
 PostgreSQL stores due messages alongside assignment changes. The BullMQ assignment worker reconciles them every five seconds, creating the account notice and encrypted email in one transaction. Updates supersede obsolete pending messages. The email worker checks eligibility again before sending through Mailpit or Resend. Messages already accepted by the provider cannot be recalled. The worker does not send a second announcement for a reminder-only change.
+
+### Learner assessment readiness
+
+In a learner workspace, open My assessments to see available, upcoming and past assignments. The API resolves the current learner's roster membership, effective deadline and extra time, and reads instructions from the assigned version. Removed assignments are inaccessible. Time displays use the browser timezone.
+
+Run checks revalidates access with the API and checks the browser's connection, secure context and file support. Standard security requires no camera or microphone. Checks do not consume attempts. This increment displays the configured attempt limit. Attempt creation, remaining-attempt tracking, resume and submission are pending. No schema or environment changes.

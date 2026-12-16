@@ -41,11 +41,11 @@ try {
     });
     if (action === "restore") {
       await tx.plan.delete({ where: { id } });
-      for (const name of ["Alex Morgan", "Jordan Park"]) {
+      {
         const learner = await tx.user.create({
           data: {
             id: crypto.randomUUID(),
-            name,
+            name: "Jordan Park",
             email: crypto.randomUUID() + "@example.test",
             emailVerified: true,
           },

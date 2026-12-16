@@ -1,3 +1,7 @@
+import {
+  mine,
+  instructions as learnerView,
+} from "../src/assignments/learner.js";
 import { dispatch } from "../src/assignments/worker.js";
 import { currentMessage } from "../src/assignments/messages.js";
 import { candidates, editAssignment } from "../src/assignments/edits.js";
@@ -650,7 +654,8 @@ test("drafts serialize quota, ownership and stale edits across membership change
       db.$transaction((tx) =>
         schedule(tx, second.actor, { input: delivery, hash }),
       );
-    await enroll((await join("learner")).id);
+    const otherLearner = await join("learner");
+    await enroll(otherLearner.id);
     await expect(confirm(before.hash)).rejects.toMatchObject({
       code: "ROSTER_CHANGED",
     });
@@ -776,6 +781,75 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const increase = { ...adjustment, revision: 1, extraMinutes: 30 };
     await expect(adjust(increase)).resolves.toMatchObject({ revision: 2 });
     await expect(adjust(increase)).resolves.toMatchObject({ revision: 2 });
+    const viewAssignment = (actor = learner.actor) =>
+      db.$transaction((tx) => learnerView(tx, actor, delivery.id));
+    const listPersonal = (
+      window: "upcoming" | "available" | "past",
+      actor = learner.actor,
+    ) => db.$transaction((tx) => mine(tx, actor, { window }));
+    for (const actor of [
+      admin,
+      second.actor,
+      { ...learner.actor, activeOrganizationId: foreign.id },
+    ]) {
+      await expect(viewAssignment(actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+      await expect(listPersonal("upcoming", actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+    }
+    const personal = await viewAssignment();
+    expect(personal).toMatchObject({
+      window: "upcoming",
+      versionNumber: 1,
+      title: "Disposable",
+      deadline: adjustment.deadline,
+    });
+    expect(Object.keys(personal).sort()).toEqual(
+      [
+        "id",
+        "title",
+        "versionNumber",
+        "startsAt",
+        "deadline",
+        "durationMinutes",
+        "attemptLimit",
+        "window",
+        "instructions",
+        "assessmentInstructions",
+        "navigation",
+        "security",
+        "serverTime",
+      ].sort(),
+    );
+    const regular = await viewAssignment(otherLearner.actor);
+    expect(personal.durationMinutes).toBe(regular.durationMinutes + 30);
+    expect(regular.deadline).toBe(delivery.endsAt);
+    expect((await listPersonal("upcoming")).items).toMatchObject([
+      { id: delivery.id, deadline: adjustment.deadline },
+    ]);
+    // Simulate the regular deadline passing while one learner still has an extension.
+    await db.assignment.update({
+      where: { id: delivery.id },
+      data: {
+        startsAt: new Date(Date.now() - 60000),
+        endsAt: new Date(Date.now() - 1000),
+      },
+    });
+    expect((await listPersonal("available")).items).toMatchObject([
+      { id: delivery.id, window: "available" },
+    ]);
+    expect(
+      (await listPersonal("past", otherLearner.actor)).items,
+    ).toMatchObject([{ id: delivery.id, window: "closed" }]);
+    expect(
+      (await listPersonal("available", otherLearner.actor)).items,
+    ).toHaveLength(0);
+    await db.assignment.update({
+      where: { id: delivery.id },
+      data: { startsAt: delivery.startsAt, endsAt: delivery.endsAt },
+    });
     const drop = {
       action: "remove" as const,
       revision: 2,
@@ -810,6 +884,10 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(applyEdit({ ...drop, revision: 3 })).rejects.toMatchObject({
       code: "EDIT_CONFLICT",
     });
+    await expect(viewAssignment()).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    expect((await listPersonal("upcoming")).items).toHaveLength(0);
     expect((await event("removed")).kind).toBe("removed");
     expect(await db.assignmentMessage.count({ where: target })).toBe(1);
     const options = await db.$transaction((tx) =>
@@ -887,6 +965,10 @@ test("drafts serialize quota, ownership and stale edits across membership change
         },
       }),
     ).toBe(0);
+    expect((await viewAssignment()).window).toBe("cancelled");
+    expect((await listPersonal("past")).items).toMatchObject([
+      { id: delivery.id, window: "cancelled" },
+    ]);
     const activeDelivery = {
       ...delivery,
       release: "scheduled" as const,

@@ -1,4 +1,5 @@
 "use client";
+import { LearnerHome } from "../learner/assessments";
 import { Button } from "@/components/ui/button";
 import { control, pageStack, toolsRow } from "@/components/ui/styles";
 import { useState, useEffect } from "react";
@@ -208,6 +209,9 @@ export function WorkspacePanel({
             </Link>
           )}
         </div>
+        {workspace?.role === "learner" && (
+          <LearnerHome userId={me.id} organizationId={workspace.id} />
+        )}
         {workspace && workspace.role === "instructor" && (
           <div className="grid gap-4 sm:grid-cols-3">
             {[
