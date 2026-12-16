@@ -1,3 +1,4 @@
+import { planMessages } from "./messages.js";
 import type { z } from "zod";
 import type { assignmentEdit, listQuery } from "@proctara/contracts";
 import { author } from "../assessments/drafts.js";
@@ -66,7 +67,7 @@ function windowFor(row: Assignment, input: Edit) {
   if (startsAt >= endsAt) conflict("The deadline must follow the start.");
   if (
     active &&
-    (startsAt.getTime() !== row.startsAt.getTime() || endsAt <= row.endsAt)
+    (startsAt.getTime() !== row.startsAt.getTime() || endsAt < row.endsAt)
   )
     conflict("Only a later deadline is allowed after opening.");
   if (!active && startsAt.getTime() <= now)
@@ -75,9 +76,10 @@ function windowFor(row: Assignment, input: Edit) {
     conflict("The deadline cannot follow scheduled result release.");
   if (
     startsAt.getTime() === row.startsAt.getTime() &&
-    endsAt.getTime() === row.endsAt.getTime()
+    endsAt.getTime() === row.endsAt.getTime() &&
+    (input.reminderMinutes ?? row.reminderMinutes) === row.reminderMinutes
   )
-    conflict("Change the start or deadline first.");
+    conflict("Change the start, deadline or reminder first.");
   return { startsAt, endsAt };
 }
 
@@ -120,15 +122,27 @@ export async function editAssignment(
   const last = latest._max.deadline;
   const revision = row.revision + 1;
   windowFor(row, input);
-  await tx.assignment.update({
+  const changed = await tx.assignment.update({
     where: { id, organizationId, revision: input.revision },
     data: {
       startsAt,
       endsAt,
       revision,
+      reminderMinutes:
+        input.action === "schedule"
+          ? (input.reminderMinutes ?? row.reminderMinutes)
+          : row.reminderMinutes,
       extendedUntil: last && last > endsAt ? last : null,
     },
   });
+  if (input.action === "schedule") {
+    const sameDates =
+      startsAt.getTime() === row.startsAt.getTime() &&
+      endsAt.getTime() === row.endsAt.getTime();
+    await planMessages(tx, changed, sameDates ? "preferences" : "changed");
+  } else if (input.action === "remove")
+    await planMessages(tx, changed, "removed", [input.membershipId]);
+  else await planMessages(tx, changed, "assigned", input.learners);
   const entry = await tx.assignmentChange.create({
     data: {
       organizationId,
@@ -136,7 +150,7 @@ export async function editAssignment(
       revision,
       previousStart: row.startsAt,
       previousEnd: row.endsAt,
-      change: input,
+      change: { ...input, previousReminderMinutes: row.reminderMinutes },
     },
   });
   await audit(

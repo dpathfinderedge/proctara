@@ -4,6 +4,7 @@ import {
   hkdfSync,
   randomBytes,
 } from "node:crypto";
+import { currentMessage } from "../assignments/messages.js";
 import nodemailer from "nodemailer";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
@@ -16,6 +17,7 @@ const messageSchema = z.object({
   to: z.email(),
   subject: z.string(),
   text: z.string(),
+  assignmentMessageId: z.uuid().optional(),
 });
 type Message = z.infer<typeof messageSchema>;
 function encryptionKey(secret: string) {
@@ -81,7 +83,17 @@ export async function deliverPending(db: PrismaClient, env: Environment) {
     });
     if (!claimed.count) continue;
     try {
-      const message = decode(env.AUTH_SECRET, row.payload);
+      const { assignmentMessageId, ...message } = decode(
+        env.AUTH_SECRET,
+        row.payload,
+      );
+      if (assignmentMessageId) {
+        const current = await currentMessage(db, assignmentMessageId);
+        if (!current || current.to !== message.to) {
+          await db.mailDelivery.deleteMany({ where: { id: row.id } });
+          continue;
+        }
+      }
       if (env.MAIL_MODE === "resend") {
         const response = await fetch("https://api.resend.com/emails", {
           method: "POST",

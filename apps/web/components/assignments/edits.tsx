@@ -1,3 +1,4 @@
+import { Reminders } from "./reminders";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -45,15 +46,24 @@ export function AssignmentEdits({
   const scheduled = row.status === "scheduled";
   const open = row.canEditSchedule;
   const { register, handleSubmit, reset } = useForm({
-    defaultValues: { start: local(row.startsAt), end: local(row.endsAt) },
+    defaultValues: {
+      reminderMinutes: Number(row.reminderMinutes),
+      start: local(row.startsAt),
+      end: local(row.endsAt),
+    },
   });
   const save = useMutation({
-    mutationFn: async (values: { start: string; end: string }) => {
+    mutationFn: async (values: {
+      reminderMinutes: number;
+      start: string;
+      end: string;
+    }) => {
       if (!mode) throw Error("Select an edit.");
       const change =
         mode === "schedule"
           ? {
               action: mode,
+              reminderMinutes: values.reminderMinutes,
               startsAt: utc(values.start, row.startsAt),
               endsAt: utc(values.end, row.endsAt),
             }
@@ -96,7 +106,7 @@ export function AssignmentEdits({
         <div className={toolsRow}>
           <Button disabled={busy} onClick={() => show("schedule")}>
             <CalendarClock size={16} />
-            {scheduled ? "Edit schedule" : "Extend deadline"}
+            {scheduled ? "Edit schedule" : "Deadline & reminders"}
           </Button>
           <Button disabled={busy} onClick={() => show("add")}>
             <UserPlus size={16} />
@@ -114,7 +124,7 @@ export function AssignmentEdits({
         >
           {mode === "schedule" ? (
             <>
-              <h3>{scheduled ? "Edit schedule" : "Extend deadline"}</h3>
+              <h3>{scheduled ? "Edit schedule" : "Deadline & reminders"}</h3>
               <div className="grid min-w-0 gap-4 md:grid-cols-2">
                 <label>
                   Assignment start
@@ -137,6 +147,9 @@ export function AssignmentEdits({
                   />
                 </label>
               </div>
+              <Reminders
+                field={register("reminderMinutes", { valueAsNumber: true })}
+              />
               <p className="text-sm text-muted-foreground">
                 Times in {Intl.DateTimeFormat().resolvedOptions().timeZone}.
                 Changes apply to{" "}

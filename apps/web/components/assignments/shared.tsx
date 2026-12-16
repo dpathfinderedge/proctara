@@ -1,3 +1,4 @@
+import { reminderLabel } from "./reminders";
 import type { z } from "zod";
 import type { ReactNode } from "react";
 import type { assignmentRow, learnerRow } from "@proctara/contracts";
@@ -60,6 +61,13 @@ export function Summary({
           <dt>Result release</dt>
           <dd className="capitalize">
             {row.releaseAt ? date(row.releaseAt) : row.release}
+          </dd>
+        </div>
+        <div className="col-span-full">
+          <dt>Learner reminders</dt>
+          <dd>
+            {reminderLabel(row.reminderMinutes)}
+            {row.reminderMinutes > 0 ? " opening and each deadline" : ""}
           </dd>
         </div>
       </dl>

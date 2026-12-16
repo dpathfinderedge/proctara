@@ -472,6 +472,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         new Date(Date.now() + hours * 3600000).toISOString().slice(0, 16);
       await invited.getByLabel("Starts", { exact: true }).fill(date(24));
       await invited.getByLabel("Deadline", { exact: true }).fill(date(27));
+      await invited.getByLabel("Learner reminders").selectOption("60");
       await invited.getByRole("checkbox", { name: /Alex Morgan/ }).check();
       await invited.screenshot({
         path: info.outputPath("schedule-desktop.png"),
@@ -492,8 +493,16 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         path: info.outputPath("schedule-review.png"),
         fullPage: true,
       });
+      await expect(invited.getByText(/1 hour before opening/)).toBeVisible();
+      const learnerEmail = await invited
+        .getByText(/@example\.test$/)
+        .last()
+        .innerText();
       await click("Confirm assignment");
       await invited.waitForURL("**/workspace/assignments");
+      expect(
+        await verificationLink(request, learnerEmail.trim(), "New assignment"),
+      ).toContain("/workspace");
       await invited
         .getByRole("button", { name: /Version 1 · 1 recipient/ })
         .click();
@@ -525,6 +534,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       });
       await click("Edit schedule");
       await invited.getByLabel("Assignment deadline").fill(date(29));
+      await invited.getByLabel("Learner reminders").selectOption("15");
       await invited.screenshot({
         path: info.outputPath("schedule-edit.png"),
         fullPage: true,
@@ -534,6 +544,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         invited.getByRole("button", { name: "Edit schedule" }),
       ).toBeVisible();
       await expect(invited.getByText(/Latest extension/)).toBeVisible();
+      await expect(
+        invited.getByText(/15 minutes before opening/),
+      ).toBeVisible();
       await click("Add learners");
       await invited.getByRole("checkbox", { name: /Jordan Park/ }).check();
       await invited.getByLabel("Appearance").selectOption("dark");

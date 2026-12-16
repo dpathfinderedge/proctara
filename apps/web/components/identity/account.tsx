@@ -238,7 +238,10 @@ export function Account({ me }: { me: Me }) {
             location.reload();
           }}
         />
-        <p>Security and account notices are always enabled.</p>
+        <p>
+          Assignment updates, security and account notices are always enabled.
+          Optional notices include assignment reminders.
+        </p>
       </Card>
     </div>
   );

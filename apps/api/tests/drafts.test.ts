@@ -1,3 +1,5 @@
+import { dispatch } from "../src/assignments/worker.js";
+import { currentMessage } from "../src/assignments/messages.js";
 import { candidates, editAssignment } from "../src/assignments/edits.js";
 import { history, version, publish } from "../src/assessments/versions.js";
 import {
@@ -594,7 +596,8 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const delivery = assignmentInput.parse({
       id: randomUUID(),
       versionId: v1.id,
-      startsAt: new Date(Date.now() + 60000).toISOString(),
+      reminderMinutes: 15,
+      startsAt: new Date(Date.now() + 1200000).toISOString(),
       endsAt: new Date(Date.now() + 3600000).toISOString(),
       attemptLimit: 1,
       instructions: "",
@@ -612,6 +615,9 @@ test("drafts serialize quota, ownership and stale edits across membership change
     ).toBe(false);
     expect(
       assignmentInput.safeParse({ ...delivery, release: "scheduled" }).success,
+    ).toBe(false);
+    expect(
+      assignmentInput.safeParse({ ...delivery, reminderMinutes: 16 }).success,
     ).toBe(false);
     const inspect = (actor = second.actor, input = delivery) =>
       db.$transaction((tx) => preview(tx, actor, { input }));
@@ -660,6 +666,59 @@ test("drafts serialize quota, ownership and stale edits across membership change
       number: 1,
       count: 2,
     });
+    const target = { assignmentId: delivery.id, membershipId: learner.id };
+    const event = (kind: string) =>
+      db.assignmentMessage.findFirstOrThrow({ where: { ...target, kind } });
+    expect(
+      await db.assignmentMessage.count({
+        where: { assignmentId: delivery.id },
+      }),
+    ).toBe(6);
+    const start = await event("start");
+    expect(start.dueAt.getTime()).toBe(Date.parse(delivery.startsAt) - 900000);
+    expect(await dispatch(db, env, start.id)).toBe(false);
+    const userId = learner.actor.user.id;
+    await db.user.update({
+      where: { id: userId },
+      data: { optionalNotices: false },
+    });
+    await db.assignmentMessage.update({
+      where: { id: start.id },
+      data: { dueAt: new Date(0) },
+    });
+    expect(await dispatch(db, env, start.id)).toBe(false);
+    const assigned = await event("assigned");
+    expect(
+      (
+        await Promise.all([
+          dispatch(db, env, assigned.id),
+          dispatch(db, env, assigned.id),
+        ])
+      ).sort(),
+    ).toEqual([false, true]);
+    expect(
+      await db.notice.count({
+        where: { userId, message: { startsWith: "New assignment" } },
+      }),
+    ).toBe(1);
+    const scheduledMessage = await currentMessage(db, assigned.id);
+    expect(scheduledMessage?.text).toContain("Disposable");
+    expect(scheduledMessage?.text).not.toContain("Updated");
+    await db.user.update({
+      where: { id: userId },
+      data: { optionalNotices: true },
+    });
+    const deadlineNotice = await event("deadline");
+    await db.assignmentMessage.update({
+      where: { id: deadlineNotice.id },
+      data: { dueAt: new Date(0) },
+    });
+    expect(await dispatch(db, env, deadlineNotice.id)).toBe(true);
+    expect(
+      await db.notice.count({
+        where: { userId, message: { startsWith: "Assignment due soon" } },
+      }),
+    ).toBe(1);
     await db.cohortMember.deleteMany({ where: { cohortId: cohort.id } });
     expect(
       (await db.$transaction((tx) => detail(tx, second.actor, delivery.id, {})))
@@ -695,6 +754,10 @@ test("drafts serialize quota, ownership and stale edits across membership change
     expect(editsTiming.find((r) => r.status === "rejected")).toMatchObject({
       reason: { code: "STALE_ACCOMMODATION" },
     });
+    expect(await currentMessage(db, assigned.id)).toBeUndefined();
+    expect((await event("deadline")).dueAt.getTime()).toBe(
+      Date.parse(adjustment.deadline) - 900000,
+    );
     const amended = await db.$transaction((tx) =>
       detail(tx, second.actor, delivery.id, {}),
     );
@@ -747,6 +810,8 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(applyEdit({ ...drop, revision: 3 })).rejects.toMatchObject({
       code: "EDIT_CONFLICT",
     });
+    expect((await event("removed")).kind).toBe("removed");
+    expect(await db.assignmentMessage.count({ where: target })).toBe(1);
     const options = await db.$transaction((tx) =>
       candidates(tx, second.actor, delivery.id, {}),
     );
@@ -809,6 +874,19 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(adjust(increase)).rejects.toMatchObject({
       code: "WINDOW_CLOSED",
     });
+    expect(
+      await db.assignmentMessage.count({
+        where: { assignmentId: delivery.id, kind: "cancelled" },
+      }),
+    ).toBe(2);
+    expect(
+      await db.assignmentMessage.count({
+        where: {
+          assignmentId: delivery.id,
+          kind: { in: ["deadline", "start"] },
+        },
+      }),
+    ).toBe(0);
     const activeDelivery = {
       ...delivery,
       release: "scheduled" as const,
@@ -856,6 +934,24 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       db.$transaction((tx) => stop(tx, second.actor, open.id, "cancel")),
     ).rejects.toMatchObject({ code: "STATE_CHANGED" });
+    await expect(
+      applyEdit(
+        {
+          action: "schedule",
+          revision: 0,
+          startsAt: open.startsAt,
+          endsAt: open.endsAt,
+          reminderMinutes: 0,
+        },
+        second.actor,
+        open.id,
+      ),
+    ).resolves.toMatchObject({ reminderMinutes: 0 });
+    expect(
+      await db.assignmentMessage.count({
+        where: { assignmentId: open.id, kind: "deadline" },
+      }),
+    ).toBe(0);
     await expect(
       db.$transaction((tx) => stop(tx, second.actor, open.id, "close")),
     ).resolves.toMatchObject({ status: "closed" });
