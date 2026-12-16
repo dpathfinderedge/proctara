@@ -1,3 +1,4 @@
+import { finalize } from "./finalization.js";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
 import {
@@ -62,12 +63,8 @@ export async function exam(
   });
   if (row?.finishedAt) return receipt(row);
   if (row && row.deadline <= new Date()) {
-    return receipt(
-      await tx.examAttempt.update({
-        where: { id: row.id },
-        data: { outcome: "expired", finishedAt: row.deadline },
-      }),
-    );
+    await finalize(tx, { kind: "expired", ...scope });
+    return receipt(row);
   }
   if (info.window !== "available" || info.security !== "standard")
     throw denied();
@@ -118,9 +115,7 @@ export async function exam(
       Math.min(+durationEnd, Date.parse(info.deadline)),
     );
     if (deadline <= startedAt) throw denied();
-    await tx.$executeRaw`UPDATE "ExamAttempt" SET "finishedAt"="deadline","outcome"='expired'
- WHERE "organizationId"=${organizationId} AND "assignmentId"=${assignmentId} AND "membershipId"=${membershipId}
- AND "finishedAt" IS NULL AND "deadline"<=${startedAt}`;
+    if (info.used) await finalize(tx, { kind: "expired", ...scope }, startedAt);
     row = await tx.examAttempt.create({
       data: {
         ...scope,
@@ -156,13 +151,10 @@ export async function exam(
   const { position, revision, id } = row;
   const current = questionAt(position);
   const now = new Date();
-  if (row.deadline <= now)
-    return receipt(
-      await tx.examAttempt.update({
-        where: { id },
-        data: { finishedAt: row.deadline, outcome: "expired" },
-      }),
-    );
+  if (row.deadline <= now) {
+    await finalize(tx, { kind: "expired", ...scope }, now);
+    return receipt(row);
+  }
   if (input.action !== "read" && input.action !== "start") {
     const retry =
       input.action === "save" &&
@@ -215,12 +207,16 @@ export async function exam(
         )
       )
         conflict("Answer every required question before submitting.");
-      const result = await tx.examAttempt.update({
-        where: { id },
-        data: { finishedAt: now, outcome: "manual" },
-      });
-      await audit(tx, actor.user.id, organizationId, "attempt.submitted", id);
-      return receipt(result);
+      await finalize(
+        tx,
+        { kind: "manual", organizationId, id, actorId: actor.user.id },
+        now,
+      );
+      return receipt(
+        await tx.examAttempt.findUniqueOrThrow({
+          where: { id, organizationId },
+        }),
+      );
     }
   }
   // Display indexes only. Never copy private fields or instructor-defined option IDs.

@@ -1,3 +1,4 @@
+import { finalize } from "./finalization.js";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
 import type { PrismaClient } from "../generated/prisma/client.js";
@@ -30,10 +31,7 @@ export async function dispatch(db: PrismaClient, env: Environment, id: string) {
 }
 
 export async function expireAttempts(db: PrismaClient) {
-  return db.$executeRaw`WITH due AS (
- SELECT id FROM "ExamAttempt" WHERE "finishedAt" IS NULL AND "deadline" <= clock_timestamp() AT TIME ZONE 'UTC'
- ORDER BY "deadline" LIMIT 100 FOR UPDATE SKIP LOCKED)
- UPDATE "ExamAttempt" SET "finishedAt"="deadline","outcome"='expired' FROM due WHERE "ExamAttempt".id=due.id`;
+  return finalize(db, { kind: "sweep" });
 }
 export async function startAssignmentWorker(
   db: PrismaClient,

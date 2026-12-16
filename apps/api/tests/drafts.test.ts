@@ -975,6 +975,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     ]);
     const activeDelivery = {
       ...delivery,
+      attemptLimit: 2,
       release: "scheduled" as const,
       releaseAt: delivery.endsAt,
       id: randomUUID(),
@@ -1080,6 +1081,18 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       runExam({ ...candidate, action: "read" }),
     ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    await adjust(
+      { ...adjustment, deadline: open.endsAt },
+      second.actor,
+      open.id,
+    );
+    await expect(
+      runExam({ ...resume, action: "read", revision: 1 }),
+    ).resolves.toMatchObject({
+      deadline: new Date(
+        Math.min(Date.parse(a.deadline) + 900000, Date.parse(open.endsAt)),
+      ).toISOString(),
+    });
     const saveAnswer = {
       ...resume,
       action: "save" as const,
@@ -1101,7 +1114,9 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const receipts = await Promise.all([runExam(submit), runExam(submit)]);
     expect(receipts[0]).toEqual(receipts[1]);
     expect(receipts[0]).toMatchObject({ outcome: "manual", id: a.id });
-    await expect(runExam({ ...candidate, number: 2 })).rejects.toMatchObject({
+    const finalTry = await runExam({ ...candidate, number: 2 });
+    expect(finalTry.id).not.toBe(a.id);
+    await expect(runExam({ ...candidate, number: 3 })).rejects.toMatchObject({
       code: "EXAM_CONFLICT",
     });
     const disconnected = await runExam(candidate, otherLearner.actor);
@@ -1112,7 +1127,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
         deadline: new Date(Date.now() - 1000),
       },
     });
-    await expireAttempts(db);
+    await Promise.all([expireAttempts(db), expireAttempts(db)]);
     await expect(
       runExam(
         { ...saveAnswer, clientId: candidate.clientId },
@@ -1125,6 +1140,18 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       db.$transaction((tx) => stop(tx, second.actor, open.id, "close")),
     ).resolves.toMatchObject({ status: "closed" });
+    await expect(
+      runExam({ ...candidate, number: 2, action: "read" }),
+    ).resolves.toMatchObject({ id: finalTry.id, outcome: "closed" });
+    for (const [targetId, action] of [
+      [a.id, "attempt.submitted"],
+      [disconnected.id, "attempt.expired"],
+      [finalTry.id, "attempt.closed"],
+    ] as const) {
+      expect(await db.auditEvent.count({ where: { targetId, action } })).toBe(
+        1,
+      );
+    }
     await expect(
       db.$transaction((tx) =>
         schedule(tx, second.actor, { input: activeDelivery, hash: all.hash }),

@@ -678,10 +678,15 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       const room = student.getByRole("dialog", { name: "Assessment" });
       const prompt = room.getByRole("heading", { level: 2 });
       const firstPrompt = await prompt.innerText();
-      const respond = async () => {
+      const respond = async (offline = false) => {
+        if (offline) await student.context().setOffline(true);
         if (await room.getByLabel("Your answer").count())
           await room.getByLabel("Your answer").fill("Assembly point");
         else await room.locator("input").first().check();
+        if (offline) {
+          await expect(room.getByText("Unsaved changes")).toBeVisible();
+          await student.context().setOffline(false);
+        }
         await expect(room.getByText("Answer saved")).toBeVisible();
       };
       await respond();
@@ -697,7 +702,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(room.getByText("Answer saved")).toBeVisible();
       await press("Next question");
       await expect(prompt).not.toHaveText(firstPrompt);
-      await respond();
+      await respond(true);
       await student.screenshot({ path: info.outputPath("schedule-exam.png") });
       await press("Submit exam");
       await press("Confirm submission");

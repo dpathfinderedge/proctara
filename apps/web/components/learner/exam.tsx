@@ -149,13 +149,14 @@ export function Exam({
   const [error, report] = useState("");
   const [confirm, review] = useState(false);
   const [left, tick] = useState(seconds(r));
+  const [offline, disconnected] = useState(false);
   const lock = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(r.answer);
   const forward = item.navigation === "forward";
   const last = r.position === r.total - 1;
-  const blocked = !!busy || dirty || left === 0;
+  const blocked = offline || !!busy || dirty || left === 0;
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -163,14 +164,14 @@ export function Exam({
     heading.current?.focus();
   }, [r.position, confirm, finished]);
   useEffect(() => {
-    if (finished || !dirty) return;
+    if (finished || (!dirty && busy !== "save")) return;
     function warn(e: BeforeUnloadEvent) {
       e.preventDefault();
       e.returnValue = true;
     }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, finished]);
+  }, [dirty, finished, busy]);
   async function request(
     action: "read" | "save" | "move" | "submit",
     position = r.position,
@@ -208,7 +209,8 @@ export function Exam({
     }
   }
   const sync = useEffectEvent(() => {
-    void request(dirty && left > 0 ? "save" : "read");
+    if (navigator.onLine)
+      void request(!error && dirty && left > 0 ? "save" : "read");
   });
   useEffect(() => {
     if (!dirty || finished || busy || error) return;
@@ -218,22 +220,33 @@ export function Exam({
   useEffect(() => {
     if (finished) return;
     const start = performance.now();
+    let checkedExpiry = false;
     const timer = setInterval(() => {
       const remaining = Math.max(
         0,
         seconds(r) - Math.floor((performance.now() - start) / 1000),
       );
       tick(remaining);
-      if (!remaining || remaining % 15 === 0) sync();
+      if (
+        remaining
+          ? remaining % 15 === 0
+          : !checkedExpiry ||
+            Math.floor((performance.now() - start) / 1000) % 5 === 0
+      )
+        sync();
+      if (!remaining) checkedExpiry = true;
     }, 1000);
     function reconnect() {
+      disconnected(!navigator.onLine);
       if (!document.hidden) sync();
     }
     window.addEventListener("online", reconnect);
+    window.addEventListener("offline", reconnect);
     document.addEventListener("visibilitychange", reconnect);
     return () => {
       clearInterval(timer);
       window.removeEventListener("online", reconnect);
+      window.removeEventListener("offline", reconnect);
       document.removeEventListener("visibilitychange", reconnect);
     };
   }, [r, finished]);
@@ -289,11 +302,17 @@ export function Exam({
               </span>
             </div>
             <progress
-              className="h-1.5 w-full overflow-hidden rounded-full accent-primary"
+              className="h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
               aria-label="Answers saved"
               value={r.answered.length}
               max={r.total}
             />
+            {offline && (
+              <p role="alert" className="rounded-lg bg-muted p-3 text-sm">
+                Offline. Keep this page open and reconnect before time runs out
+                to save changes.
+              </p>
+            )}
             <Card className="grid gap-6 sm:p-8">
               <h2
                 ref={heading}
@@ -331,7 +350,7 @@ export function Exam({
                   {!left
                     ? "Checking deadline…"
                     : dirty
-                      ? error
+                      ? error || offline
                         ? "Unsaved changes"
                         : busy === "save"
                           ? "Saving…"
@@ -384,14 +403,11 @@ export function Exam({
                   )}
                 </div>
               </div>
-              {error && (
+              {error && !offline && (
                 <div role="alert" className="grid gap-2 text-sm">
                   <p>{error}</p>
                   <div className="flex flex-wrap gap-2">
-                    <Button
-                      disabled={!!busy}
-                      onClick={() => request(dirty && left ? "save" : "read")}
-                    >
+                    <Button disabled={!!busy} onClick={() => request("read")}>
                       Retry
                     </Button>
                     <Button onClick={() => location.reload()}>

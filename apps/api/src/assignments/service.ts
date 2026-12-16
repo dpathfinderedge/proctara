@@ -1,3 +1,4 @@
+import { finalize } from "./finalization.js";
 import { planMessages } from "./messages.js";
 import { createHash } from "node:crypto";
 import type { z } from "zod";
@@ -423,9 +424,16 @@ export async function stop(
     id,
   );
   if (action === "close")
-    await tx.$executeRaw`UPDATE "ExamAttempt"
-    SET "finishedAt"=LEAST("deadline",${now}),"outcome"=CASE WHEN "deadline"<=${now} THEN 'expired' ELSE 'closed' END
-    WHERE "organizationId"=${context.scope.organizationId} AND "assignmentId"=${id} AND "finishedAt" IS NULL`;
+    await finalize(
+      tx,
+      {
+        kind: "closed",
+        organizationId: context.scope.organizationId,
+        assignmentId: id,
+        actorId: actor.user.id,
+      },
+      now,
+    );
   await planMessages(tx, changed, action === "cancel" ? "cancelled" : "closed");
   return present(changed);
 }
