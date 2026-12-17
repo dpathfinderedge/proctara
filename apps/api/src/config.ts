@@ -40,6 +40,7 @@ export const environment = z
     R2_BUCKET: z.string().min(1).optional(),
     R2_ACCESS_KEY_ID: z.string().min(1).optional(),
     R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    QPDF_PATH: z.string().min(1).optional(),
     CLAMAV_HOST: z.string().min(1).optional(),
     CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),

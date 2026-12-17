@@ -26,6 +26,7 @@ jobs:
       - run: docker compose up --wait -d
       - run: pnpm db:deploy
       - run: pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+      - run: sudo apt-get update && sudo apt-get install -y qpdf
       - run: pnpm test:services
       - run: pnpm exec playwright install --with-deps chromium
       - run: |

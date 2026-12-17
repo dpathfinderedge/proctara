@@ -54,6 +54,24 @@ export async function beginAsset(
     input.purpose === "logo",
   );
   if (input.purpose === "question") await requireDraft(tx, m, input.draftId);
+  return reserveAsset(tx, a, env, m, input);
+}
+export async function reserveAsset(
+  tx: Tx,
+  a: Actor,
+  env: Environment,
+  m: Awaited<ReturnType<typeof workspace>>,
+  input:
+    | z.infer<typeof assetInput>
+    | {
+        purpose: "answer";
+        attemptId: string;
+        position: number;
+        fileName: string;
+        contentType: string;
+        bytes: number;
+      },
+) {
   const used = await tx.privateAsset.aggregate({
     where: {
       organizationId: m.organizationId,
@@ -61,7 +79,10 @@ export async function beginAsset(
     },
     _sum: { bytes: true },
   });
-  const reservedBytes = 5 * 1024 * 1024;
+  const reservedBytes =
+    input.purpose === "answer" && input.contentType === "application/pdf"
+      ? input.bytes
+      : 5 * 1024 * 1024;
   if (
     m.organization.plan.storageLimitBytes !== null &&
     BigInt((used._sum.bytes ?? 0) + reservedBytes) >
@@ -76,7 +97,7 @@ export async function beginAsset(
     where: {
       organizationId: m.organizationId,
       ownerId: a.user.id,
-      state: { not: "ready" },
+      state: { in: ["pending", "scanning"] },
       sourceId: null,
       copies: { none: {} },
     },
@@ -118,7 +139,11 @@ export async function assetStatus(
   const row = await tx.privateAsset.findFirst({
     where: { id, organizationId: m.organizationId },
   });
-  if (!row || (row.purpose !== "logo" && row.ownerId !== a.user.id))
+  if (
+    !row ||
+    row.purpose === "answer" ||
+    (row.purpose !== "logo" && row.ownerId !== a.user.id)
+  )
     throw denied();
   if (row.purpose === "question") {
     await requireDraft(tx, m, row.draftId, row.published && !submit);
@@ -177,6 +202,7 @@ export async function deleteAsset(tx: Tx, a: Actor, id: string) {
   });
   if (
     !row ||
+    row.purpose === "answer" ||
     row.purpose === "question" ||
     (row.purpose === "logo" ? m.role !== "admin" : row.ownerId !== a.user.id)
   )

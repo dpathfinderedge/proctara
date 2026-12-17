@@ -64,13 +64,13 @@ export function storage(env: Environment) {
       if (total !== expected) throw Error("Incomplete upload");
       return Buffer.concat(chunks);
     },
-    async write(Key: string, Body: Buffer) {
+    async write(Key: string, Body: Buffer, ContentType = "image/png") {
       await client.send(
         new PutObjectCommand({
           Bucket,
           Key,
           Body,
-          ContentType: "image/png",
+          ContentType,
           CacheControl: "private, no-store",
         }),
         { abortSignal: AbortSignal.timeout(15000) },
