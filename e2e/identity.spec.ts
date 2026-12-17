@@ -690,6 +690,20 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         await expect(room.getByText("Answer saved")).toBeVisible();
       };
       await respond();
+      await room
+        .getByRole("button", { name: "Flag for review" })
+        .press("Enter");
+      await expect(
+        room.getByRole("button", { name: "Remove flag" }),
+      ).toBeVisible();
+      await room.getByText("Questions", { exact: true }).click();
+      const flagged = room.getByRole("button", {
+        name: "Question 1, answered, flagged",
+      });
+      await expect(flagged).toHaveAttribute("aria-current", "step");
+      expect(
+        await room.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
       await student.screenshot({
         path: info.outputPath("schedule-exam-mobile.png"),
       });
@@ -699,11 +713,28 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await press("Run checks");
       await press("Resume exam");
       await expect(prompt).toHaveText(firstPrompt);
+      await expect(
+        room.getByRole("button", { name: "Remove flag" }),
+      ).toBeVisible();
       await expect(room.getByText("Answer saved")).toBeVisible();
       await press("Next question");
       await expect(prompt).not.toHaveText(firstPrompt);
       await respond(true);
       await student.screenshot({ path: info.outputPath("schedule-exam.png") });
+      await press("Submit exam");
+      await expect(flagged).toBeEnabled();
+      await student.screenshot({
+        path: info.outputPath("schedule-review.png"),
+      });
+      await flagged.press("Enter");
+      await expect(prompt).toHaveText(firstPrompt);
+      await expect(room.getByText("Answer saved")).toBeVisible();
+      await press("Remove flag");
+      await expect(
+        room.getByRole("button", { name: "Flag for review" }),
+      ).toBeVisible();
+      await room.getByText("Questions", { exact: true }).click();
+      await room.getByRole("button", { name: "Question 2, answered" }).click();
       await press("Submit exam");
       await press("Confirm submission");
       await expect(room.getByText("Submission received")).toBeVisible();

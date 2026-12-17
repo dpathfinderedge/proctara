@@ -1053,6 +1053,82 @@ test("drafts serialize quota, ownership and stale edits across membership change
       code: "ACCESS_DENIED",
     });
     const [a, b] = await Promise.all([runExam(candidate), runExam(candidate)]);
+    const flag = {
+      ...candidate,
+      action: "flag" as const,
+      position: 0,
+      flagged: true,
+    };
+    await expect(runExam(flag)).rejects.toMatchObject({
+      code: "EXAM_CONFLICT",
+    });
+    await expect(
+      runExam({ ...candidate, action: "move", position: 0 }),
+    ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    const reviewDelivery = {
+      ...activeDelivery,
+      id: randomUUID(),
+      navigation: "free" as const,
+    };
+    const reviewRoster = await inspect(second.actor, reviewDelivery);
+    await db.$transaction((tx) =>
+      schedule(tx, second.actor, {
+        input: reviewDelivery,
+        hash: reviewRoster.hash,
+      }),
+    );
+    const reviewExam = (
+      cmd: Parameters<typeof exam>[3],
+      actor = learner.actor,
+    ) => db.$transaction((tx) => exam(tx, actor, reviewDelivery.id, cmd));
+    await expect(reviewExam(candidate)).resolves.toMatchObject({
+      flagged: [],
+      missingRequired: [0],
+    });
+    await expect(reviewExam({ ...flag, position: 1 })).rejects.toMatchObject({
+      code: "EXAM_CONFLICT",
+    });
+    const repeated = await Promise.all([reviewExam(flag), reviewExam(flag)]);
+    for (const result of repeated)
+      expect(result).toMatchObject({ flagged: [0], revision: 1, answered: [] });
+    await expect(reviewExam({ ...flag, flagged: false })).rejects.toMatchObject(
+      { code: "EXAM_CONFLICT" },
+    );
+    await expect(
+      reviewExam(candidate, otherLearner.actor),
+    ).resolves.toMatchObject({ flagged: [] });
+    const takeover = {
+      ...candidate,
+      action: "resume" as const,
+      clientId: randomUUID(),
+      revision: 1,
+    };
+    await expect(reviewExam(takeover)).resolves.toMatchObject({
+      flagged: [0],
+      revision: 2,
+    });
+    await expect(
+      reviewExam({ ...flag, flagged: false, revision: 2 }),
+    ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    await expect(
+      reviewExam({
+        ...flag,
+        clientId: takeover.clientId,
+        flagged: false,
+        revision: 2,
+      }),
+    ).resolves.toMatchObject({
+      flagged: [],
+      revision: 3,
+      missingRequired: [0],
+    });
+    await db.$transaction((tx) =>
+      stop(tx, second.actor, reviewDelivery.id, "close"),
+    );
+    await expect(reviewExam(flag)).resolves.toMatchObject({
+      state: "submitted",
+      outcome: "closed",
+    });
     expect(a.id).toBe(b.id);
     if (a.state !== "active") throw Error("Expected active exam");
     expect(a.question).toEqual({

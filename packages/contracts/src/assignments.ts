@@ -182,6 +182,12 @@ export const examCommand = z.discriminatedUnion("action", [
     position: option,
     answer: examAnswer,
   }),
+  z.strictObject({
+    ...control,
+    action: z.literal("flag"),
+    position: option,
+    flagged: z.boolean(),
+  }),
   z.strictObject({ ...control, action: z.literal("move"), position: option }),
 ]);
 export const examState = z.strictObject({
@@ -194,6 +200,8 @@ export const examState = z.strictObject({
   position: option,
   total: z.int().positive(),
   answered: z.array(option),
+  flagged: z.array(option),
+  missingRequired: z.array(option),
   answer: examAnswer,
   question: z.strictObject({
     prompt: z.string(),

@@ -408,6 +408,7 @@ model ExamAttempt {
   clientId String
   sequence Json
   answers Json @default("{}")
+  flagged Int[] @default([])
   position Int @default(0)
   revision Int @default(0)
   finishedAt DateTime?
