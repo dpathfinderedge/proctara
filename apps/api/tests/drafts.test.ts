@@ -3,7 +3,13 @@ import {
   instructions as learnerView,
 } from "../src/assignments/learner.js";
 import { exam } from "../src/assignments/exam.js";
-import { dispatch, expireAttempts } from "../src/assignments/worker.js";
+import { submissionMessage } from "../src/assignments/submissions.js";
+import {
+  dispatch,
+  expireAttempts,
+  dispatchReceipt,
+  reconcileReceipts,
+} from "../src/assignments/worker.js";
 import { currentMessage } from "../src/assignments/messages.js";
 import { candidates, editAssignment } from "../src/assignments/edits.js";
 import { history, version, publish } from "../src/assessments/versions.js";
@@ -1094,9 +1100,31 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(reviewExam({ ...flag, flagged: false })).rejects.toMatchObject(
       { code: "EXAM_CONFLICT" },
     );
-    await expect(
-      reviewExam(candidate, otherLearner.actor),
-    ).resolves.toMatchObject({ flagged: [] });
+    const delayed = await reviewExam(candidate, otherLearner.actor);
+    expect(delayed).toMatchObject({ flagged: [] });
+    const cutoff = new Date(Date.now() - 1000);
+    await db.examAttempt.update({
+      where: { id: delayed.id },
+      data: { startedAt: new Date(Date.now() - 60000), deadline: cutoff },
+    });
+    // Receipt reads must recover expiry before a worker has run.
+    const recovered = await db.$transaction((tx) =>
+      learnerView(tx, otherLearner.actor, reviewDelivery.id),
+    );
+    expect(recovered.receipt).toMatchObject({
+      id: delayed.id,
+      outcome: "expired",
+      finishedAt: cutoff.toISOString(),
+      grading: "pending",
+      release: "unreleased",
+    });
+    expect(
+      await db.examAttempt.findUnique({ where: { id: delayed.id } }),
+    ).toMatchObject({
+      finishedAt: cutoff,
+      gradingRequiredAt: cutoff,
+      receiptDueAt: cutoff,
+    });
     const takeover = {
       ...candidate,
       action: "resume" as const,
@@ -1187,9 +1215,55 @@ test("drafts serialize quota, ownership and stale edits across membership change
       { code: "EXAM_CONFLICT" },
     );
     const submit = { ...resume, action: "submit" as const, revision: 2 };
+    // Simulate a failed commit. No notification or grading work may escape it.
+    await expect(
+      db.$transaction(async (tx) => {
+        await exam(tx, learner.actor, open.id, submit);
+        throw Error("rollback submission");
+      }),
+    ).rejects.toThrow("rollback submission");
+    expect(
+      await db.examAttempt.findUnique({ where: { id: a.id } }),
+    ).toMatchObject({
+      finishedAt: null,
+      gradingRequiredAt: null,
+      receiptDueAt: null,
+    });
+    expect(await dispatchReceipt(db, env, a.id)).toBe(false);
     const receipts = await Promise.all([runExam(submit), runExam(submit)]);
     expect(receipts[0]).toEqual(receipts[1]);
     expect(receipts[0]).toMatchObject({ outcome: "manual", id: a.id });
+    expect(receipts[0]).toMatchObject({
+      grading: "pending",
+      release: "unreleased",
+    });
+    await db.user.update({
+      where: { id: userId },
+      data: { optionalNotices: false },
+    });
+    const manualMessage = await submissionMessage(db, a.id);
+    expect(manualMessage?.text).toContain("You submitted your exam");
+    expect(manualMessage?.text).not.toMatch(
+      /Is it true|correct|score|marks|grade/i,
+    );
+    expect(manualMessage?.userId).toBe(userId);
+    expect(
+      (
+        await Promise.all([
+          dispatchReceipt(db, env, a.id),
+          dispatchReceipt(db, env, a.id),
+        ])
+      ).sort(),
+    ).toEqual([false, true]);
+    expect(
+      await db.notice.count({ where: { userId, message: { contains: a.id } } }),
+    ).toBe(1);
+    expect(
+      await db.examAttempt.findUnique({ where: { id: a.id } }),
+    ).toMatchObject({
+      receiptDueAt: null,
+      gradingRequiredAt: expect.any(Date),
+    });
     const finalTry = await runExam({ ...candidate, number: 2 });
     expect(finalTry.id).not.toBe(a.id);
     await expect(runExam({ ...candidate, number: 3 })).rejects.toMatchObject({
@@ -1219,6 +1293,49 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       runExam({ ...candidate, number: 2, action: "read" }),
     ).resolves.toMatchObject({ id: finalTry.id, outcome: "closed" });
+    expect((await submissionMessage(db, disconnected.id))?.text).toContain(
+      "Time expired",
+    );
+    expect((await submissionMessage(db, finalTry.id))?.text).toContain(
+      "instructor closed",
+    );
+    await db.membership.update({
+      where: { id: otherLearner.id },
+      data: { active: false },
+    });
+    expect(await submissionMessage(db, disconnected.id)).toBeUndefined();
+    expect(await dispatchReceipt(db, env, disconnected.id)).toBe(false);
+    expect(
+      await db.notice.count({
+        where: { message: { contains: disconnected.id } },
+      }),
+    ).toBe(0);
+    await db.membership.update({
+      where: { id: otherLearner.id },
+      data: { active: true },
+    });
+    await reconcileReceipts(db, env);
+    await reconcileReceipts(db, env);
+    expect(
+      await db.notice.count({
+        where: { userId, message: { contains: finalTry.id } },
+      }),
+    ).toBe(1);
+    expect(
+      await db.notice.count({
+        where: { message: { contains: disconnected.id } },
+      }),
+    ).toBe(0);
+    expect(
+      await db.examAttempt.count({
+        where: {
+          organizationId: org.id,
+          assignmentId: open.id,
+          gradingRequiredAt: { not: null },
+          receiptDueAt: null,
+        },
+      }),
+    ).toBe(3);
     for (const [targetId, action] of [
       [a.id, "attempt.submitted"],
       [disconnected.id, "attempt.expired"],

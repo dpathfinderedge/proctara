@@ -8,6 +8,7 @@ import {
 } from "@proctara/contracts";
 import { workspace, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied } from "../identity/errors.js";
+import { finalize } from "./finalization.js";
 import { latest, timing } from "./service.js";
 
 export async function learnerScope(tx: Tx, actor: Actor) {
@@ -32,6 +33,7 @@ const selection = {
       revision: true,
       deadline: true,
       finishedAt: true,
+      gradingRequiredAt: true,
       outcome: true,
     },
   },
@@ -48,8 +50,9 @@ const selection = {
   },
 } as const;
 async function recipient(tx: Tx, actor: Actor, id: string) {
+  const scope = await learnerScope(tx, actor);
   const row = await tx.assignmentRecipient.findFirst({
-    where: { ...(await learnerScope(tx, actor)), assignmentId: id },
+    where: { ...scope, assignmentId: id },
     select: {
       ...selection,
       assignment: {
@@ -63,7 +66,7 @@ async function recipient(tx: Tx, actor: Actor, id: string) {
     },
   });
   if (!row) throw denied();
-  return row;
+  return { ...row, scope };
 }
 type Saved = Awaited<ReturnType<typeof recipient>>;
 type Summary = Pick<Saved, "accommodations" | "attempts"> & {
@@ -86,7 +89,7 @@ function overview(row: Summary, now: Date) {
     current: active
       ? { deadline: last.deadline.toISOString(), revision: last.revision }
       : null,
-    receipt: last && !active ? receipt(last) : null,
+    receipt: last?.finishedAt ? receipt(last) : null,
     id: a.id,
     title,
     versionNumber: a.version.number,
@@ -104,8 +107,23 @@ function overview(row: Summary, now: Date) {
   });
 }
 export async function instructions(tx: Tx, actor: Actor, id: string) {
-  const row = await recipient(tx, actor, id);
+  let row = await recipient(tx, actor, id);
   const now = new Date();
+  const latestAttempt = row.attempts[0];
+  // A delayed worker must never result in a speculative receipt.
+  if (
+    latestAttempt &&
+    !latestAttempt.finishedAt &&
+    latestAttempt.deadline <= now
+  ) {
+    const { membershipId, organizationId } = row.scope;
+    await finalize(
+      tx,
+      { kind: "expired", membershipId, organizationId, assignmentId: id },
+      now,
+    );
+    row = await recipient(tx, actor, id);
+  }
   const { instructions, navigation, security, version } = row.assignment;
   return learnerInstructions.parse({
     ...overview(row, now),
@@ -172,14 +190,18 @@ export function receipt(row: {
   id: string;
   number: number;
   finishedAt: Date | null;
-  deadline: Date;
+  gradingRequiredAt: Date | null;
   outcome: string | null;
 }) {
+  if (!row.finishedAt || !row.gradingRequiredAt)
+    throw Error("Submission handoff unavailable");
   return examReceipt.parse({
+    grading: "pending",
+    release: "unreleased",
     state: "submitted",
     id: row.id,
     number: row.number,
-    finishedAt: (row.finishedAt ?? row.deadline).toISOString(),
-    outcome: row.outcome ?? "expired",
+    finishedAt: row.finishedAt.toISOString(),
+    outcome: row.outcome,
   });
 }

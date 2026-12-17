@@ -17,7 +17,8 @@ type Target =
       actorId: string;
     };
 
-// The update and audit share a statement. Replays cannot generate a second event.
+// The first finishedAt transition also schedules grading and the receipt via
+// queue_attempt_submission. Replays cannot enqueue or audit a second time.
 // Request paths already hold the workspace lock. The sweep skips busy attempts.
 export function finalize(
   tx: Pick<Tx, "$executeRaw">,

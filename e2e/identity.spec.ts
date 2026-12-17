@@ -804,8 +804,45 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await room.getByText("Questions", { exact: true }).click();
       await room.getByRole("button", { name: "Question 3, answered" }).click();
       await press("Submit exam");
+      // Lose the first successful response and recover from the persisted receipt.
+      const attemptsPath = "**/api/v1/assignments/mine/*/attempts";
+      let lost = false;
+      await student.route(attemptsPath, async (route) => {
+        if (!lost && route.request().postDataJSON().action === "submit") {
+          const response = await route.fetch();
+          expect(response.ok()).toBe(true);
+          const result = await response.json();
+          expect(result.data).toMatchObject({
+            state: "submitted",
+            grading: "pending",
+            release: "unreleased",
+          });
+          lost = true;
+          return route.abort("failed");
+        }
+        return route.continue();
+      });
       await press("Confirm submission");
+      await expect.poll(() => lost).toBe(true);
+      await room
+        .getByRole("button", { name: "Retry", exact: true })
+        .or(room.getByText("Submission received"))
+        .waitFor();
+      const retryReceipt = room.getByRole("button", {
+        name: "Retry",
+        exact: true,
+      });
+      if (await retryReceipt.isVisible()) await retryReceipt.click();
       await expect(room.getByText("Submission received")).toBeVisible();
+      await student.unroute(attemptsPath);
+      expect(
+        await verificationLink(
+          request,
+          learnerEmail.trim(),
+          "Exam submission received",
+        ),
+      ).toContain("/workspace/my-assessments/");
+
       await invited
         .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
         .first()
