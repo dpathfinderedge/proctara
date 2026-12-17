@@ -1,5 +1,8 @@
 // Loopback test boundary only. Exercise real API authorization, signed requests,
 // worker reads, scanning, transformations and attachment through the browser.
+import process from "node:process";
+import { URL } from "node:url";
+import { Buffer } from "node:buffer";
 import { createServer } from "node:http";
 if (process.env.APP_ENV !== "test") throw Error("Test only");
 const objects = new Map();
