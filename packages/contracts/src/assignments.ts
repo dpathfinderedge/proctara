@@ -126,6 +126,13 @@ const learnerWindow = z.enum(["available", "upcoming", "closed", "cancelled"]);
 export const myAssignmentsQuery = assignmentQuery.extend({
   window: z.enum(["available", "upcoming", "past"]),
 });
+export const examReceipt = z.strictObject({
+  state: z.literal("submitted"),
+  id: z.uuid(),
+  number: z.int(),
+  finishedAt: instant,
+  outcome: z.enum(["manual", "expired", "closed"]),
+});
 export const learnerAssignment = z.strictObject({
   id: z.uuid(),
   title: z.string(),
@@ -135,6 +142,9 @@ export const learnerAssignment = z.strictObject({
   durationMinutes: z.int().positive(),
   attemptLimit: z.int().positive(),
   window: learnerWindow,
+  used: z.int().nonnegative(),
+  current: z.strictObject({ revision: z.int(), deadline: instant }).nullable(),
+  receipt: examReceipt.nullable(),
 });
 export const learnerAssignments = z.strictObject({
   items: z.array(learnerAssignment),
@@ -147,3 +157,53 @@ export const learnerInstructions = learnerAssignment.extend({
   security: settings.shape.security,
   serverTime: instant,
 });
+
+const option = z.int().nonnegative();
+export const examAnswer = z.union([
+  z
+    .string()
+    .max(10000)
+    .refine((v) => !v.includes("\0") && !/[\uD800-\uDFFF]/u.test(v)),
+  z.array(option).max(50),
+]);
+const control = {
+  number: z.int().positive(),
+  clientId: z.uuid(),
+  revision: option,
+};
+export const examCommand = z.discriminatedUnion("action", [
+  z.strictObject({
+    ...control,
+    action: z.enum(["start", "resume", "read", "submit"]),
+  }),
+  z.strictObject({
+    ...control,
+    action: z.literal("save"),
+    position: option,
+    answer: examAnswer,
+  }),
+  z.strictObject({ ...control, action: z.literal("move"), position: option }),
+]);
+export const examState = z.strictObject({
+  state: z.literal("active"),
+  id: z.uuid(),
+  number: z.int(),
+  revision: option,
+  deadline: instant,
+  serverTime: instant,
+  position: option,
+  total: z.int().positive(),
+  answered: z.array(option),
+  answer: examAnswer,
+  question: z.strictObject({
+    prompt: z.string(),
+    required: z.boolean(),
+    type: z.enum(["choice", "boolean", "gap", "written"]),
+    multiple: z.boolean(),
+    options: z.array(z.string()),
+  }),
+});
+export const examResponse = z.discriminatedUnion("state", [
+  examState,
+  examReceipt,
+]);

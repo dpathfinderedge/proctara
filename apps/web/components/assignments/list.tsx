@@ -123,7 +123,7 @@ export function Assignments({ userId, organizationId }: Scope) {
                 <p>
                   {action === "cancel"
                     ? "This assignment will never open."
-                    : "This assignment will close immediately."}{" "}
+                    : "This will immediately submit all active attempts using their last saved answers."}{" "}
                   All {row.count} recipients will lose access to start. This
                   cannot be undone.
                 </p>

@@ -1,3 +1,4 @@
+import { QuestionText } from "@/components/ui/question-text";
 import { Bold, Italic, Code, Plus, X } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
@@ -281,19 +282,7 @@ export function Preview({ q, media }: { q: Question; media: React.ReactNode }) {
   return (
     <div className="grid gap-4 py-4">
       <div className="text-base whitespace-pre-wrap wrap-anywhere">
-        {q.prompt
-          .split(/(\*\*[^*\n]+\*\*|_[^_\n]+_|`[^`\n]+`)/g)
-          .map((s, i) =>
-            i % 2 === 0 ? (
-              s
-            ) : s.startsWith("**") ? (
-              <strong key={i}>{s.slice(2, -2)}</strong>
-            ) : s.startsWith("_") ? (
-              <em key={i}>{s.slice(1, -1)}</em>
-            ) : (
-              <code key={i}>{s.slice(1, -1)}</code>
-            ),
-          )}
+        <QuestionText prompt={q.prompt} />
       </div>
       {media}
       <p>

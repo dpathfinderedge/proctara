@@ -1,3 +1,4 @@
+import { finalize } from "./finalization.js";
 import { planMessages } from "./messages.js";
 import { createHash } from "node:crypto";
 import type { z } from "zod";
@@ -324,6 +325,12 @@ export async function accommodate(
       "RELEASE_CONFLICT",
       "The deadline cannot follow scheduled result release.",
     );
+  const added = extraMinutes - previous.extraMinutes;
+  await tx.$executeRaw`UPDATE "ExamAttempt"
+    SET "durationEnd"="durationEnd"+${added}*INTERVAL '1 minute',
+        "deadline"=LEAST(${deadline},"durationEnd"+${added}*INTERVAL '1 minute')
+    WHERE "organizationId"=${organizationId} AND "assignmentId"=${id} AND "membershipId"=${membershipId}
+      AND "finishedAt" IS NULL AND "deadline">clock_timestamp() AT TIME ZONE 'UTC'`;
   const updated = await tx.accommodation.create({
     data: {
       assignmentId: id,
@@ -416,6 +423,17 @@ export async function stop(
     action === "cancel" ? "assignment.cancelled" : "assignment.closed",
     id,
   );
+  if (action === "close")
+    await finalize(
+      tx,
+      {
+        kind: "closed",
+        organizationId: context.scope.organizationId,
+        assignmentId: id,
+        actorId: actor.user.id,
+      },
+      now,
+    );
   await planMessages(tx, changed, action === "cancel" ? "cancelled" : "closed");
   return present(changed);
 }

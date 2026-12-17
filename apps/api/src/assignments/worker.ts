@@ -1,3 +1,4 @@
+import { finalize } from "./finalization.js";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
 import type { PrismaClient } from "../generated/prisma/client.js";
@@ -29,6 +30,9 @@ export async function dispatch(db: PrismaClient, env: Environment, id: string) {
   });
 }
 
+export async function expireAttempts(db: PrismaClient) {
+  return finalize(db, { kind: "sweep" });
+}
 export async function startAssignmentWorker(
   db: PrismaClient,
   env: Environment,
@@ -53,6 +57,7 @@ export async function startAssignmentWorker(
         !z.strictObject({}).safeParse(job.data).success
       )
         throw Error("Invalid assignment job");
+      await expireAttempts(db);
       const due = await db.assignmentMessage.findMany({
         where: { processedAt: null, dueAt: { lte: new Date() } },
         select: { id: true },

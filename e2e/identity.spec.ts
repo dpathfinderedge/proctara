@@ -654,6 +654,66 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(
         student.getByRole("button", { name: "Run checks" }),
       ).toHaveCount(0);
+      await invited.setViewportSize({ width: 1280, height: 800 });
+      await invited
+        .getByRole("link", { name: "Assessments", exact: true })
+        .first()
+        .click();
+      await click("Version history");
+      await invited.getByRole("button", { name: /Version 1 / }).click();
+      await expect(invited.getByText(/42 min · 2 total marks/)).toBeVisible();
+      await click("Schedule this version");
+      await invited.getByLabel("Starts", { exact: true }).fill(date(-1));
+      await invited.getByLabel("Deadline", { exact: true }).fill(date(4));
+      await invited.getByRole("checkbox", { name: /Alex Morgan/ }).check();
+      await click("Review assignment");
+      await click("Confirm assignment");
+      await invited.waitForURL("**/workspace/assignments");
+      await student.goto("/workspace/my-assessments");
+      await student.getByRole("link", { name: /42 min/ }).click();
+      const press = (name: string) =>
+        student.getByRole("button", { name, exact: true }).click();
+      await press("Run checks");
+      await press("Start exam");
+      const room = student.getByRole("dialog", { name: "Assessment" });
+      const prompt = room.getByRole("heading", { level: 2 });
+      const firstPrompt = await prompt.innerText();
+      const respond = async (offline = false) => {
+        if (offline) await student.context().setOffline(true);
+        if (await room.getByLabel("Your answer").count())
+          await room.getByLabel("Your answer").fill("Assembly point");
+        else await room.locator("input").first().check();
+        if (offline) {
+          await expect(room.getByText("Unsaved changes")).toBeVisible();
+          await student.context().setOffline(false);
+        }
+        await expect(room.getByText("Answer saved")).toBeVisible();
+      };
+      await respond();
+      await student.screenshot({
+        path: info.outputPath("schedule-exam-mobile.png"),
+      });
+      await student.reload();
+      await student.getByLabel("Appearance").selectOption("light");
+      await student.setViewportSize({ width: 1280, height: 800 });
+      await press("Run checks");
+      await press("Resume exam");
+      await expect(prompt).toHaveText(firstPrompt);
+      await expect(room.getByText("Answer saved")).toBeVisible();
+      await press("Next question");
+      await expect(prompt).not.toHaveText(firstPrompt);
+      await respond(true);
+      await student.screenshot({ path: info.outputPath("schedule-exam.png") });
+      await press("Submit exam");
+      await press("Confirm submission");
+      await expect(room.getByText("Submission received")).toBeVisible();
+      await invited
+        .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
+        .first()
+        .click();
+      await click("Close assignment");
+      await click("Confirm closure");
+      await expect(invited.getByText("closed", { exact: true })).toBeVisible();
       await student.close();
       await invited.setViewportSize({ width: 1280, height: 800 });
       await invited.getByLabel("Appearance").selectOption("light");
