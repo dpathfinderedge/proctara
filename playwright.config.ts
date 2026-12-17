@@ -11,9 +11,22 @@ export default defineConfig({
   ],
   webServer: [
     {
+      command: "node e2e/storage.mjs",
+      url: "http://127.0.0.1:4199/ready",
+      env: { APP_ENV: "test" },
+    },
+    {
       command: "pnpm --filter @proctara/api start",
       url: "http://127.0.0.1:4100/api/v1/ready",
-      env: { PORT: "4100", WEB_ORIGIN: "http://127.0.0.1:3100" },
+      env: {
+        R2_ENDPOINT: "http://127.0.0.1:4199",
+        R2_BUCKET: "exam-test",
+        R2_ACCESS_KEY_ID: "test",
+        R2_SECRET_ACCESS_KEY: "test",
+        CLAMAV_HOST: "127.0.0.1",
+        PORT: "4100",
+        WEB_ORIGIN: "http://127.0.0.1:3100",
+      },
       timeout: 60000,
     },
     {

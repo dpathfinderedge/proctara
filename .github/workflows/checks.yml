@@ -29,7 +29,13 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y qpdf
       - run: pnpm test:services
       - run: pnpm exec playwright install --with-deps chromium
-      - run: |
+      - env:
+          R2_ENDPOINT: http://127.0.0.1:4199
+          R2_BUCKET: exam-test
+          R2_ACCESS_KEY_ID: test
+          R2_SECRET_ACCESS_KEY: test
+          CLAMAV_HOST: 127.0.0.1
+        run: |
           pnpm --filter @proctara/api start:worker &
           worker_pid=$!
           trap 'kill "$worker_pid" 2>/dev/null || true' EXIT

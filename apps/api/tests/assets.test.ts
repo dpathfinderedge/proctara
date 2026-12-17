@@ -176,11 +176,11 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     await expect(
       db.$transaction((tx) => beginAsset(tx, a.actor, env, request)),
     ).rejects.toMatchObject({ status: 403 });
-    const reserve = () =>
+    const reserveImage = () =>
       db.$transaction((tx) => beginAsset(tx, teacher, env, request));
-    const first = await reserve(),
-      second = await reserve(),
-      abandoned = await reserve();
+    const first = await reserveImage(),
+      second = await reserveImage(),
+      abandoned = await reserveImage();
     const save = (revision: number, ids: string[], id = draft.id) =>
       db.$transaction((tx) =>
         changeDraft(tx, teacher, id, {
