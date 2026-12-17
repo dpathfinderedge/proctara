@@ -97,7 +97,10 @@ export async function reserveAsset(
     where: {
       organizationId: m.organizationId,
       ownerId: a.user.id,
-      state: { in: ["pending", "scanning"] },
+      state:
+        input.purpose === "answer"
+          ? { in: ["pending", "scanning"] }
+          : { not: "ready" },
       sourceId: null,
       copies: { none: {} },
     },

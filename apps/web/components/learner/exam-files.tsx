@@ -1,5 +1,4 @@
 import { useState } from "react";
-import Image from "next/image";
 import { Paperclip, Upload, ShieldCheck } from "lucide-react";
 import type { z } from "zod";
 import { examUpload, type examState } from "@proctara/contracts";
@@ -18,32 +17,32 @@ export function Illustration({
   retry: () => void;
 }) {
   // Keep a loaded illustration stable through heartbeat URL rotation.
-  const [source, setSource] = useState(image.url);
-  const [failed, setFailed] = useState(false);
-  return failed ? (
+  const [loaded, setLoaded] = useState<string>();
+  const [failed, setFailed] = useState<string>();
+  const source = loaded ?? image.url;
+  return failed === source ? (
     <div role="alert">
       Illustration unavailable.{" "}
       <Button
         onClick={() => {
-          if (image.url !== source) {
-            setSource(image.url);
-            setFailed(false);
-          } else retry();
+          setFailed(undefined);
+          retry();
         }}
       >
         Retry image
       </Button>
     </div>
   ) : (
-    <Image
-      unoptimized
+    <img
       src={source}
-      width={1024}
-      height={1024}
+      onLoad={() => setLoaded(source)}
       alt={image.alt}
       referrerPolicy="no-referrer"
-      className="max-h-96 w-full rounded-xl border border-border object-contain"
-      onError={() => setFailed(true)}
+      className="mx-auto mb-5 max-h-96 max-w-full rounded-lg object-contain"
+      onError={() => {
+        setLoaded(undefined);
+        setFailed(source);
+      }}
     />
   );
 }
@@ -87,8 +86,11 @@ export function FileAnswer({
         {allowedTypes
           .map((type) => type.split("/")[1]?.toUpperCase())
           .join(", ")}{" "}
-        · Up to {maxBytesPerFile.toLocaleString()} bytes each · {maxFiles}{" "}
-        {maxFiles === 1 ? "file" : "files"} maximum
+        · Up to{" "}
+        {maxBytesPerFile % 1048576 === 0
+          ? maxBytesPerFile / 1048576 + " MiB"
+          : maxBytesPerFile.toLocaleString() + " bytes"}{" "}
+        each · {maxFiles} {maxFiles === 1 ? "file" : "files"} maximum
       </p>
       {state.files.map((file) => (
         <div

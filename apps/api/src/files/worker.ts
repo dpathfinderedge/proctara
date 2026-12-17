@@ -24,16 +24,18 @@ async function cleanImage(
     `image/${meta.format}` !== row.contentType
   )
     throw Error("Unsupported image content");
-  const clean = await decoded
-    .resize(
-      row.purpose === "answer" ? 4096 : 1024,
-      row.purpose === "answer" ? 4096 : 1024,
-      { fit: "inside", withoutEnlargement: true },
-    )
+  // Preserve the dimensions and orientation of submitted work. Remove metadata
+  // and any trailing data by decoding and re-encoding the pixels.
+  if (row.purpose === "answer") {
+    const image = decoded.autoOrient();
+    return meta.format === "jpeg"
+      ? image.jpeg({ quality: 94 }).toBuffer()
+      : image.png().toBuffer();
+  }
+  return decoded
+    .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
     .png()
     .toBuffer();
-
-  return clean;
 }
 export async function processAssets(db: PrismaClient, env: Environment) {
   if (!env.CLAMAV_HOST) return;
@@ -117,7 +119,7 @@ export async function processAssets(db: PrismaClient, env: Environment) {
             await store.write(
               assetKey(row.id, true),
               clean,
-              pdf ? "application/pdf" : "image/png",
+              row.purpose === "answer" ? row.contentType : "image/png",
             );
             const member = await tx.membership.findFirst({
               where: {

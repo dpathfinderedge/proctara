@@ -720,9 +720,22 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           await expect(room.getByText(/Scan passed/)).toBeVisible({
             timeout: 30000,
           });
+          const previousSize = student.viewportSize();
+          await student.setViewportSize({ width: 1280, height: 800 });
           await student.screenshot({
             path: info.outputPath("schedule-attachment.png"),
           });
+          await student.setViewportSize({ width: 390, height: 844 });
+          await room
+            .getByRole("button", { name: "Attach file" })
+            .scrollIntoViewIfNeeded();
+          expect(
+            await room.evaluate((el) => el.scrollWidth <= el.clientWidth),
+          ).toBe(true);
+          await student.screenshot({
+            path: info.outputPath("schedule-attachment-mobile.png"),
+          });
+          if (previousSize) await student.setViewportSize(previousSize);
           await press("Attach file");
           await expect(room.getByText("Attached and saved")).toBeVisible();
           await expect(room.getByText("Answer saved")).toBeVisible();
