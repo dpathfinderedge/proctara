@@ -1,4 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  FileAnswer,
+  Illustration,
+  transfer,
+  type FileAction,
+} from "./exam-files";
 import { QuestionNavigator } from "./question-navigator";
 import {
   Flag,
@@ -10,6 +16,7 @@ import {
 import type { z } from "zod";
 import {
   examResponse,
+  examUpload,
   type examCommand,
   type learnerInstructions,
 } from "@proctara/contracts";
@@ -164,7 +171,9 @@ export function Exam({
   const forward = item.navigation === "forward";
   const marked = r.flagged.includes(r.position);
   const last = r.position === r.total - 1;
-  const blocked = offline || !!busy || dirty || left === 0;
+  const disabled = offline || !!busy || dirty || left === 0;
+  const pendingFile = r.files.some((f) => !f.attached);
+  const blocked = disabled || pendingFile;
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -172,34 +181,70 @@ export function Exam({
     heading.current?.focus();
   }, [r.position, confirm, finished]);
   useEffect(() => {
-    if (finished || (!dirty && busy !== "save")) return;
+    if (
+      finished ||
+      (!dirty && busy !== "save" && busy !== "reserve" && !pendingFile)
+    )
+      return;
     function warn(e: BeforeUnloadEvent) {
       e.preventDefault();
       e.returnValue = true;
     }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, finished, busy]);
+  }, [dirty, finished, busy, pendingFile]);
   async function request(
-    action: "read" | "save" | "move" | "submit" | "flag",
+    action: "read" | "save" | "move" | "submit" | "flag" | FileAction,
     position = r.position,
   ) {
     if (lock.current || finished) return;
     lock.current = true;
-    setBusy(action);
+    setBusy(typeof action === "string" ? action : action.action);
     try {
       const base = { clientId, number: r.number, revision: r.revision };
-      const next = await send(
-        organizationId,
-        item.id,
-        action === "save"
-          ? { ...base, action, position, answer: draft }
-          : action === "flag"
-            ? { ...base, action, position, flagged: !marked }
-            : action === "move"
-              ? { ...base, action, position }
-              : { ...base, action },
-      );
+      let next: Result;
+      if (typeof action === "string") {
+        next = await send(
+          organizationId,
+          item.id,
+          action === "save"
+            ? { ...base, action, position, answer: draft }
+            : action === "flag"
+              ? { ...base, action, position, flagged: !marked }
+              : action === "move"
+                ? { ...base, action, position }
+                : { ...base, action },
+        );
+      } else if (action.action === "reserve") {
+        const { file } = action;
+        next = await send(organizationId, item.id, {
+          ...base,
+          position,
+          action: "reserve",
+          file: examUpload.parse({
+            fileName: file.name,
+            contentType: file.type,
+            bytes: file.size,
+          }),
+        });
+        if (next.state === "active") {
+          update(next);
+          if (!next.upload) throw Error("Upload reservation unavailable.");
+          await transfer(next.upload.url, file);
+          next = await send(organizationId, item.id, {
+            ...base,
+            revision: next.revision,
+            position,
+            action: "scan",
+            assetId: next.upload.id,
+          });
+        }
+      } else
+        next = await send(organizationId, item.id, {
+          ...base,
+          position,
+          ...action,
+        });
       if (next.state === "submitted") {
         finish(next);
         return;
@@ -239,7 +284,9 @@ export function Exam({
       tick(remaining);
       if (
         remaining
-          ? remaining % 15 === 0
+          ? remaining %
+              (r.files.some((f) => f.state === "scanning") ? 3 : 15) ===
+            0
           : !checkedExpiry ||
             Math.floor((performance.now() - start) / 1000) % 5 === 0
       )
@@ -386,26 +433,45 @@ export function Exam({
                   <legend className="mb-3 text-xs font-semibold text-primary">
                     {r.question.required ? "Required" : "Optional"}
                   </legend>
-                  <Answer
-                    question={r.question}
-                    value={draft}
-                    onChange={change}
-                  />
+                  {r.question.image && (
+                    <Illustration
+                      key={r.position}
+                      image={r.question.image}
+                      retry={() => request("read")}
+                    />
+                  )}
+                  {r.question.type === "file" ? (
+                    <FileAnswer
+                      key={r.position}
+                      state={r}
+                      disabled={disabled}
+                      run={request}
+                      busy={busy}
+                    />
+                  ) : (
+                    <Answer
+                      question={r.question}
+                      value={draft}
+                      onChange={change}
+                    />
+                  )}
                 </fieldset>
               )}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
                 <span role="status" className="text-sm text-muted-foreground">
                   {!left
                     ? "Checking deadline…"
-                    : dirty
-                      ? error || offline
-                        ? "Unsaved changes"
-                        : busy === "save"
-                          ? "Saving…"
-                          : "Save pending"
-                      : r.answered.includes(r.position)
-                        ? "Answer saved"
-                        : "No answer"}
+                    : pendingFile
+                      ? "Upload not attached"
+                      : dirty
+                        ? error || offline
+                          ? "Unsaved changes"
+                          : busy === "save"
+                            ? "Saving…"
+                            : "Save pending"
+                        : r.answered.includes(r.position)
+                          ? "Answer saved"
+                          : "No answer"}
                 </span>
                 <div className="flex flex-wrap gap-2">
                   {confirm ? (

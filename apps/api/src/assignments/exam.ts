@@ -1,3 +1,6 @@
+import type { Environment } from "../config.js";
+import { storage } from "../files/storage.js";
+import { imageFor, answerFiles, changeFile, mediaEnv } from "./exam-files.js";
 import { finalize } from "./finalization.js";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
@@ -16,8 +19,11 @@ const questions = publicationQuestions(fileLimits);
 const sequence = z.array(
   z.object({ index: z.int(), options: z.array(z.int()) }),
 );
-const answers = z.record(z.string(), examAnswer);
-type Answer = z.infer<typeof examAnswer>;
+const answers = z.record(
+  z.string(),
+  z.union([examAnswer, z.array(z.uuid()).min(1).max(3)]),
+);
+type Answer = z.infer<typeof examAnswer> | string[];
 type Command = z.infer<typeof examCommand>;
 function conflict(
   message = "This attempt changed. Return to instructions and resume.",
@@ -51,6 +57,7 @@ export async function exam(
   actor: Actor,
   assignmentId: string,
   input: Command,
+  env?: Environment,
 ) {
   // Workspace lock orders eligibility changes, admissions, saves and instructor closure.
   const { organizationId, membershipId } = await learnerScope(tx, actor);
@@ -86,15 +93,15 @@ export async function exam(
     conflict("Another window controls this attempt. Resume from instructions.");
   const { version } = await tx.assignment.findUniqueOrThrow({
     where: { id: assignmentId, organizationId },
-    select: { version: { select: { questions: true, settings: true } } },
+    select: {
+      version: { select: { questions: true, settings: true, draftId: true } },
+    },
   });
   const items = questions.parse(version.questions);
   const settings = draftSettings.parse(version.settings);
   if (!row) {
     if (items.some((q) => q.image || q.type === "file"))
-      conflict(
-        "This version needs private files. Entry is unavailable and no attempt was used.",
-      );
+      storage(mediaEnv(env)).close();
     const layout = order(items.length, settings.shuffleQuestions).map(
       (index) => {
         const q = required(items[index]);
@@ -131,6 +138,8 @@ export async function exam(
   }
   const layout = sequence.parse(row.sequence);
   const saved = answers.parse(row.answers);
+  const sourceAt = (position: number) =>
+    required(items[required(layout[position]).index]);
   const questionAt = (position: number) => {
     const slot = required(layout[position]);
     const q = required(items[slot.index]);
@@ -146,10 +155,34 @@ export async function exam(
       required: q.required,
       options,
       multiple: q.type === "choice" && q.multiple,
+      ...(q.type === "file"
+        ? {
+            limits: {
+              maxFiles: q.maxFiles,
+              maxBytesPerFile: q.maxBytesPerFile,
+              allowedTypes: q.allowedTypes,
+            },
+          }
+        : {}),
     };
   };
   const { position, revision, id } = row;
   const current = questionAt(position);
+  const fileScope = (position: number) => ({
+    organizationId,
+    ownerId: actor.user.id,
+    attemptId: id,
+    position,
+  });
+  let upload: { id: string; url: string } | undefined;
+  if (
+    current.type === "file" &&
+    (input.action === "move" || input.action === "submit")
+  ) {
+    const files = await answerFiles(tx, fileScope(position));
+    if (files.some((f) => !f.attached))
+      conflict("Attach or discard pending uploads before continuing.");
+  }
   const missingRequired = () =>
     layout.flatMap((slot, i) =>
       required(items[slot.index]).required && !present(saved[i]) ? [i] : [],
@@ -170,7 +203,28 @@ export async function exam(
           row.flagged.includes(position) === input.flagged));
     if (revision !== input.revision && !retry) conflict();
     const increment = { revision: { increment: 1 } };
-    if (input.action === "resume") {
+    if ("file" in input || "assetId" in input) {
+      if (!current.limits) throw denied();
+      upload = await changeFile(
+        tx,
+        actor,
+        mediaEnv(env),
+        fileScope(position),
+        current.limits,
+        input,
+      );
+      const attached = (await answerFiles(tx, fileScope(position)))
+        .filter((f) => f.attached)
+        .map((f) => f.id);
+      if (attached.length) saved[position] = attached;
+      else delete saved[position];
+      if (row.deadline <= new Date())
+        conflict("Time has expired. Check your submission receipt.");
+      row = await tx.examAttempt.update({
+        where: { id },
+        data: { ...increment, answers: saved },
+      });
+    } else if (input.action === "resume") {
       row = await tx.examAttempt.update({
         where: { id },
         data: { ...increment, ...owner },
@@ -179,6 +233,7 @@ export async function exam(
     } else if (input.action === "save" && !retry) {
       const a = input.answer;
       if (
+        current.type === "file" ||
         input.position !== position ||
         (typeof a === "string"
           ? current.options.length > 0 ||
@@ -237,6 +292,20 @@ export async function exam(
   }
   // Display indexes only. Never copy private fields or instructor-defined option IDs.
   const question = questionAt(row.position);
+  const source = sourceAt(row.position);
+  const image = source.image
+    ? await imageFor(
+        tx,
+        mediaEnv(env),
+        organizationId,
+        version.draftId,
+        source.image,
+      )
+    : undefined;
+  const files =
+    source.type === "file"
+      ? await answerFiles(tx, fileScope(row.position))
+      : [];
   return examState.parse({
     state: "active",
     id,
@@ -248,8 +317,13 @@ export async function exam(
     total: layout.length,
     flagged: row.flagged,
     missingRequired: info.navigation === "free" ? missingRequired() : [],
-    question,
-    answer: saved[row.position] ?? (question.options.length ? [] : ""),
+    question: { ...question, image },
+    files,
+    upload,
+    answer:
+      source.type === "file"
+        ? ""
+        : (saved[row.position] ?? (question.options.length ? [] : "")),
     answered: Object.keys(saved)
       .filter((k) => present(saved[k]))
       .map(Number),

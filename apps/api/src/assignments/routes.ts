@@ -23,9 +23,10 @@ import {
 import { candidates, editAssignment } from "./edits.js";
 import { mine, instructions } from "./learner.js";
 import { exam } from "./exam.js";
-export function registerAssignments(route: Register) {
+import type { Environment } from "../config.js";
+export function registerAssignments(route: Register, env: Environment) {
   route("post", "/assignments/mine/:id/attempts", (tx, a, r) =>
-    exam(tx, a, z.uuid().parse(r.params.id), examCommand.parse(r.body)),
+    exam(tx, a, z.uuid().parse(r.params.id), examCommand.parse(r.body), env),
   );
   route("get", "/assignments/mine", (tx, a, r) =>
     mine(tx, a, myAssignmentsQuery.parse(r.query)),

@@ -14,6 +14,12 @@ Private PNG/JPEG uploads require the R2 settings and ClamAV host shown in `.env.
 
 M01 supplies the Next.js web application, Express API, and independent BullMQ worker. The public status page reads API readiness on the server. Development shell previews contain layout examples only.
 
+## Exam files
+
+Install qpdf 11 or newer on the worker and on machines running service tests. Set `QPDF_PATH` to the executable if it is outside PATH. The worker checks document structure and rejects encrypted or interactive PDFs. ClamAV must be healthy for all uploads. A learner must attach each validated file before time expires. Expiry and instructor closure include only attached files. The API signs reads for published question images only while the learner controls the active attempt.
+
+For Playwright, use the isolated worker environment below with `CLAMAV_HOST=127.0.0.1`, `R2_ENDPOINT=http://127.0.0.1:4199`, `R2_BUCKET=exam-test`, `R2_ACCESS_KEY_ID=test` and `R2_SECRET_ACCESS_KEY=test`. Playwright starts a loopback object storage fixture. Keep these test overrides out of the development environment.
+
 ## Local setup
 
 Use the Node version in `.node-version`, pnpm from the root `packageManager` field, and Docker Compose v2. From the repository root:

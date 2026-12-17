@@ -171,6 +171,17 @@ const control = {
   clientId: z.uuid(),
   revision: option,
 };
+const fileType = z.enum(["image/png", "image/jpeg", "application/pdf"]);
+export const examUpload = z.strictObject({
+  contentType: fileType,
+  bytes: z.int().positive().max(5242880),
+  fileName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(180)
+    .regex(/^[^/\\\p{Cc}\p{Cf}\p{Cs}]+$/u),
+});
 export const examCommand = z.discriminatedUnion("action", [
   z.strictObject({
     ...control,
@@ -188,6 +199,18 @@ export const examCommand = z.discriminatedUnion("action", [
     position: option,
     flagged: z.boolean(),
   }),
+  z.strictObject({
+    ...control,
+    position: option,
+    action: z.literal("reserve"),
+    file: examUpload,
+  }),
+  z.strictObject({
+    ...control,
+    position: option,
+    action: z.enum(["scan", "attach", "discard"]),
+    assetId: z.uuid(),
+  }),
   z.strictObject({ ...control, action: z.literal("move"), position: option }),
 ]);
 export const examState = z.strictObject({
@@ -202,11 +225,29 @@ export const examState = z.strictObject({
   answered: z.array(option),
   flagged: z.array(option),
   missingRequired: z.array(option),
+  upload: z.strictObject({ id: z.uuid(), url: z.url() }).optional(),
+  files: z
+    .array(
+      examUpload.extend({
+        id: z.uuid(),
+        attached: z.boolean(),
+        state: z.enum(["pending", "scanning", "ready", "rejected"]),
+      }),
+    )
+    .default([]),
   answer: examAnswer,
   question: z.strictObject({
     prompt: z.string(),
     required: z.boolean(),
-    type: z.enum(["choice", "boolean", "gap", "written"]),
+    type: z.enum(["choice", "boolean", "gap", "written", "file"]),
+    image: z.strictObject({ alt: z.string(), url: z.url() }).optional(),
+    limits: z
+      .strictObject({
+        allowedTypes: z.array(fileType),
+        maxFiles: z.int().positive(),
+        maxBytesPerFile: z.int().positive(),
+      })
+      .optional(),
     multiple: z.boolean(),
     options: z.array(z.string()),
   }),

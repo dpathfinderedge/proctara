@@ -1,3 +1,5 @@
+import { exam } from "../src/assignments/exam.js";
+import { validatePdf } from "../src/files/pdf.js";
 import { duplicateDraft } from "../src/assessments/drafts.js";
 import { publish } from "../src/assessments/versions.js";
 import { randomUUID } from "node:crypto";
@@ -174,11 +176,11 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     await expect(
       db.$transaction((tx) => beginAsset(tx, a.actor, env, request)),
     ).rejects.toMatchObject({ status: 403 });
-    const reserve = () =>
+    const reserveImage = () =>
       db.$transaction((tx) => beginAsset(tx, teacher, env, request));
-    const first = await reserve(),
-      second = await reserve(),
-      abandoned = await reserve();
+    const first = await reserveImage(),
+      second = await reserveImage(),
+      abandoned = await reserveImage();
     const save = (revision: number, ids: string[], id = draft.id) =>
       db.$transaction((tx) =>
         changeDraft(tx, teacher, id, {
@@ -295,8 +297,29 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       assetStatus(tx, teacher, env, pinned.id, true),
     );
     await processAssets(db, env);
-    await save(1, [pinned.id], other.id);
-    await db.$transaction((tx) => publish(tx, teacher, other.id, 2));
+    await db.$transaction((tx) =>
+      changeDraft(tx, teacher, other.id, {
+        action: "questions",
+        input: {
+          revision: 1,
+          questions: [
+            {
+              type: "file",
+              prompt: "Upload your drawing",
+              required: true,
+              marks: 2,
+              image: { id: pinned.id, alt: "Reference drawing" },
+              allowedTypes: ["image/png", "application/pdf"],
+              maxFiles: 1,
+              maxBytesPerFile: 4096,
+            },
+          ],
+        },
+      }),
+    );
+    const version = await db.$transaction((tx) =>
+      publish(tx, teacher, other.id, 2),
+    );
     await save(2, [], other.id);
     await db.$transaction((tx) =>
       changeDraft(tx, teacher, other.id, { action: "archive", revision: 3 }),
@@ -313,7 +336,188 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     await expect(
       db.privateAsset.delete({ where: { id: pinned.id } }),
     ).rejects.toThrow(/immutable/);
+    const student = await owner();
+    const organizationId = a.org.id;
+    const learner = { ...student.actor, activeOrganizationId: organizationId };
+    const member = await db.membership.create({
+      data: { organizationId, userId: learner.user.id, role: "learner" },
+    });
+    const assignment = await db.assignment.create({
+      data: {
+        id: randomUUID(),
+        organizationId,
+        versionId: version.id,
+        startsAt: new Date(Date.now() - 10000),
+        endsAt: new Date(Date.now() + 3600000),
+        attemptLimit: 1,
+        instructions: "",
+        security: "standard",
+        navigation: "free",
+        release: "manual",
+        reviewHash: randomUUID(),
+      },
+    });
+    await db.assignmentRecipient.create({
+      data: {
+        organizationId,
+        assignmentId: assignment.id,
+        membershipId: member.id,
+      },
+    });
+    const command = (input: Parameters<typeof exam>[3]) =>
+      db.$transaction((tx) => exam(tx, learner, assignment.id, input, env));
+    const control = {
+      clientId: randomUUID(),
+      revision: 0,
+      number: 1,
+      position: 0,
+    };
+    const start = await command({ ...control, action: "start" });
+    expect(start).toMatchObject({
+      state: "active",
+      question: {
+        type: "file",
+        image: {
+          alt: "Reference drawing",
+          url: "https://storage.example.test/authorized",
+        },
+        limits: { maxFiles: 1 },
+      },
+      files: [],
+    });
+    expect(JSON.stringify(start)).not.toContain(pinned.id);
+    await expect(
+      db.$transaction((tx) => assetStatus(tx, learner, env, pinned.id)),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      command({ ...control, action: "save", answer: "forged" }),
+    ).rejects.toMatchObject({ status: 409 });
+    const file = {
+      contentType: "image/png" as const,
+      bytes: image.length,
+      fileName: "solution.png",
+    };
+    const reserve = { ...control, action: "reserve" as const, file };
+    for (const invalid of [
+      { ...file, bytes: 4097 },
+      { ...file, contentType: "image/jpeg" as const },
+    ]) {
+      await expect(
+        command({ ...reserve, file: invalid }),
+      ).rejects.toMatchObject({ status: 409 });
+    }
+    const reserved = await command(reserve);
+    if (reserved.state !== "active" || !reserved.upload)
+      throw Error("Reservation missing");
+    const assetId = reserved.upload.id;
+    const task = { ...control, assetId, revision: 1 };
+    await expect(command({ ...reserve, revision: 1 })).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(
+      command({ ...task, action: "attach", assetId: pinned.id }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(command({ ...task, action: "attach" })).rejects.toMatchObject({
+      status: 409,
+    });
+    objects.set(assetKey(assetId), image);
+    await command({ ...task, action: "scan" });
+    await processAssets(db, env);
+    await expect(
+      command({ ...control, action: "read" }),
+    ).resolves.toMatchObject({
+      files: [{ state: "ready", attached: false }],
+      answered: [],
+    });
+    await expect(
+      command({ ...control, revision: 2, action: "submit" }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      command({ ...task, revision: 2, action: "attach" }),
+    ).resolves.toMatchObject({ files: [{ attached: true }], answered: [0] });
+    await expect(
+      db.$transaction((tx) => assetStatus(tx, learner, env, assetId)),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      db.$transaction((tx) => deleteAsset(tx, learner, assetId)),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      command({ ...task, action: "discard", revision: 3 }),
+    ).resolves.toMatchObject({ files: [], answered: [] });
+    const pdf = testDocument();
+    await expect(
+      validatePdf(testDocument("/OpenAction << /S /JavaScript /JS (test) >>")),
+    ).rejects.toThrow("Interactive PDF");
+    const response = await command({
+      ...reserve,
+      revision: 4,
+      file: {
+        fileName: "work.pdf",
+        bytes: pdf.length,
+        contentType: "application/pdf",
+      },
+    });
+    if (response.state !== "active" || !response.upload)
+      throw Error("Missing PDF reservation");
+    const documentId = response.upload.id;
+    objects.set(assetKey(documentId), pdf);
+    await command({
+      ...task,
+      revision: 5,
+      action: "scan",
+      assetId: documentId,
+    });
+    await processAssets(db, env);
+    await command({
+      ...task,
+      revision: 6,
+      action: "attach",
+      assetId: documentId,
+    });
+    const receipt = await command({
+      ...control,
+      revision: 7,
+      action: "submit",
+    });
+    expect(receipt).toMatchObject({ state: "submitted" });
+    expect(receipt).not.toHaveProperty("files");
+    await expect(
+      command({ ...task, action: "discard", assetId: documentId, revision: 7 }),
+    ).resolves.toEqual(receipt);
+    await db.privateAsset.updateMany({
+      where: { attemptId: start.id },
+      data: { expiresAt: new Date(0) },
+    });
+    await processAssets(db, env);
+    expect(objects.has(assetKey(assetId, true))).toBe(false);
+    expect(objects.get(assetKey(documentId, true))).toEqual(pdf);
+    expect(
+      await db.examAttempt.findUnique({ where: { id: start.id } }),
+    ).toMatchObject({ answers: { "0": [documentId] } });
   } finally {
     await deps.close();
   }
 }, 30000);
+
+function testDocument(extra = "") {
+  let body = "%PDF-1.4\n";
+  const offsets = [];
+  for (const dict of [
+    "/Type /Catalog /Pages 2 0 R " + extra,
+    "/Type /Pages /Kids [3 0 R] /Count 1",
+    "/Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >>",
+  ]) {
+    offsets.push(body.length);
+    body += offsets.length + " 0 obj\n<< " + dict + " >>\nendobj\n";
+  }
+  const start = body.length;
+  body += "xref\n0 4\n0000000000 65535 f \n";
+  for (const offset of offsets)
+    body += String(offset).padStart(10, "0") + " 00000 n \n";
+  return Buffer.from(
+    body +
+      "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n" +
+      start +
+      "\n%%EOF\n",
+  );
+}

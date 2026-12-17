@@ -1,3 +1,4 @@
+import { validatePdf } from "./pdf.js";
 import { Queue, Worker } from "bullmq";
 import sharp from "sharp";
 import type { PrismaClient } from "../generated/prisma/client.js";
@@ -8,6 +9,34 @@ import { storage } from "./storage.js";
 import { assetKey } from "./assets.js";
 import { scanImage } from "./scanner.js";
 
+async function cleanImage(
+  bytes: Buffer,
+  row: { contentType: string; purpose: string },
+) {
+  const decoded = sharp(bytes, {
+    limitInputPixels: 16000000,
+    failOn: "warning",
+  });
+  const meta = await decoded.metadata();
+  if (
+    (meta.format !== "png" && meta.format !== "jpeg") ||
+    (meta.pages ?? 1) !== 1 ||
+    `image/${meta.format}` !== row.contentType
+  )
+    throw Error("Unsupported image content");
+  // Preserve the dimensions and orientation of submitted work. Remove metadata
+  // and any trailing data by decoding and re-encoding the pixels.
+  if (row.purpose === "answer") {
+    const image = decoded.autoOrient();
+    return meta.format === "jpeg"
+      ? image.jpeg({ quality: 94 }).toBuffer()
+      : image.png().toBuffer();
+  }
+  return decoded
+    .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+    .png()
+    .toBuffer();
+}
 export async function processAssets(db: PrismaClient, env: Environment) {
   if (!env.CLAMAV_HOST) return;
   const host = env.CLAMAV_HOST,
@@ -19,7 +48,7 @@ export async function processAssets(db: PrismaClient, env: Environment) {
           { state: "scanning" },
           {
             state: "ready",
-            purpose: "question",
+            purpose: { in: ["question", "answer"] },
             attached: false,
             copies: { none: {} },
             expiresAt: { lt: new Date() },
@@ -43,7 +72,11 @@ export async function processAssets(db: PrismaClient, env: Environment) {
       try {
         await db.$transaction(
           async (tx) => {
-            await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${candidate.organizationId} FOR UPDATE`;
+            // Scans for answers must not lock all exam saves in this organization.
+            if (candidate.purpose === "answer")
+              await tx.$queryRaw`SELECT id FROM "PrivateAsset" WHERE id=${candidate.id} FOR UPDATE`;
+            else
+              await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${candidate.organizationId} FOR UPDATE`;
             const row = await tx.privateAsset.findUnique({
               where: { id: candidate.id },
               include: { copies: { select: { id: true }, take: 1 } },
@@ -52,7 +85,7 @@ export async function processAssets(db: PrismaClient, env: Environment) {
             if (
               row.copies.length > 0 ||
               (row.state === "ready" &&
-                (row.purpose !== "question" || row.attached))
+                (!["question", "answer"].includes(row.purpose) || row.attached))
             ) {
               if (!row.quarantineCleaned && row.expiresAt < new Date()) {
                 await store.remove(assetKey(row.id));
@@ -76,25 +109,18 @@ export async function processAssets(db: PrismaClient, env: Environment) {
             if (row.state !== "scanning") return;
             const bytes = await store.read(assetKey(row.id), row.uploadBytes);
             await scanImage(bytes, host, env.CLAMAV_PORT);
-            const decoded = sharp(bytes, {
-              limitInputPixels: 16000000,
-              failOn: "warning",
-            });
-            const meta = await decoded.metadata();
-            if (
-              (meta.format !== "png" && meta.format !== "jpeg") ||
-              (meta.pages ?? 1) !== 1 ||
-              `image/${meta.format}` !== row.contentType
-            )
-              throw Error("Unsupported image content");
-            const clean = await decoded
-              .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
-              .png()
-              .toBuffer();
+            const pdf =
+              row.purpose === "answer" && row.contentType === "application/pdf";
+            if (pdf) await validatePdf(bytes, env.QPDF_PATH);
+            const clean = pdf ? bytes : await cleanImage(bytes, row);
             // Reservation is the maximum permitted final size; encoding must not bypass quota accounting.
             if (clean.length > row.bytes)
               throw Error("Encoded image exceeds reserved size");
-            await store.write(assetKey(row.id, true), clean);
+            await store.write(
+              assetKey(row.id, true),
+              clean,
+              row.purpose === "answer" ? row.contentType : "image/png",
+            );
             const member = await tx.membership.findFirst({
               where: {
                 organizationId: row.organizationId,
@@ -110,10 +136,27 @@ export async function processAssets(db: PrismaClient, env: Environment) {
                     }
                   : {}),
                 ...(row.purpose === "logo" ? { role: "admin" } : {}),
+                ...(row.purpose === "answer"
+                  ? {
+                      role: "learner" as const,
+                      deliveries: {
+                        some: {
+                          removedAt: null,
+                          attempts: {
+                            some: {
+                              id: row.attemptId ?? "",
+                              finishedAt: null,
+                              deadline: { gt: new Date() },
+                            },
+                          },
+                        },
+                      },
+                    }
+                  : {}),
               },
             });
             if (!member) throw Error("Upload permission revoked");
-            if (row.purpose !== "question")
+            if (row.purpose === "avatar" || row.purpose === "logo")
               await tx.privateAsset.updateMany({
                 where: {
                   organizationId: row.organizationId,

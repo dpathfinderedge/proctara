@@ -442,6 +442,21 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         .getByLabel(/Accepted answers/)
         .fill("Assembly point\nMeeting point");
       await click("Move up");
+      await click("Add question");
+      await invited.getByLabel("Question type").selectOption("file");
+      await invited
+        .getByLabel("Question prompt")
+        .fill("Upload your evacuation plan.");
+      await invited.getByRole("checkbox", { name: "PNG" }).check();
+      await invited.getByLabel("Attach image").setInputFiles({
+        name: "reference.png",
+        mimeType: "image/png",
+        buffer: png,
+      });
+      await invited.getByLabel("Image description").fill("Reference plan");
+      await expect(
+        invited.getByRole("img", { name: "Reference plan" }),
+      ).toBeVisible({ timeout: 30000 });
       await click("Save questions");
       await expect(invited.getByText("Revision 3 · Saved")).toBeVisible();
       await click("Back to drafts");
@@ -486,9 +501,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await click("Confirm publication");
       await expect(invited.getByText("Published version 2.")).toBeVisible();
       await click("Version history");
-      await expect(invited.getByText(/45 min · 2 total marks/)).toBeVisible();
+      await expect(invited.getByText(/45 min · 3 total marks/)).toBeVisible();
       await invited.getByRole("button", { name: /Version 1 / }).click();
-      await expect(invited.getByText(/42 min · 2 total marks/)).toBeVisible();
+      await expect(invited.getByText(/42 min · 3 total marks/)).toBeVisible();
       await click("Next question");
       await expect(invited.getByText("Evacuation plan")).toBeVisible();
       await invited.screenshot({
@@ -661,7 +676,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         .click();
       await click("Version history");
       await invited.getByRole("button", { name: /Version 1 / }).click();
-      await expect(invited.getByText(/42 min · 2 total marks/)).toBeVisible();
+      await expect(invited.getByText(/42 min · 3 total marks/)).toBeVisible();
       await click("Schedule this version");
       await invited.getByLabel("Starts", { exact: true }).fill(date(-1));
       await invited.getByLabel("Deadline", { exact: true }).fill(date(4));
@@ -678,7 +693,55 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       const room = student.getByRole("dialog", { name: "Assessment" });
       const prompt = room.getByRole("heading", { level: 2 });
       const firstPrompt = await prompt.innerText();
+      let testedOffline = false;
       const respond = async (offline = false) => {
+        const picker = room.locator('input[type="file"]');
+        if (await picker.count()) {
+          await expect
+            .poll(() =>
+              room
+                .getByRole("img", { name: "Reference plan" })
+                .evaluate(
+                  (el) => el instanceof HTMLImageElement && el.naturalWidth > 0,
+                ),
+            )
+            .toBe(true);
+          await picker.setInputFiles({
+            name: "wrong.txt",
+            mimeType: "text/plain",
+            buffer: Buffer.from("bad"),
+          });
+          await expect(room.getByText(/Choose a permitted/)).toBeVisible();
+          await picker.setInputFiles({
+            name: "plan.png",
+            mimeType: "image/png",
+            buffer: png,
+          });
+          await expect(room.getByText(/Scan passed/)).toBeVisible({
+            timeout: 30000,
+          });
+          const previousSize = student.viewportSize();
+          await student.setViewportSize({ width: 1280, height: 800 });
+          await student.screenshot({
+            path: info.outputPath("schedule-attachment.png"),
+          });
+          await student.setViewportSize({ width: 390, height: 844 });
+          await room
+            .getByRole("button", { name: "Attach file" })
+            .scrollIntoViewIfNeeded();
+          expect(
+            await room.evaluate((el) => el.scrollWidth <= el.clientWidth),
+          ).toBe(true);
+          await student.screenshot({
+            path: info.outputPath("schedule-attachment-mobile.png"),
+          });
+          if (previousSize) await student.setViewportSize(previousSize);
+          await press("Attach file");
+          await expect(room.getByText("Attached and saved")).toBeVisible();
+          await expect(room.getByText("Answer saved")).toBeVisible();
+          return;
+        }
+        if (offline) testedOffline = true;
         if (offline) await student.context().setOffline(true);
         if (await room.getByLabel("Your answer").count())
           await room.getByLabel("Your answer").fill("Assembly point");
@@ -720,6 +783,11 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await press("Next question");
       await expect(prompt).not.toHaveText(firstPrompt);
       await respond(true);
+      const secondPrompt = await prompt.innerText();
+      await press("Next question");
+      await expect(prompt).not.toHaveText(secondPrompt);
+      await respond(!testedOffline);
+      expect(testedOffline).toBe(true);
       await student.screenshot({ path: info.outputPath("schedule-exam.png") });
       await press("Submit exam");
       await expect(flagged).toBeEnabled();
@@ -734,7 +802,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         room.getByRole("button", { name: "Flag for review" }),
       ).toBeVisible();
       await room.getByText("Questions", { exact: true }).click();
-      await room.getByRole("button", { name: "Question 2, answered" }).click();
+      await room.getByRole("button", { name: "Question 3, answered" }).click();
       await press("Submit exam");
       await press("Confirm submission");
       await expect(room.getByText("Submission received")).toBeVisible();
@@ -804,7 +872,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await click("Induction");
       await click("Draw from collection");
       await expect(
-        invited.getByRole("heading", { name: "Question 4", exact: true }),
+        invited.getByRole("heading", { name: "Question 5", exact: true }),
       ).toBeVisible();
       await click("Save questions");
       await expect(invited.getByText("Revision 2 · Saved")).toBeVisible();

@@ -136,7 +136,7 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
     });
   }
   registerOrganizationRoutes(route);
-  registerAssignments(route);
+  registerAssignments(route, env);
   registerDraftRoutes(route);
   registerBankRoutes(route);
   route("post", "/assets", (tx, a, req) =>
