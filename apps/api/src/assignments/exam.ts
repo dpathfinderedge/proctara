@@ -150,6 +150,10 @@ export async function exam(
   };
   const { position, revision, id } = row;
   const current = questionAt(position);
+  const missingRequired = () =>
+    layout.flatMap((slot, i) =>
+      required(items[slot.index]).required && !present(saved[i]) ? [i] : [],
+    );
   const now = new Date();
   if (row.deadline <= now) {
     await finalize(tx, { kind: "expired", ...scope }, now);
@@ -157,10 +161,13 @@ export async function exam(
   }
   if (input.action !== "read" && input.action !== "start") {
     const retry =
-      input.action === "save" &&
-      input.position === position &&
       revision === input.revision + 1 &&
-      JSON.stringify(input.answer) === JSON.stringify(saved[position]);
+      ((input.action === "save" &&
+        input.position === position &&
+        JSON.stringify(input.answer) === JSON.stringify(saved[position])) ||
+        (input.action === "flag" &&
+          input.position === position &&
+          row.flagged.includes(position) === input.flagged));
     if (revision !== input.revision && !retry) conflict();
     const increment = { revision: { increment: 1 } };
     if (input.action === "resume") {
@@ -187,6 +194,20 @@ export async function exam(
         where: { id },
         data: { ...increment, answers: saved },
       });
+    } else if (input.action === "flag") {
+      if (info.navigation !== "free" || input.position !== position)
+        conflict(
+          "You can only flag the current question in a free navigation exam.",
+        );
+      if (row.flagged.includes(position) !== input.flagged) {
+        const flagged = input.flagged
+          ? [...row.flagged, position].sort((a, b) => a - b)
+          : row.flagged.filter((i) => i !== position);
+        row = await tx.examAttempt.update({
+          where: { id },
+          data: { ...increment, flagged },
+        });
+      }
     } else if (input.action === "move") {
       if (
         input.position >= layout.length ||
@@ -200,12 +221,7 @@ export async function exam(
         data: { ...increment, position: input.position },
       });
     } else if (input.action === "submit") {
-      if (
-        layout.some(
-          (slot, i) =>
-            required(items[slot.index]).required && !present(saved[i]),
-        )
-      )
+      if (missingRequired().length)
         conflict("Answer every required question before submitting.");
       await finalize(
         tx,
@@ -230,6 +246,8 @@ export async function exam(
     serverTime: new Date().toISOString(),
     position: row.position,
     total: layout.length,
+    flagged: row.flagged,
+    missingRequired: info.navigation === "free" ? missingRequired() : [],
     question,
     answer: saved[row.position] ?? (question.options.length ? [] : ""),
     answered: Object.keys(saved)

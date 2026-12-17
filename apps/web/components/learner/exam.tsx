@@ -1,5 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Clock3, CheckCircle2, ArrowRight, ArrowLeft } from "lucide-react";
+import { QuestionNavigator } from "./question-navigator";
+import {
+  Flag,
+  Clock3,
+  CheckCircle2,
+  ArrowRight,
+  ArrowLeft,
+} from "lucide-react";
 import type { z } from "zod";
 import {
   examResponse,
@@ -155,6 +162,7 @@ export function Exam({
   const heading = useRef<HTMLHeadingElement>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(r.answer);
   const forward = item.navigation === "forward";
+  const marked = r.flagged.includes(r.position);
   const last = r.position === r.total - 1;
   const blocked = offline || !!busy || dirty || left === 0;
   useEffect(() => {
@@ -173,7 +181,7 @@ export function Exam({
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, finished, busy]);
   async function request(
-    action: "read" | "save" | "move" | "submit",
+    action: "read" | "save" | "move" | "submit" | "flag",
     position = r.position,
   ) {
     if (lock.current || finished) return;
@@ -186,9 +194,11 @@ export function Exam({
         item.id,
         action === "save"
           ? { ...base, action, position, answer: draft }
-          : action === "move"
-            ? { ...base, action, position }
-            : { ...base, action },
+          : action === "flag"
+            ? { ...base, action, position, flagged: !marked }
+            : action === "move"
+              ? { ...base, action, position }
+              : { ...base, action },
       );
       if (next.state === "submitted") {
         finish(next);
@@ -293,19 +303,49 @@ export function Exam({
           </>
         ) : (
           <>
-            <div className="flex items-center justify-between gap-3 text-sm font-medium">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
               <span>
                 Question {r.position + 1} of {r.total}
               </span>
-              <span className="text-muted-foreground">
-                {r.answered.length} answered
-              </span>
+              {!forward && !confirm ? (
+                <Button
+                  aria-pressed={marked}
+                  disabled={blocked}
+                  variant={marked ? "secondary" : "ghost"}
+                  className="px-2"
+                  onClick={() => request("flag")}
+                >
+                  <Flag
+                    size={16}
+                    aria-hidden
+                    className={marked ? "fill-primary text-primary" : ""}
+                  />
+                  {busy === "flag"
+                    ? "Updating…"
+                    : marked
+                      ? "Remove flag"
+                      : "Flag for review"}
+                </Button>
+              ) : (
+                <span>{r.answered.length} answered</span>
+              )}
             </div>
             <progress
               className="h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
               aria-label="Answers saved"
               value={r.answered.length}
               max={r.total}
+            />
+            <QuestionNavigator
+              key={String(confirm)}
+              state={r}
+              forward={forward}
+              reviewing={confirm}
+              blocked={blocked}
+              jump={(i) => {
+                if (i === r.position) review(false);
+                else void request("move", i);
+              }}
             />
             {offline && (
               <p role="alert" className="rounded-lg bg-muted p-3 text-sm">
@@ -327,8 +367,16 @@ export function Exam({
               </h2>
               {confirm ? (
                 <p>
-                  {r.total - r.answered.length} unanswered. You cannot change
-                  your answers after submitting.
+                  {r.missingRequired.length ? (
+                    "Complete the required questions before submitting. Use the question list above to return to them."
+                  ) : (
+                    <>
+                      {r.total - r.answered.length} unanswered.{" "}
+                      {r.flagged.length > 0 &&
+                        "You still have flagged questions. "}
+                      You cannot change your answers after submitting.
+                    </>
+                  )}
                 </p>
               ) : (
                 <fieldset
@@ -366,7 +414,7 @@ export function Exam({
                         Keep working
                       </Button>
                       <Button
-                        disabled={blocked}
+                        disabled={blocked || r.missingRequired.length > 0}
                         variant="primary"
                         onClick={() => request("submit")}
                       >
@@ -417,6 +465,23 @@ export function Exam({
                 </div>
               )}
             </Card>
+            {(item.instructions || item.assessmentInstructions) && (
+              <details className="rounded-xl border border-border bg-card px-4 text-sm">
+                <summary className="cursor-pointer py-3 font-medium">
+                  Exam instructions
+                </summary>
+                {[...new Set([item.instructions, item.assessmentInstructions])]
+                  .filter(Boolean)
+                  .map((value) => (
+                    <p
+                      className="mb-4 whitespace-pre-wrap wrap-anywhere"
+                      key={value}
+                    >
+                      {value}
+                    </p>
+                  ))}
+              </details>
+            )}
             <p className="text-center text-xs text-muted-foreground">
               {forward ? "Forward only · " : ""}Only saved answers are submitted
               when time runs out.
