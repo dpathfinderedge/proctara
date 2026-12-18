@@ -335,7 +335,10 @@ export function Exam({
     <dialog
       ref={dialog}
       aria-label="Assessment"
-      onCancel={(e) => e.preventDefault()}
+      onCancel={(event) => {
+        // Escape can dismiss the exit prompt without dismissing the exam.
+        if (event.target === event.currentTarget) event.preventDefault();
+      }}
       className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-auto bg-background text-foreground"
     >
       <header className="border-b border-border bg-card">
