@@ -1,3 +1,4 @@
+import { submissionMessage } from "./submissions.js";
 import { finalize } from "./finalization.js";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
@@ -30,6 +31,54 @@ export async function dispatch(db: PrismaClient, env: Environment, id: string) {
   });
 }
 
+export async function dispatchReceipt(
+  db: PrismaClient,
+  env: Environment,
+  id: string,
+) {
+  return db.$transaction(async (tx) => {
+    const claim = await tx.examAttempt.updateMany({
+      where: {
+        id,
+        receiptDueAt: { lte: new Date() },
+        finishedAt: { not: null },
+      },
+      data: { receiptDueAt: null },
+    });
+    if (!claim.count) return false;
+    const message = await submissionMessage(tx, id);
+    if (!message) return false;
+    const { userId, to, subject, path, text } = message;
+    await tx.notice.create({ data: { userId, message: text } });
+    await enqueueMail(tx, env.AUTH_SECRET, {
+      to,
+      subject,
+      text:
+        text + "\n\nView your assessment in Proctara\n" + env.WEB_ORIGIN + path,
+      submissionAttemptId: id,
+    });
+    return true;
+  });
+}
+export async function reconcileReceipts(db: PrismaClient, env: Environment) {
+  const due = await db.examAttempt.findMany({
+    where: { receiptDueAt: { lte: new Date() } },
+    select: { id: true, receiptDueAt: true },
+    orderBy: [{ receiptDueAt: "asc" }, { id: "asc" }],
+    take: 50,
+  });
+  for (const { id, receiptDueAt } of due) {
+    try {
+      await dispatchReceipt(db, env, id);
+    } catch {
+      logger.error({ attemptId: id }, "Submission receipt failed, retrying");
+      await db.examAttempt.updateMany({
+        where: { id, receiptDueAt },
+        data: { receiptDueAt: new Date(Date.now() + 60000) },
+      });
+    }
+  }
+}
 export async function expireAttempts(db: PrismaClient) {
   return finalize(db, { kind: "sweep" });
 }
@@ -58,6 +107,7 @@ export async function startAssignmentWorker(
       )
         throw Error("Invalid assignment job");
       await expireAttempts(db);
+      await reconcileReceipts(db, env);
       const due = await db.assignmentMessage.findMany({
         where: { processedAt: null, dueAt: { lte: new Date() } },
         select: { id: true },

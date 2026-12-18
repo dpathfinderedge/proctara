@@ -65,13 +65,26 @@ export async function exam(
   await tx.$queryRaw`SELECT id FROM "ExamAttempt" WHERE "organizationId"=${organizationId}
  AND "assignmentId"=${assignmentId} AND "membershipId"=${membershipId} AND "finishedAt" IS NULL FOR UPDATE`;
   const info = await instructions(tx, actor, assignmentId);
+  const recorded = async (id: string) =>
+    receipt(
+      await tx.examAttempt.findUniqueOrThrow({
+        where: { id, ...scope },
+        select: {
+          id: true,
+          number: true,
+          outcome: true,
+          finishedAt: true,
+          gradingRequiredAt: true,
+        },
+      }),
+    );
   let row = await tx.examAttempt.findFirst({
     where: { ...scope, number: input.number },
   });
   if (row?.finishedAt) return receipt(row);
   if (row && row.deadline <= new Date()) {
     await finalize(tx, { kind: "expired", ...scope });
-    return receipt(row);
+    return recorded(row.id);
   }
   if (info.window !== "available" || info.security !== "standard")
     throw denied();
@@ -190,7 +203,7 @@ export async function exam(
   const now = new Date();
   if (row.deadline <= now) {
     await finalize(tx, { kind: "expired", ...scope }, now);
-    return receipt(row);
+    return recorded(row.id);
   }
   if (input.action !== "read" && input.action !== "start") {
     const retry =
@@ -283,11 +296,7 @@ export async function exam(
         { kind: "manual", organizationId, id, actorId: actor.user.id },
         now,
       );
-      return receipt(
-        await tx.examAttempt.findUniqueOrThrow({
-          where: { id, organizationId },
-        }),
-      );
+      return recorded(id);
     }
   }
   // Display indexes only. Never copy private fields or instructor-defined option IDs.

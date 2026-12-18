@@ -128,6 +128,8 @@ export const myAssignmentsQuery = assignmentQuery.extend({
 });
 export const examReceipt = z.strictObject({
   state: z.literal("submitted"),
+  grading: z.literal("pending"),
+  release: z.literal("unreleased"),
   id: z.uuid(),
   number: z.int(),
   finishedAt: instant,

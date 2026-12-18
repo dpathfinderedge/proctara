@@ -420,6 +420,10 @@ model ExamAttempt {
   revision Int @default(0)
   finishedAt DateTime?
   outcome String?
+  gradingRequiredAt DateTime?
+  receiptDueAt DateTime?
+  @@index([gradingRequiredAt,id])
+  @@index([receiptDueAt,id])
   @@unique([assignmentId,membershipId,number])
   @@index([finishedAt,deadline])
 }

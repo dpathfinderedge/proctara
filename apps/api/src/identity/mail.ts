@@ -4,6 +4,7 @@ import {
   hkdfSync,
   randomBytes,
 } from "node:crypto";
+import { submissionMessage } from "../assignments/submissions.js";
 import { currentMessage } from "../assignments/messages.js";
 import nodemailer from "nodemailer";
 import { Queue, Worker } from "bullmq";
@@ -18,6 +19,7 @@ const messageSchema = z.object({
   subject: z.string(),
   text: z.string(),
   assignmentMessageId: z.uuid().optional(),
+  submissionAttemptId: z.uuid().optional(),
 });
 type Message = z.infer<typeof messageSchema>;
 function encryptionKey(secret: string) {
@@ -83,12 +85,16 @@ export async function deliverPending(db: PrismaClient, env: Environment) {
     });
     if (!claimed.count) continue;
     try {
-      const { assignmentMessageId, ...message } = decode(
+      const { assignmentMessageId, submissionAttemptId, ...message } = decode(
         env.AUTH_SECRET,
         row.payload,
       );
-      if (assignmentMessageId) {
-        const current = await currentMessage(db, assignmentMessageId);
+      if (assignmentMessageId || submissionAttemptId) {
+        const current = assignmentMessageId
+          ? await currentMessage(db, assignmentMessageId)
+          : submissionAttemptId
+            ? await submissionMessage(db, submissionAttemptId)
+            : undefined;
         if (!current || current.to !== message.to) {
           await db.mailDelivery.deleteMany({ where: { id: row.id } });
           continue;
