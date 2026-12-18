@@ -693,6 +693,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.waitForURL("**/workspace/assignments");
       await student.goto("/workspace/my-assessments");
       await student.getByRole("link", { name: /42 min/ }).click();
+      // Install before the exam records performance.now(). Installing during
+      // the countdown would replace its monotonic time origin mid-attempt.
+      await student.clock.install();
       const press = (name: string) =>
         student.getByRole("button", { name, exact: true }).click();
       await press("Run checks");
@@ -770,13 +773,13 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           const start = await remaining();
           for (const days of [1, -1]) {
             const before = await remaining();
-            await student.clock.setFixedTime(
+            await student.clock.setSystemTime(
               new Date(Date.now() + days * 86400000),
             );
             await expect.poll(remaining).toBeLessThan(before);
             expect(await remaining()).toBeGreaterThan(start - 15);
           }
-          await student.clock.setFixedTime(new Date());
+          await student.clock.setSystemTime(new Date());
           await student.context().setOffline(false);
         }
         await expect(room.getByText("Answer saved")).toBeVisible();
