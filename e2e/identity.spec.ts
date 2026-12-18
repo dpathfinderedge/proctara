@@ -800,7 +800,23 @@ test("register, verify by email, provision Free, sign out and recover", async ({
             expect(await remaining()).toBeGreaterThan(start - 15);
           }
           await student.clock.setSystemTime(new Date());
+          // Only browser time advances. The server still permits this edit.
+          // A real missed server deadline is covered by the database test.
+          await student.clock.fastForward(45 * 60 * 1000);
+          await expect(timer).toHaveText("00:00:00");
+          await expect(
+            room.getByText(/Reconnect to check the deadline/),
+          ).toBeVisible();
+          await expect(
+            room.getByRole("button", { name: /Next question|Submit exam/ }),
+          ).toBeDisabled();
+          const firstRequest = student.waitForRequest(
+            (request) =>
+              request.method() === "POST" &&
+              request.url().endsWith("/attempts"),
+          );
           await student.context().setOffline(false);
+          expect((await firstRequest).postDataJSON().action).toBe("read");
         }
         await expect(room.getByText("Answer saved")).toBeVisible();
         if (!isGap) {
