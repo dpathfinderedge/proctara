@@ -298,6 +298,8 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.getByLabel("Assessment title").fill("Induction review");
       await invited.getByRole("button", { name: "Create draft" }).click();
       await invited.getByLabel("Duration in minutes").fill("42");
+      await invited.getByLabel("Shuffle questions", { exact: true }).check();
+      await invited.getByLabel("Shuffle answer options").check();
       await invited
         .getByLabel("Instructions")
         .fill("Read each question carefully.");
@@ -355,7 +357,11 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited
         .getByLabel("Option 2", { exact: true })
         .fill("Course outline");
+      await invited.getByLabel("Allow multiple correct answers").check();
+      await click("Add option");
+      await invited.getByLabel("Option 3", { exact: true }).fill("Exit map");
       await invited.getByLabel("Correct option 1").check();
+      await invited.getByLabel("Correct option 3").check();
       await expect(invited.getByText("1 question · 1 mark")).toBeVisible();
       // Browser-only fixture for the private asset service. PostgreSQL coverage
       // separately verifies that an unknown image cannot be linked.
@@ -693,6 +699,14 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       const room = student.getByRole("dialog", { name: "Assessment" });
       const prompt = room.getByRole("heading", { level: 2 });
       const firstPrompt = await prompt.innerText();
+      const attemptsPath = "**/api/v1/assignments/mine/*/attempts";
+      const timer = room.getByRole("timer");
+      const remaining = async () =>
+        (await timer.innerText())
+          .split(":")
+          .reduce((total, part) => total * 60 + Number(part), 0);
+      let checkedChoices = false;
+      let checkedRetry = false;
       let testedOffline = false;
       const respond = async (offline = false) => {
         const picker = room.locator('input[type="file"]');
@@ -743,14 +757,69 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         }
         if (offline) testedOffline = true;
         if (offline) await student.context().setOffline(true);
-        if (await room.getByLabel("Your answer").count())
-          await room.getByLabel("Your answer").fill("Assembly point");
-        else await room.locator("input").first().check();
+        const gap = room.getByLabel("Your answer");
+        const isGap = !!(await gap.count());
+        if (isGap) await gap.fill("Assembly point");
+        else {
+          await room.getByLabel("Evacuation plan").check();
+          await room.getByLabel("Exit map").check();
+        }
         if (offline) {
           await expect(room.getByText("Unsaved changes")).toBeVisible();
+          const start = await remaining();
+          for (const days of [1, -1]) {
+            const before = await remaining();
+            await student.clock.setFixedTime(
+              new Date(Date.now() + days * 86400000),
+            );
+            await expect.poll(remaining).toBeLessThan(before);
+            expect(await remaining()).toBeGreaterThan(start - 15);
+          }
+          await student.clock.setFixedTime(new Date());
           await student.context().setOffline(false);
         }
         await expect(room.getByText("Answer saved")).toBeVisible();
+        if (!isGap) {
+          const labels = room.locator("label:has(input[type=checkbox])");
+          const order = await labels.allTextContents();
+          expect(order).toHaveLength(3);
+          const question = await prompt.innerText();
+          await student.reload();
+          await press("Run checks");
+          await press("Resume exam");
+          await expect(prompt).toHaveText(question);
+          await expect(labels).toHaveText(order);
+          await expect(room.getByLabel("Evacuation plan")).toBeChecked();
+          await expect(room.getByLabel("Exit map")).toBeChecked();
+          await expect(room.getByLabel("Course outline")).not.toBeChecked();
+          checkedChoices = true;
+          return;
+        }
+
+        // Revert to the previous answer while a committed save is in flight.
+        // Drop its acknowledgement and verify the revert reaches the server.
+        let dropped = false;
+        await student.route(attemptsPath, async (route) => {
+          const command = route.request().postDataJSON();
+          if (command.action !== "save" || dropped) return route.continue();
+          const response = await route.fetch();
+          expect((await response.json()).data.answer).toBe("Meeting point");
+          await gap.fill("Assembly point");
+          await student.context().setOffline(true);
+          dropped = true;
+          return route.abort("failed");
+        });
+        await gap.fill("Meeting point");
+        await expect.poll(() => dropped).toBe(true);
+        await expect(room.getByText("Unsaved changes")).toBeVisible();
+        await student.unroute(attemptsPath);
+        await student.context().setOffline(false);
+        await expect(room.getByText("Answer saved")).toBeVisible();
+        await student.reload();
+        await press("Run checks");
+        await press("Resume exam");
+        await expect(gap).toHaveValue("Assembly point");
+        checkedRetry = true;
       };
       await respond();
       await room
@@ -788,6 +857,8 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(prompt).not.toHaveText(secondPrompt);
       await respond(!testedOffline);
       expect(testedOffline).toBe(true);
+      expect(checkedChoices).toBe(true);
+      expect(checkedRetry).toBe(true);
       await student.screenshot({ path: info.outputPath("schedule-exam.png") });
       await press("Submit exam");
       await expect(flagged).toBeEnabled();
@@ -805,7 +876,6 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await room.getByRole("button", { name: "Question 3, answered" }).click();
       await press("Submit exam");
       // Lose the first successful response and recover from the persisted receipt.
-      const attemptsPath = "**/api/v1/assignments/mine/*/attempts";
       let lost = false;
       await student.route(attemptsPath, async (route) => {
         if (!lost && route.request().postDataJSON().action === "submit") {
