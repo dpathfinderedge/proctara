@@ -1,6 +1,7 @@
 node_modules/
 .local-tools/
 .next/
+/apps/web/next-env.d.ts
 .turbo/
 dist/
 coverage/
