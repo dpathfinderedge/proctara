@@ -1,6 +1,14 @@
 import { createAuthClient } from "better-auth/react";
 import { twoFactorClient } from "better-auth/client/plugins";
 export const auth = createAuthClient({ plugins: [twoFactorClient()] });
+export const contextChannel = "proctara-context";
+export function announceContextChange() {
+  if (typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel(contextChannel);
+  channel.postMessage("changed");
+  channel.close();
+}
+export class AccessError extends Error {}
 export async function command<T>(
   path: string,
   method = "GET",
@@ -28,12 +36,15 @@ export async function apiRequest<T>(
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const result = await response.json();
-  if (!response.ok)
-    throw new Error(
+  if (!response.ok) {
+    const message =
       typeof result.error?.message === "string"
         ? result.error.message
-        : "Request failed.",
-    );
+        : "Request failed.";
+    if (response.status === 401 || response.status === 403)
+      throw new AccessError(message);
+    throw new Error(message);
+  }
   return result.data;
 }
 export function checked<T>(reply: {
@@ -45,6 +56,7 @@ export function checked<T>(reply: {
   return reply.data;
 }
 export function continueToWorkspace() {
+  announceContextChange();
   location.assign(
     sessionStorage.getItem("proctara.invitation") ? "/join" : "/workspace",
   );

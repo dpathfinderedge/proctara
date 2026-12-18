@@ -1,6 +1,6 @@
 import { Exam, Receipt, send, type Session } from "./exam";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -10,7 +10,7 @@ import {
   Clock3,
 } from "lucide-react";
 import { learnerInstructions } from "@proctara/contracts";
-import { apiRequest } from "@/lib/identity";
+import { AccessError, apiRequest, contextChannel } from "@/lib/identity";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { pageStack, toolsRow } from "@/components/ui/styles";
@@ -27,11 +27,47 @@ function browserCheck() {
   return "";
 }
 
-export function Instructions({
+export function Instructions(props: Scope & { id: string }) {
+  const [ended, setEnded] = useState(false);
+  function leaveContext() {
+    setEnded(true);
+  }
+  useEffect(() => {
+    function restored(event: PageTransitionEvent) {
+      if (event.persisted) leaveContext();
+    }
+    window.addEventListener("pageshow", restored);
+    const channel =
+      typeof BroadcastChannel === "undefined"
+        ? null
+        : new BroadcastChannel(contextChannel);
+    if (channel) channel.onmessage = leaveContext;
+    return () => {
+      window.removeEventListener("pageshow", restored);
+      channel?.close();
+    };
+  }, []);
+  if (!ended) return <ExamEntry {...props} leaveContext={leaveContext} />;
+  return (
+    <Card>
+      <h2>Check your session</h2>
+      <p role="alert">
+        Open instructions again with the original account and workspace. Only
+        confirmed answers are saved. Active exams continue to run.
+      </p>
+      <Button onClick={() => location.replace("/workspace")}>
+        Return to workspace
+      </Button>
+    </Card>
+  );
+}
+
+function ExamEntry({
   id,
   userId,
   organizationId,
-}: Scope & { id: string }) {
+  leaveContext,
+}: Scope & { id: string; leaveContext: () => void }) {
   const [session, enter] = useState<Session | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -58,7 +94,18 @@ export function Instructions({
   });
   const item = query.data;
   if (session)
-    return <Exam initial={session} organizationId={organizationId} />;
+    return (
+      <Exam
+        initial={session}
+        organizationId={organizationId}
+        onAccessLost={leaveContext}
+        onExit={() => {
+          setCheck(null);
+          enter(null);
+          void query.refetch();
+        }}
+      />
+    );
   async function begin() {
     if (!item || browserCheck()) {
       setCheck(null);
@@ -69,14 +116,16 @@ export function Instructions({
     try {
       const clientId = crypto.randomUUID();
       const result = await send(organizationId, id, {
+        expectedUserId: userId,
         action: item.current ? "resume" : "start",
         number: item.current ? item.used : item.used + 1,
         revision: item.current?.revision ?? 0,
         clientId,
       });
-      if (result.state === "active") enter({ clientId, item, result });
+      if (result.state === "active") enter({ clientId, item, result, userId });
       else await query.refetch();
     } catch (e) {
+      if (e instanceof AccessError) return leaveContext();
       setError(e instanceof Error ? e.message : "Could not connect.");
       await query.refetch();
     } finally {

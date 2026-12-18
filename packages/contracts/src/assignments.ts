@@ -169,6 +169,7 @@ export const examAnswer = z.union([
   z.array(option).max(50),
 ]);
 const control = {
+  expectedUserId: z.string().min(1).max(255),
   number: z.int().positive(),
   clientId: z.uuid(),
   revision: option,

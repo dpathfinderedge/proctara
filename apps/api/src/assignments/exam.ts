@@ -61,6 +61,9 @@ export async function exam(
 ) {
   // Workspace lock orders eligibility changes, admissions, saves and instructor closure.
   const { organizationId, membershipId } = await learnerScope(tx, actor);
+  // A tab can outlive a change of account. Never resolve its attempt number
+  // against a different learner, even when both were assigned this exam.
+  if (input.expectedUserId !== actor.user.id) throw denied();
   const scope = { organizationId, membershipId, assignmentId };
   await tx.$queryRaw`SELECT id FROM "ExamAttempt" WHERE "organizationId"=${organizationId}
  AND "assignmentId"=${assignmentId} AND "membershipId"=${membershipId} AND "finishedAt" IS NULL FOR UPDATE`;
