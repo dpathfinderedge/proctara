@@ -278,9 +278,10 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         alex,
         "Invitation to North Training",
       );
-      const student = await browser.newPage({
+      const studentContext = await browser.newContext({
         baseURL: "http://127.0.0.1:3100",
       });
+      const student = await studentContext.newPage();
       await joinWorkspace(
         student,
         request,
@@ -894,6 +895,13 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       expect(checkedChoices).toBe(true);
       expect(checkedRetry).toBe(true);
       await student.screenshot({ path: info.outputPath("schedule-exam.png") });
+      await press("Exit exam");
+      await expect(exit).toBeVisible();
+      await student.screenshot({
+        path: info.outputPath("schedule-exit-wide.png"),
+      });
+      await student.keyboard.press("Escape");
+      await expect(exit).not.toBeVisible();
       await press("Submit exam");
       await expect(flagged).toBeEnabled();
       await student.screenshot({
@@ -947,7 +955,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         ),
       ).toContain("/workspace/my-assessments/");
 
-      const account = await student.context().newPage();
+      const account = await studentContext.newPage();
       await account.goto("/account");
       await account
         .getByRole("button", { name: "Sign out", exact: true })
@@ -965,7 +973,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await click("Close assignment");
       await click("Confirm closure");
       await expect(invited.getByText("closed", { exact: true })).toBeVisible();
-      await student.close();
+      await studentContext.close();
       await invited.setViewportSize({ width: 1280, height: 800 });
       await invited.getByLabel("Appearance").selectOption("light");
       await invited
