@@ -8,15 +8,16 @@ import { randomUUID, createHmac } from "node:crypto";
 import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
-async function signIn(page: Page) {
+async function submitAuth(page: Page, action: "sign-in" | "sign-up") {
+  const name = action === "sign-in" ? "Sign in" : "Create account";
   // CI browsers share an IP. Respect the real limiter instead of disabling it.
   for (let attempt = 0; attempt < 3; attempt++) {
     const pending = page.waitForResponse(
       (response) =>
-        response.url().endsWith("/api/auth/sign-in/email") &&
+        response.url().endsWith(`/api/auth/${action}/email`) &&
         response.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name }).click();
     const response = await pending;
     if (response.status() !== 429) {
       expect(response.status()).toBe(200);
@@ -29,7 +30,7 @@ async function signIn(page: Page) {
     await page.waitForTimeout((seconds + 1) * 1000);
   }
   throw new Error(
-    "Sign-in remained rate limited after the server retry delay.",
+    `${action} remained rate limited after the server retry delay.`,
   );
 }
 function authenticatorCode(secret: string) {
@@ -63,7 +64,7 @@ async function joinWorkspace(
   await member.getByLabel("Your name").fill(name);
   await member.getByLabel("Email address").fill(email);
   await member.getByLabel("Password", { exact: true }).fill(password);
-  await member.getByRole("button", { name: "Create account" }).click();
+  await submitAuth(member, "sign-up");
   await expect(member.locator("form").getByRole("status")).toContainText(
     "Check your email",
   );
@@ -72,7 +73,7 @@ async function joinWorkspace(
   );
   await member.getByLabel("Email address").fill(email);
   await member.getByLabel("Password", { exact: true }).fill(password);
-  await signIn(member);
+  await submitAuth(member, "sign-in");
   await expect(member).toHaveURL(/\/join$/);
   await member.getByRole("button", { name: "Accept invitation" }).click();
   await expect(
@@ -126,7 +127,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     path: info.outputPath("register.png"),
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Create account" }).click();
+  await submitAuth(page, "sign-up");
   await expect(page.locator("form").getByRole("status")).toContainText(
     "Check your email",
   );
@@ -135,7 +136,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
   );
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await signIn(page);
+  await submitAuth(page, "sign-in");
   await expect(page).toHaveURL(/\/workspace$/);
   await page.getByRole("button", { name: "Create Free workspace" }).click();
   await expect(
@@ -1128,7 +1129,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
-    await signIn(page);
+    await submitAuth(page, "sign-in");
     await expect(page).toHaveURL(/\/challenge$/);
     await page.getByRole("button", { name: "Use a recovery code" }).click();
     await page.getByLabel("Recovery code").fill(backup);
