@@ -8,15 +8,16 @@ import { randomUUID, createHmac } from "node:crypto";
 import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
-async function signIn(page: Page) {
+async function submitAuth(page: Page, action: "sign-in" | "sign-up") {
+  const name = action === "sign-in" ? "Sign in" : "Create account";
   // CI browsers share an IP. Respect the real limiter instead of disabling it.
   for (let attempt = 0; attempt < 3; attempt++) {
     const pending = page.waitForResponse(
       (response) =>
-        response.url().endsWith("/api/auth/sign-in/email") &&
+        response.url().endsWith(`/api/auth/${action}/email`) &&
         response.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name }).click();
     const response = await pending;
     if (response.status() !== 429) {
       expect(response.status()).toBe(200);
@@ -29,7 +30,7 @@ async function signIn(page: Page) {
     await page.waitForTimeout((seconds + 1) * 1000);
   }
   throw new Error(
-    "Sign-in remained rate limited after the server retry delay.",
+    `${action} remained rate limited after the server retry delay.`,
   );
 }
 function authenticatorCode(secret: string) {
@@ -63,7 +64,7 @@ async function joinWorkspace(
   await member.getByLabel("Your name").fill(name);
   await member.getByLabel("Email address").fill(email);
   await member.getByLabel("Password", { exact: true }).fill(password);
-  await member.getByRole("button", { name: "Create account" }).click();
+  await submitAuth(member, "sign-up");
   await expect(member.locator("form").getByRole("status")).toContainText(
     "Check your email",
   );
@@ -72,7 +73,7 @@ async function joinWorkspace(
   );
   await member.getByLabel("Email address").fill(email);
   await member.getByLabel("Password", { exact: true }).fill(password);
-  await signIn(member);
+  await submitAuth(member, "sign-in");
   await expect(member).toHaveURL(/\/join$/);
   await member.getByRole("button", { name: "Accept invitation" }).click();
   await expect(
@@ -126,7 +127,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     path: info.outputPath("register.png"),
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Create account" }).click();
+  await submitAuth(page, "sign-up");
   await expect(page.locator("form").getByRole("status")).toContainText(
     "Check your email",
   );
@@ -135,7 +136,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
   );
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await signIn(page);
+  await submitAuth(page, "sign-in");
   await expect(page).toHaveURL(/\/workspace$/);
   await page.getByRole("button", { name: "Create Free workspace" }).click();
   await expect(
@@ -298,6 +299,8 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.getByLabel("Assessment title").fill("Induction review");
       await invited.getByRole("button", { name: "Create draft" }).click();
       await invited.getByLabel("Duration in minutes").fill("42");
+      await invited.getByLabel("Shuffle questions", { exact: true }).check();
+      await invited.getByLabel("Shuffle answer options").check();
       await invited
         .getByLabel("Instructions")
         .fill("Read each question carefully.");
@@ -355,7 +358,11 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited
         .getByLabel("Option 2", { exact: true })
         .fill("Course outline");
+      await invited.getByLabel("Allow multiple correct answers").check();
+      await click("Add option");
+      await invited.getByLabel("Option 3", { exact: true }).fill("Exit map");
       await invited.getByLabel("Correct option 1").check();
+      await invited.getByLabel("Correct option 3").check();
       await expect(invited.getByText("1 question · 1 mark")).toBeVisible();
       // Browser-only fixture for the private asset service. PostgreSQL coverage
       // separately verifies that an unknown image cannot be linked.
@@ -686,6 +693,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.waitForURL("**/workspace/assignments");
       await student.goto("/workspace/my-assessments");
       await student.getByRole("link", { name: /42 min/ }).click();
+      // Install before the exam records performance.now(). Installing during
+      // the countdown would replace its monotonic time origin mid-attempt.
+      await student.clock.install();
       const press = (name: string) =>
         student.getByRole("button", { name, exact: true }).click();
       await press("Run checks");
@@ -693,6 +703,14 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       const room = student.getByRole("dialog", { name: "Assessment" });
       const prompt = room.getByRole("heading", { level: 2 });
       const firstPrompt = await prompt.innerText();
+      const attemptsPath = "**/api/v1/assignments/mine/*/attempts";
+      const timer = room.getByRole("timer");
+      const remaining = async () =>
+        (await timer.innerText())
+          .split(":")
+          .reduce((total, part) => total * 60 + Number(part), 0);
+      let checkedChoices = false;
+      let checkedRetry = false;
       let testedOffline = false;
       const respond = async (offline = false) => {
         const picker = room.locator('input[type="file"]');
@@ -743,14 +761,69 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         }
         if (offline) testedOffline = true;
         if (offline) await student.context().setOffline(true);
-        if (await room.getByLabel("Your answer").count())
-          await room.getByLabel("Your answer").fill("Assembly point");
-        else await room.locator("input").first().check();
+        const gap = room.getByLabel("Your answer");
+        const isGap = !!(await gap.count());
+        if (isGap) await gap.fill("Assembly point");
+        else {
+          await room.getByLabel("Evacuation plan").check();
+          await room.getByLabel("Exit map").check();
+        }
         if (offline) {
           await expect(room.getByText("Unsaved changes")).toBeVisible();
+          const start = await remaining();
+          for (const days of [1, -1]) {
+            const before = await remaining();
+            await student.clock.setSystemTime(
+              new Date(Date.now() + days * 86400000),
+            );
+            await expect.poll(remaining).toBeLessThan(before);
+            expect(await remaining()).toBeGreaterThan(start - 15);
+          }
+          await student.clock.setSystemTime(new Date());
           await student.context().setOffline(false);
         }
         await expect(room.getByText("Answer saved")).toBeVisible();
+        if (!isGap) {
+          const labels = room.locator("label:has(input[type=checkbox])");
+          const order = await labels.allTextContents();
+          expect(order).toHaveLength(3);
+          const question = await prompt.innerText();
+          await student.reload();
+          await press("Run checks");
+          await press("Resume exam");
+          await expect(prompt).toHaveText(question);
+          await expect(labels).toHaveText(order);
+          await expect(room.getByLabel("Evacuation plan")).toBeChecked();
+          await expect(room.getByLabel("Exit map")).toBeChecked();
+          await expect(room.getByLabel("Course outline")).not.toBeChecked();
+          checkedChoices = true;
+          return;
+        }
+
+        // Revert to the previous answer while a committed save is in flight.
+        // Drop its acknowledgement and verify the revert reaches the server.
+        let dropped = false;
+        await student.route(attemptsPath, async (route) => {
+          const command = route.request().postDataJSON();
+          if (command.action !== "save" || dropped) return route.continue();
+          const response = await route.fetch();
+          expect((await response.json()).data.answer).toBe("Meeting point");
+          await gap.fill("Assembly point");
+          await student.context().setOffline(true);
+          dropped = true;
+          return route.abort("failed");
+        });
+        await gap.fill("Meeting point");
+        await expect.poll(() => dropped).toBe(true);
+        await expect(room.getByText("Unsaved changes")).toBeVisible();
+        await student.unroute(attemptsPath);
+        await student.context().setOffline(false);
+        await expect(room.getByText("Answer saved")).toBeVisible();
+        await student.reload();
+        await press("Run checks");
+        await press("Resume exam");
+        await expect(gap).toHaveValue("Assembly point");
+        checkedRetry = true;
       };
       await respond();
       await room
@@ -788,6 +861,8 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(prompt).not.toHaveText(secondPrompt);
       await respond(!testedOffline);
       expect(testedOffline).toBe(true);
+      expect(checkedChoices).toBe(true);
+      expect(checkedRetry).toBe(true);
       await student.screenshot({ path: info.outputPath("schedule-exam.png") });
       await press("Submit exam");
       await expect(flagged).toBeEnabled();
@@ -805,7 +880,6 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await room.getByRole("button", { name: "Question 3, answered" }).click();
       await press("Submit exam");
       // Lose the first successful response and recover from the persisted receipt.
-      const attemptsPath = "**/api/v1/assignments/mine/*/attempts";
       let lost = false;
       await student.route(attemptsPath, async (route) => {
         if (!lost && route.request().postDataJSON().action === "submit") {
@@ -1058,7 +1132,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
-    await signIn(page);
+    await submitAuth(page, "sign-in");
     await expect(page).toHaveURL(/\/challenge$/);
     await page.getByRole("button", { name: "Use a recovery code" }).click();
     await page.getByLabel("Recovery code").fill(backup);

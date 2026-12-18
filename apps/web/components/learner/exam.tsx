@@ -167,7 +167,11 @@ export function Exam({
   const lock = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(r.answer);
+  // A lost response can hide a committed edit even if the learner has
+  // already typed the previous value again. Reconcile before moving on.
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
+  const dirty =
+    saveUnconfirmed || JSON.stringify(draft) !== JSON.stringify(r.answer);
   const forward = item.navigation === "forward";
   const marked = r.flagged.includes(r.position);
   const last = r.position === r.total - 1;
@@ -199,6 +203,7 @@ export function Exam({
   ) {
     if (lock.current || finished) return;
     lock.current = true;
+    if (action === "save") setSaveUnconfirmed(true);
     setBusy(typeof action === "string" ? action : action.action);
     try {
       const base = { clientId, number: r.number, revision: r.revision };
@@ -254,6 +259,7 @@ export function Exam({
         review(false);
       }
       update(next);
+      setSaveUnconfirmed(false);
       tick(seconds(next));
       report("");
     } catch (e) {
