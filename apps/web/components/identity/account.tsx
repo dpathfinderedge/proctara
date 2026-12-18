@@ -3,7 +3,7 @@ import { pageStack } from "@/components/ui/styles";
 import { useState, useEffect } from "react";
 import type { z } from "zod";
 import type { meResponse } from "@proctara/contracts";
-import { auth, checked, command } from "@/lib/identity";
+import { announceContextChange, auth, checked, command } from "@/lib/identity";
 import { ActionForm, type Field } from "./form";
 import { Card } from "@/components/ui/card";
 type Me = z.infer<typeof meResponse>;
@@ -192,6 +192,7 @@ export function Account({ me }: { me: Me }) {
           submit="Sign out"
           run={async () => {
             checked(await auth.signOut());
+            announceContextChange();
             sessionStorage.clear();
             location.assign("/login");
           }}

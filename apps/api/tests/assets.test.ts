@@ -367,6 +367,7 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     const command = (input: Parameters<typeof exam>[3]) =>
       db.$transaction((tx) => exam(tx, learner, assignment.id, input, env));
     const control = {
+      expectedUserId: learner.user.id,
       clientId: randomUUID(),
       revision: 0,
       number: 1,

@@ -153,7 +153,7 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "assignments/mine/{id}/attempts",
     "post",
-    "Start, resume, read, save, reserve/scan/attach/discard private files, flag for review, navigate or submit a personal attempt",
+    "Start, resume, read, save, manage private files, flag, navigate or submit a personal attempt. expectedUserId must match the authenticated learner.",
     examResponse,
     examCommand,
   ],

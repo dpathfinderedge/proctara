@@ -278,9 +278,10 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         alex,
         "Invitation to North Training",
       );
-      const student = await browser.newPage({
+      const studentContext = await browser.newContext({
         baseURL: "http://127.0.0.1:3100",
       });
+      const student = await studentContext.newPage();
       await joinWorkspace(
         student,
         request,
@@ -730,6 +731,25 @@ test("register, verify by email, provision Free, sign out and recover", async ({
             buffer: Buffer.from("bad"),
           });
           await expect(room.getByText(/Choose a permitted/)).toBeVisible();
+          await student.route(
+            "**/exam-test/quarantine/**",
+            (route) => route.abort("connectionreset"),
+            { times: 1 },
+          );
+          await picker.setInputFiles({
+            name: "interrupted.png",
+            mimeType: "image/png",
+            buffer: png,
+          });
+          await expect(room.getByText(/Upload incomplete/)).toBeVisible();
+          await expect(
+            room.getByRole("button", { name: "Attach file" }),
+          ).toHaveCount(0);
+          await expect(
+            room.getByRole("button", { name: /Next question|Submit exam/ }),
+          ).toBeDisabled();
+          await press("Discard upload");
+          await expect(room.getByText("interrupted.png")).toHaveCount(0);
           await picker.setInputFiles({
             name: "plan.png",
             mimeType: "image/png",
@@ -843,7 +863,18 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await student.screenshot({
         path: info.outputPath("schedule-exam-mobile.png"),
       });
-      await student.reload();
+      await press("Exit exam");
+      const exit = student.getByRole("dialog", {
+        name: "Exit without submitting?",
+      });
+      await expect(exit.getByText(/timer keeps running/)).toBeVisible();
+      await exit.getByRole("button", { name: "Keep working" }).press("Enter");
+      await expect(exit).not.toBeVisible();
+      await expect(prompt).toHaveText(firstPrompt);
+      await press("Exit exam");
+      await student.screenshot({ path: info.outputPath("schedule-exit.png") });
+      await press("Exit without submitting");
+      await expect(room).toHaveCount(0);
       await student.getByLabel("Appearance").selectOption("light");
       await student.setViewportSize({ width: 1280, height: 800 });
       await press("Run checks");
@@ -864,6 +895,13 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       expect(checkedChoices).toBe(true);
       expect(checkedRetry).toBe(true);
       await student.screenshot({ path: info.outputPath("schedule-exam.png") });
+      await press("Exit exam");
+      await expect(exit).toBeVisible();
+      await student.screenshot({
+        path: info.outputPath("schedule-exit-wide.png"),
+      });
+      await student.keyboard.press("Escape");
+      await expect(exit).not.toBeVisible();
       await press("Submit exam");
       await expect(flagged).toBeEnabled();
       await student.screenshot({
@@ -917,6 +955,17 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         ),
       ).toContain("/workspace/my-assessments/");
 
+      const account = await studentContext.newPage();
+      await account.goto("/account");
+      await account
+        .getByRole("button", { name: "Sign out", exact: true })
+        .click();
+      await expect(
+        student.getByRole("heading", { name: "Check your session" }),
+      ).toBeVisible();
+      await expect(room).toHaveCount(0);
+      await account.close();
+
       await invited
         .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
         .first()
@@ -924,7 +973,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await click("Close assignment");
       await click("Confirm closure");
       await expect(invited.getByText("closed", { exact: true })).toBeVisible();
-      await student.close();
+      await studentContext.close();
       await invited.setViewportSize({ width: 1280, height: 800 });
       await invited.getByLabel("Appearance").selectOption("light");
       await invited

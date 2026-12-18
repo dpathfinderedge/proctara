@@ -22,7 +22,7 @@ import {
 } from "@tanstack/react-query";
 import type { z } from "zod";
 import type { meResponse, workspaceResponse } from "@proctara/contracts";
-import { command } from "@/lib/identity";
+import { announceContextChange, command } from "@/lib/identity";
 import { ActionForm } from "./form";
 import { Card } from "@/components/ui/card";
 type Me = z.infer<typeof meResponse>;
@@ -342,6 +342,7 @@ export function WorkspacePanel({
                     await command("context", "POST", {
                       organizationId: selected,
                     });
+                    if (selected !== workspace?.id) announceContextChange();
                     client.clear();
                     location.assign("/workspace");
                   }}

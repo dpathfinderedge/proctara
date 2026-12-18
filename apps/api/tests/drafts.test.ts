@@ -1046,6 +1046,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
       }),
     ).toBe(0);
     const candidate = {
+      expectedUserId: learner.actor.user.id,
       clientId: randomUUID(),
       action: "start" as const,
       revision: 0,
@@ -1100,7 +1101,19 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(reviewExam({ ...flag, flagged: false })).rejects.toMatchObject(
       { code: "EXAM_CONFLICT" },
     );
-    const delayed = await reviewExam(candidate, otherLearner.actor);
+    const otherCandidate = {
+      ...candidate,
+      expectedUserId: otherLearner.actor.user.id,
+    };
+    await expect(
+      reviewExam(candidate, otherLearner.actor),
+    ).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    const delayed = await reviewExam(otherCandidate, otherLearner.actor);
+    await expect(
+      reviewExam({ ...candidate, action: "resume" }, otherLearner.actor),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     expect(delayed).toMatchObject({ flagged: [] });
     const cutoff = new Date(Date.now() - 1000);
     await db.examAttempt.update({
@@ -1269,7 +1282,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(runExam({ ...candidate, number: 3 })).rejects.toMatchObject({
       code: "EXAM_CONFLICT",
     });
-    const disconnected = await runExam(candidate, otherLearner.actor);
+    const disconnected = await runExam(otherCandidate, otherLearner.actor);
     await db.examAttempt.update({
       where: { id: disconnected.id },
       data: {
@@ -1280,10 +1293,13 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await Promise.all([expireAttempts(db), expireAttempts(db)]);
     await expect(
       runExam(
-        { ...saveAnswer, clientId: candidate.clientId },
+        { ...otherCandidate, action: "save", position: 0, answer: [1] },
         otherLearner.actor,
       ),
     ).resolves.toMatchObject({ outcome: "expired" });
+    await expect(
+      runExam({ ...candidate, action: "read" }, otherLearner.actor),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     expect(
       await db.examAttempt.findUnique({ where: { id: disconnected.id } }),
     ).toMatchObject({ answers: {}, outcome: "expired" });

@@ -47,7 +47,7 @@ export function Illustration({
   );
 }
 
-export async function transfer(url: string, file: File) {
+export async function transfer(url: string, file: File, signal: AbortSignal) {
   const response = await fetch(url, {
     method: "PUT",
     credentials: "omit",
@@ -55,7 +55,7 @@ export async function transfer(url: string, file: File) {
     referrerPolicy: "no-referrer",
     headers: { "Content-Type": file.type },
     body: file,
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
   });
   if (!response.ok)
     throw Error(

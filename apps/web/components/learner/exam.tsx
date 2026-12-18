@@ -20,7 +20,7 @@ import {
   type examCommand,
   type learnerInstructions,
 } from "@proctara/contracts";
-import { apiRequest } from "@/lib/identity";
+import { AccessError, apiRequest } from "@/lib/identity";
 import { Button } from "@/components/ui/button";
 import { QuestionText } from "@/components/ui/question-text";
 import { Card } from "@/components/ui/card";
@@ -29,6 +29,7 @@ import { date } from "../assignments/shared";
 type Result = z.infer<typeof examResponse>;
 type Active = Extract<Result, { state: "active" }>;
 export type Session = {
+  userId: string;
   clientId: string;
   item: z.infer<typeof learnerInstructions>;
   result: Active;
@@ -151,9 +152,13 @@ function Answer({
 export function Exam({
   initial,
   organizationId,
+  onAccessLost,
+  onExit,
 }: {
   initial: Session;
   organizationId: string;
+  onAccessLost: () => void;
+  onExit: () => void;
 }) {
   const { item, clientId } = initial;
   const [r, update] = useState(initial.result);
@@ -165,7 +170,9 @@ export function Exam({
   const [left, tick] = useState(seconds(r));
   const [offline, disconnected] = useState(false);
   const lock = useRef(false);
+  const upload = useRef<AbortController | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const exitDialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   // A lost response can hide a committed edit even if the learner has
   // already typed the previous value again. Reconcile before moving on.
@@ -180,6 +187,7 @@ export function Exam({
   const blocked = disabled || pendingFile;
   useEffect(() => {
     dialog.current?.showModal();
+    return () => upload.current?.abort();
   }, []);
   useEffect(() => {
     heading.current?.focus();
@@ -206,7 +214,12 @@ export function Exam({
     if (action === "save") setSaveUnconfirmed(true);
     setBusy(typeof action === "string" ? action : action.action);
     try {
-      const base = { clientId, number: r.number, revision: r.revision };
+      const base = {
+        clientId,
+        number: r.number,
+        revision: r.revision,
+        expectedUserId: initial.userId,
+      };
       let next: Result;
       if (typeof action === "string") {
         next = await send(
@@ -222,6 +235,8 @@ export function Exam({
         );
       } else if (action.action === "reserve") {
         const { file } = action;
+        const controller = new AbortController();
+        upload.current = controller;
         next = await send(organizationId, item.id, {
           ...base,
           position,
@@ -235,7 +250,8 @@ export function Exam({
         if (next.state === "active") {
           update(next);
           if (!next.upload) throw Error("Upload reservation unavailable.");
-          await transfer(next.upload.url, file);
+          await transfer(next.upload.url, file, controller.signal);
+          controller.signal.throwIfAborted();
           next = await send(organizationId, item.id, {
             ...base,
             revision: next.revision,
@@ -263,8 +279,10 @@ export function Exam({
       tick(seconds(next));
       report("");
     } catch (e) {
+      if (e instanceof AccessError) return onAccessLost();
       report(e instanceof Error ? e.message : "Connection failed.");
     } finally {
+      upload.current = null;
       lock.current = false;
       setBusy("");
     }
@@ -317,7 +335,10 @@ export function Exam({
     <dialog
       ref={dialog}
       aria-label="Assessment"
-      onCancel={(e) => e.preventDefault()}
+      onCancel={(event) => {
+        // Escape can dismiss the exit prompt without dismissing the exam.
+        if (event.target === event.currentTarget) event.preventDefault();
+      }}
       className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-auto bg-background text-foreground"
     >
       <header className="border-b border-border bg-card">
@@ -530,9 +551,6 @@ export function Exam({
                     <Button disabled={!!busy} onClick={() => request("read")}>
                       Retry
                     </Button>
-                    <Button onClick={() => location.reload()}>
-                      Return to instructions
-                    </Button>
                   </div>
                 </div>
               )}
@@ -558,6 +576,40 @@ export function Exam({
               {forward ? "Forward only · " : ""}Only saved answers are submitted
               when time runs out.
             </p>
+            <Button
+              variant="ghost"
+              className="mx-auto flex"
+              disabled={!!busy}
+              onClick={() => exitDialog.current?.showModal()}
+            >
+              Exit exam
+            </Button>
+            <dialog
+              ref={exitDialog}
+              aria-labelledby="exit-title"
+              aria-describedby="exit-details"
+              className="m-auto w-[min(26rem,calc(100%-2rem))] rounded-2xl border border-border bg-card p-6 text-foreground shadow-xl backdrop:bg-black/50"
+            >
+              <h2 id="exit-title">Exit without submitting?</h2>
+              <p
+                id="exit-details"
+                className="mt-2 text-sm leading-6 text-muted-foreground"
+              >
+                The timer keeps running. Resume from instructions before the
+                deadline. Only saved answers count.
+                {dirty && " Unconfirmed edits may be lost."}
+                {pendingFile && " Unattached files do not count as answers."}
+              </p>
+              <div className="mt-5 flex flex-wrap justify-end gap-2">
+                <Button onClick={() => exitDialog.current?.close()}>
+                  Keep working
+                </Button>
+                <Button variant="danger" disabled={!!busy} onClick={onExit}>
+                  Exit without submitting
+                </Button>
+              </div>
+              {offline && <p role="status">Reconnect to resume your exam.</p>}
+            </dialog>
           </>
         )}
       </div>
