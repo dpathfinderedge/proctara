@@ -1,3 +1,9 @@
+import {
+  timeline as signalPage,
+  reviewSignal,
+  history as signalNotes,
+} from "../src/assignments/signal-reviews.js";
+import { reviewSignalInput } from "@proctara/contracts";
 import { reportBrowser } from "../src/assignments/browser.js";
 import { browserControls } from "@proctara/contracts";
 import {
@@ -1282,6 +1288,89 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(report(signal)).rejects.toMatchObject({
       code: "ACCESS_DENIED",
     });
+    const readSignals = (actor = second.actor, after?: string) =>
+      db.$transaction((tx) =>
+        signalPage(tx, actor, reviewDelivery.id, {
+          membershipId: learner.id,
+          after,
+        }),
+      );
+    const signals = await readSignals();
+    expect(signals.items.map((item) => item.kind)).toEqual([
+      "takeover",
+      "hidden",
+    ]);
+    const reviewTarget = signals.items[0];
+    if (!reviewTarget) throw Error("Expected a signal");
+    const decision = reviewSignalInput.parse({
+      signalId: reviewTarget.id,
+      revision: 0,
+      note: " Technical follow-up ",
+      decision: "followUp",
+    });
+    expect(
+      reviewSignalInput.safeParse({ ...decision, note: "  " }).success,
+    ).toBe(false);
+    const saveReview = (input: typeof decision, actor = second.actor) =>
+      db.$transaction((tx) =>
+        reviewSignal(tx, actor, reviewDelivery.id, input),
+      );
+    const notes = (actor = second.actor) =>
+      db.$transaction((tx) =>
+        signalNotes(tx, actor, reviewDelivery.id, {
+          signalId: reviewTarget.id,
+        }),
+      );
+    for (const actor of [
+      first.actor,
+      admin,
+      learner.actor,
+      { ...second.actor, activeOrganizationId: foreign.id },
+    ]) {
+      await expect(readSignals(actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+      await expect(saveReview(decision, actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+      await expect(notes(actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+    }
+    await expect(readSignals(second.actor, randomUUID())).rejects.toMatchObject(
+      { code: "ACCESS_DENIED" },
+    );
+    const [original, replay] = await Promise.all([
+      saveReview(decision),
+      saveReview(decision),
+    ]);
+    expect(original).toEqual(replay);
+    expect(
+      await db.auditEvent.count({
+        where: { targetId: original.id, action: "signal.reviewed" },
+      }),
+    ).toBe(1);
+    await expect(
+      saveReview({ ...decision, note: "Overwrite" }),
+    ).rejects.toMatchObject({ code: "REVIEW_CHANGED" });
+    await saveReview({
+      ...decision,
+      revision: 1,
+      decision: "technical",
+      note: "Confirmed reload",
+    });
+    expect((await notes()).items.map((n) => n.note)).toEqual([
+      "Confirmed reload",
+      "Technical follow-up",
+    ]);
+    expect((await readSignals()).items[0]?.latest?.revision).toBe(2);
+    await monitoring(false);
+    expect((await readSignals()).items).toEqual([]);
+    await expect(notes()).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(saveReview(decision)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    await monitoring(true);
     const observed = await db.$transaction((tx) =>
       detail(tx, second.actor, reviewDelivery.id, {}),
     );
@@ -1292,6 +1381,23 @@ test("drafts serialize quota, ownership and stale edits across membership change
           i.attempt.monitoring.takeovers === 1,
       ),
     ).toBe(true);
+    // Tied timestamps must not skip or duplicate reports across pages.
+    await db.browserSignal.createMany({
+      data: Array.from({ length: 10 }, () => ({
+        organizationId: org.id,
+        attemptId: monitored.id,
+        kind: "blur",
+      })),
+    });
+    const newest = await readSignals();
+    if (!newest.next) throw Error("Expected older reports");
+    const older = await readSignals(second.actor, newest.next);
+    expect(newest.items).toHaveLength(10);
+
+    expect(older.items.map((item) => item.id)).toEqual(
+      signals.items.map((item) => item.id),
+    );
+    expect(older.next).toBeNull();
     await expect(
       reviewExam({ ...flag, flagged: false, revision: 2 }),
     ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
@@ -1310,6 +1416,9 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await db.$transaction((tx) =>
       stop(tx, second.actor, reviewDelivery.id, "close"),
     );
+    await monitoring(false);
+    expect((await notes()).items).toHaveLength(2);
+    await monitoring(true);
     await expect(reviewExam(flag)).resolves.toMatchObject({
       state: "submitted",
       outcome: "closed",

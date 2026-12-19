@@ -300,3 +300,44 @@ export const examResponse = z.discriminatedUnion("state", [
   examState,
   examReceipt,
 ]);
+
+export const signalQuery = assignmentQuery.extend({ membershipId: z.uuid() });
+export const historyQuery = assignmentQuery.extend({ signalId: z.uuid() });
+export const signalDecision = z.enum(["followUp", "technical", "cleared"]);
+export const reviewSignalInput = z.strictObject({
+  signalId: z.uuid(),
+  revision: z.int().nonnegative(),
+  decision: signalDecision,
+  note: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .refine((s) => !s.includes("\0")),
+});
+export const signalReview = reviewSignalInput.extend({
+  id: z.uuid(),
+  createdAt: instant,
+});
+export const signalHistory = z.strictObject({
+  items: z.array(signalReview),
+  next: z.uuid().nullable(),
+});
+export const signalTimeline = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      attempt: z.int().positive(),
+      recordedAt: instant,
+      kind: z.enum([
+        "blur",
+        "hidden",
+        "fullscreenExit",
+        "connectionGap",
+        "takeover",
+      ]),
+      latest: signalReview.nullable(),
+    }),
+  ),
+  next: z.uuid().nullable(),
+});

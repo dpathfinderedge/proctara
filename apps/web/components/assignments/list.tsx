@@ -2,6 +2,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, CalendarDays, RefreshCw } from "lucide-react";
+import { SignalTimeline } from "./signal-timeline";
 import { AttemptProgress } from "./attempt-progress";
 import { LiveProgress } from "./live-progress";
 import {
@@ -210,6 +211,15 @@ export function Assignments({ userId, organizationId }: Scope) {
                             observedAt={data.observedAt}
                           />
                         ))}
+                      {recipient.attempt?.monitoring && (
+                        <SignalTimeline
+                          key={String(data.liveMonitoring)}
+                          userId={userId}
+                          organizationId={organizationId}
+                          assignmentId={row.id}
+                          membershipId={recipient.id}
+                        />
+                      )}
                       <Timing
                         key={recipient.timing.revision}
                         row={row}

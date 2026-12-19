@@ -990,6 +990,31 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       });
       await expect(invited.getByText("3 of 3 answered")).toBeVisible();
       await expect(invited.getByText(/Browser activity · [1-9]/)).toBeVisible();
+      await click("Signal timeline");
+      const timeline = invited.getByRole("region", { name: "Signal timeline" });
+      await timeline
+        .getByRole("button", { name: "Review signal", exact: true })
+        .first()
+        .click();
+      await timeline
+        .getByLabel("Private review note")
+        .fill("Check with learner");
+      await click("Save review");
+      await expect(timeline.getByText("Check with learner")).toBeVisible();
+      await click("Update review");
+      await timeline.getByLabel("Review outcome").selectOption("technical");
+      await timeline
+        .getByLabel("Private review note")
+        .fill("Browser was reloaded");
+      await click("Save review");
+      await expect(timeline.getByText("Browser was reloaded")).toBeVisible();
+      await click("Review history");
+      await expect(timeline.getByText("Check with learner")).toBeVisible();
+      await click("Review history");
+      await invited.screenshot({
+        path: info.outputPath("signal-review.png"),
+        fullPage: true,
+      });
       await progress.reconnect();
       await progress.watch(student, false);
       await invited.getByLabel("Appearance").selectOption("dark");

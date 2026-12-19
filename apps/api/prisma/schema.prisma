@@ -134,6 +134,7 @@ model Organization {
 }
 
 model Membership {
+  signalReviews SignalReview[]
   id String @id @default(uuid())
   deliveries AssignmentRecipient[]
   bankQuestions BankQuestion[]
@@ -432,6 +433,8 @@ model ExamAttempt {
 }
 
 model BrowserSignal {
+  reviews SignalReview[]
+  @@unique([organizationId,id])
   id String @id @default(uuid())
   organizationId String
   attemptId String
@@ -439,4 +442,18 @@ model BrowserSignal {
   kind String
   recordedAt DateTime @default(now())
   @@index([attemptId,recordedAt])
+}
+
+model SignalReview {
+  id String @id @default(uuid())
+  organizationId String
+  signalId String
+  reviewerId String
+  revision Int
+  decision String
+  note String
+  createdAt DateTime @default(now())
+  signal BrowserSignal @relation(fields:[organizationId,signalId],references:[organizationId,id],onDelete:Cascade,onUpdate:Restrict)
+  reviewer Membership @relation(fields:[organizationId,reviewerId],references:[organizationId,id],onDelete:Restrict,onUpdate:Restrict)
+  @@unique([signalId,revision])
 }

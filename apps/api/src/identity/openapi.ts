@@ -3,6 +3,10 @@ import {
   organizationInput,
   examCommand,
   browserReport,
+  signalReview,
+  signalHistory,
+  signalTimeline,
+  reviewSignalInput,
   reportResult,
   examResponse,
   bankPage,
@@ -186,6 +190,25 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Read an owned assignment and recipients. Return latest completed attempts unless liveMonitoring grants active timing and counts.",
     assignmentDetail,
+  ],
+  [
+    "assignments/{id}/signals",
+    "get",
+    "Read browser signals across an owned assignment recipient’s eligible attempts, newest first",
+    signalTimeline,
+  ],
+  [
+    "assignments/{id}/signal-reviews",
+    "get",
+    "Read private review history for an authorized signal",
+    signalHistory,
+  ],
+  [
+    "assignments/{id}/signal-reviews",
+    "post",
+    "Append a private instructor review at the expected revision, starting at zero",
+    signalReview,
+    reviewSignalInput,
   ],
   [
     "assignments/{id}/stop",
@@ -450,6 +473,22 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (
+    method === "get" &&
+    (path === "assignments/{id}/signals" ||
+      path === "assignments/{id}/signal-reviews")
+  ) {
+    for (const name of [
+      path.endsWith("/signals") ? "membershipId" : "signalId",
+      "after",
+    ])
+      parameters.push({
+        name,
+        in: "query",
+        required: name !== "after",
+        schema: { type: "string", format: "uuid" },
+      });
+  }
   if (path === "assignments/mine")
     parameters.push({
       name: "window",
