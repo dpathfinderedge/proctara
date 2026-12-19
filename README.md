@@ -1,5 +1,13 @@
 # Proctara
 
+## Instructor progress updates
+
+The active assignment roster uses Socket.IO over WebSocket at `/api/live` on the web origin. Forward WebSocket upgrades on that path to Express with the original Origin and session cookie. The local Next.js rewrite uses `API_ORIGIN`. Deployments must support persistent upgrades and use HTTPS. No extra credentials or database migration are required.
+
+Each connection watches one assignment. Better Auth supplies the session and the API checks the selected organization, instructor membership and ownership before joining, before each notification and every 15 seconds while idle. The server sends only `progress:changed`. Clients fetch the authorized roster again on connection, reconnect and each notification.
+
+Notifications cover committed exam commands on the same API instance. The existing 30-second REST refresh and manual refresh also cover worker expiry, other instances and unavailable WebSockets. Validate upgrade forwarding in staging before enabling live monitoring there.
+
 ## Instructor assessment drafts
 
 Run `pnpm db:deploy` before starting this version. Migration `20261212000100_assessment_drafts` adds an assessment draft table and a nullable active assessment limit on plans. Existing plans have no configured limit. The tenant and instructor membership form a composite foreign key. Keep both additions if rolling back the app and preserve ownership checks before allowing role changes or removals.

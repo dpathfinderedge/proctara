@@ -19,6 +19,7 @@ const config: NextConfig = {
         "Set API_ORIGIN to the Express API origin before building or starting the web app.",
       );
     return [
+      { source: "/api/live", destination: origin + "/api/live" },
       { source: "/api/auth/:path*", destination: origin + "/api/auth/:path*" },
       { source: "/api/v1/:path*", destination: origin + "/api/v1/:path*" },
     ];
