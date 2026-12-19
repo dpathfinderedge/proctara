@@ -7,7 +7,12 @@ export default defineConfig({
       name: "desktop",
       use: {
         ...devices["Desktop Chrome"],
-        launchOptions: { args: ["--use-fake-device-for-media-stream"] },
+        launchOptions: {
+          args: [
+            "--use-fake-device-for-media-stream",
+            "--use-fake-ui-for-media-stream",
+          ],
+        },
       },
     },
     {

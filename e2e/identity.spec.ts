@@ -747,7 +747,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await student.getByRole("button", { name: "Check camera" }).click();
       await expect(student.getByText(/Camera access denied/)).toBeVisible();
       // Start with a clean document after the simulated permission rejection.
-      await studentContext.grantPermissions(["camera"]);
+
       await student.reload();
       await student.getByRole("button", { name: "Check camera" }).waitFor();
       await student.evaluate(() => {
@@ -755,17 +755,30 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           navigator.mediaDevices,
         );
         navigator.mediaDevices.getUserMedia = async (constraints) => {
-          const stream = await get(constraints);
+          const stream = await get(constraints).catch((error: unknown) => {
+            Object.assign(window, {
+              cameraFailure: error instanceof Error ? error.name : "Unknown",
+            });
+            throw error;
+          });
           Object.assign(window, { checkedTracks: stream.getTracks() });
           return stream;
         };
       });
       await student.getByRole("button", { name: "Check camera" }).click();
-      await expect(
-        student
-          .getByRole("region", { name: "Camera readiness" })
-          .getByRole("status"),
-      ).toHaveText("Camera check passed. Camera stopped.", { timeout: 22000 });
+      const cameraStatus = student
+        .getByRole("region", { name: "Camera readiness" })
+        .getByRole("status");
+      await expect(cameraStatus).not.toHaveText(/in progress/, {
+        timeout: 22000,
+      });
+      const failure = await student.evaluate(() =>
+        Reflect.get(window, "cameraFailure"),
+      );
+      expect(failure).toBeUndefined();
+      await expect(cameraStatus).toHaveText(
+        "Camera check passed. Camera stopped.",
+      );
       expect(
         await student.evaluate(() =>
           (

@@ -111,7 +111,11 @@ export function CameraReadiness({
           ? "Camera access denied. Allow camera access in browser settings or request an alternative."
           : error instanceof DOMException && error.name === "NotFoundError"
             ? "No video device found. Connect a camera and try again."
-            : "Camera unavailable. Connect a camera or close other apps using it and try again.",
+            : error instanceof DOMException && error.name === "NotReadableError"
+              ? "Camera is busy or blocked by the device. Close other camera apps and check system permissions."
+              : stream
+                ? "Camera opened but video playback failed. Try another browser."
+                : "Camera unavailable. Connect a camera or close other apps using it and try again.",
       );
     }
   }
