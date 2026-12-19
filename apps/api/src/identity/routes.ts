@@ -10,7 +10,7 @@ import {
 } from "@proctara/contracts";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import type { Environment } from "../config.js";
-import { createIdentity } from "./auth.js";
+import type { createIdentity } from "./auth.js";
 import {
   principal,
   requirePlatform,
@@ -52,8 +52,12 @@ function paged<T extends { id: string }>(items: T[]) {
     next: items.length > 50 ? items[49]?.id : null,
   };
 }
-export function identityRoutes(db: PrismaClient, env: Environment) {
-  const auth = createIdentity(db, env);
+export function identityRoutes(
+  db: PrismaClient,
+  env: Environment,
+  auth: ReturnType<typeof createIdentity>,
+  changed: (organizationId: string, assignmentId: string) => void,
+) {
   const router = express.Router();
   router.use(
     [
@@ -132,6 +136,15 @@ export function identityRoutes(db: PrismaClient, env: Environment) {
           );
         return operation(tx, actor, req);
       });
+      // Signal only committed commands. Progress refreshes never participate in saves.
+      if (
+        path === "/assignments/mine/:id/attempts" &&
+        req.body.action !== "read"
+      ) {
+        const org = req.header("X-Proctara-Workspace");
+        if (org && typeof req.params.id === "string")
+          changed(org, req.params.id);
+      }
       res.json({ data: result });
     });
   }

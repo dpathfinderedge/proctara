@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, CalendarDays, RefreshCw } from "lucide-react";
 import { AttemptProgress } from "./attempt-progress";
+import { LiveProgress } from "./live-progress";
 import {
   assignmentDetail,
   assignmentPage,
@@ -40,6 +41,7 @@ export function Assignments({ userId, organizationId }: Scope) {
   });
   const detail = useQuery({
     queryKey: [...key, selected, cursor],
+    retry: false,
     enabled: !!selected,
     gcTime: 0,
     refetchInterval: 30000,
@@ -152,6 +154,13 @@ export function Assignments({ userId, organizationId }: Scope) {
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-5">
                 <div>
                   <h2>Attempt progress</h2>
+                  {row.status === "active" && (
+                    <LiveProgress
+                      userId={userId}
+                      organizationId={organizationId}
+                      assignmentId={row.id}
+                    />
+                  )}
                   <p className="text-sm text-muted-foreground">
                     Latest attempt per learner · Updated{" "}
                     {new Date(data.observedAt).toLocaleTimeString()}

@@ -4,22 +4,25 @@ import { services } from "./services.js";
 import { logger } from "./logger.js";
 import { onShutdown } from "./shutdown.js";
 import { identityRoutes } from "./identity/routes.js";
+import { createIdentity } from "./identity/auth.js";
+import { liveProgress } from "./assignments/live.js";
 const env = readEnvironment();
 const dependencies = services(env);
+const auth = createIdentity(dependencies.db, env);
+const live = liveProgress(dependencies.db, auth, env.WEB_ORIGIN);
 const app = createApp(
   env.WEB_ORIGIN,
   dependencies.ready,
-  identityRoutes(dependencies.db, env),
+  identityRoutes(dependencies.db, env, auth, live.changed),
 );
 app.set("trust proxy", env.TRUSTED_PROXY_CIDRS);
 const server = app.listen(env.PORT, () =>
   logger.info({ port: env.PORT }, "API listening"),
 );
+live.io.attach(server);
 onShutdown(async () => {
   try {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
+    await live.close();
   } finally {
     await dependencies.close();
   }

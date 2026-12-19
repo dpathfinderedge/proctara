@@ -913,11 +913,22 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       expect(testedOffline).toBe(true);
       expect(checkedChoices).toBe(true);
       expect(checkedRetry).toBe(true);
+      const changes: string[] = [];
+      invited.on("websocket", (connection) => {
+        if (!connection.url().includes("/api/live")) return;
+        connection.on("framereceived", ({ payload }) => {
+          if (typeof payload === "string" && payload.startsWith("42"))
+            changes.push(payload);
+        });
+      });
       await invited
         .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
         .first()
         .click();
       await expect(invited.getByText("Attempt 1 · In progress")).toBeVisible();
+      await expect(invited.getByText("Live updates connected")).toBeVisible({
+        timeout: 12000,
+      });
       await expect(invited.getByText("3 of 3 answered")).toBeVisible();
       await invited.getByLabel("Appearance").selectOption("dark");
       await invited.setViewportSize({ width: 390, height: 844 });
@@ -979,8 +990,13 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         }
         return route.continue();
       });
+      changes.length = 0;
       await press("Confirm submission");
       await expect.poll(() => lost).toBe(true);
+      await expect.poll(() => changes).toContain('42["progress:changed"]');
+      expect(changes.every((frame) => frame === '42["progress:changed"]')).toBe(
+        true,
+      );
       await room
         .getByRole("button", { name: "Retry", exact: true })
         .or(room.getByText("Submission received"))
@@ -1011,8 +1027,8 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(room).toHaveCount(0);
       await account.close();
 
-      await click("Refresh progress");
       await expect(invited.getByText("Attempt 1 · Submitted")).toBeVisible();
+      await click("Refresh progress");
       await click("Close assignment");
       await click("Confirm closure");
       await expect(invited.getByText("closed", { exact: true })).toBeVisible();

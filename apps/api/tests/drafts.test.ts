@@ -3,6 +3,7 @@ import {
   instructions as learnerView,
 } from "../src/assignments/learner.js";
 import { exam } from "../src/assignments/exam.js";
+import { progressRoom } from "../src/assignments/live.js";
 import { submissionMessage } from "../src/assignments/submissions.js";
 import {
   dispatch,
@@ -1060,6 +1061,44 @@ test("drafts serialize quota, ownership and stale edits across membership change
       code: "ACCESS_DENIED",
     });
     const [a, b] = await Promise.all([runExam(candidate), runExam(candidate)]);
+    const watch = (actor = second.actor, organizationId = org.id) =>
+      db.$transaction((tx) =>
+        progressRoom(tx, actor.id, {
+          organizationId,
+          assignmentId: open.id,
+          userId: actor.user.id,
+        }),
+      );
+    await expect(watch()).resolves.toBe("progress:" + org.id + ":" + open.id);
+    for (const actor of [first.actor, learner.actor, admin]) {
+      await expect(watch(actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+    }
+    await expect(watch(second.actor, foreign.id)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    await db.session.update({
+      where: { id: second.actor.id },
+      data: { activeOrganizationId: null },
+    });
+    await expect(watch()).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await db.session.update({
+      where: { id: second.actor.id },
+      data: { activeOrganizationId: org.id },
+    });
+    await expect(
+      watch({ ...second.actor, id: randomUUID() }),
+    ).rejects.toMatchObject({ code: "SIGN_IN_REQUIRED" });
+    await db.membership.update({
+      where: { id: second.id },
+      data: { active: false },
+    });
+    await expect(watch()).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await db.membership.update({
+      where: { id: second.id },
+      data: { active: true },
+    });
     const observe = async () =>
       (await db.$transaction((tx) => detail(tx, second.actor, open.id, {})))
         .items;
