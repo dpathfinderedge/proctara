@@ -323,19 +323,39 @@ export const signalHistory = z.strictObject({
   items: z.array(signalReview),
   next: z.uuid().nullable(),
 });
+export const signalKind = z.enum([
+  "blur",
+  "hidden",
+  "fullscreenExit",
+  "connectionGap",
+  "takeover",
+]);
+export const alertQuery = assignmentQuery.extend({
+  kind: signalKind.optional(),
+  unread: z.literal("true").optional(),
+});
+export const alertRead = z.strictObject({ signalId: z.uuid() });
+export const alertPage = z.strictObject({
+  unread: z.int().nonnegative(),
+  next: z.uuid().nullable(),
+  items: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      kind: signalKind,
+      attempt: z.int().positive(),
+      learner: z.string(),
+      recordedAt: instant,
+      readAt: instant.nullable(),
+    }),
+  ),
+});
 export const signalTimeline = z.strictObject({
   items: z.array(
     z.strictObject({
       id: z.uuid(),
       attempt: z.int().positive(),
       recordedAt: instant,
-      kind: z.enum([
-        "blur",
-        "hidden",
-        "fullscreenExit",
-        "connectionGap",
-        "takeover",
-      ]),
+      kind: signalKind,
       latest: signalReview.nullable(),
     }),
   ),

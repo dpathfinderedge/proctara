@@ -160,8 +160,14 @@ Apply migration `20261219000100_browser_controls` before updating the API. Exist
 
 ### Reviewing browser signals
 
-In Assignments, open a monitored learner’s Signal timeline. It lists reports across eligible attempts in reverse chronological order. Refresh to check for new events. Only the responsible instructor can review signals. Active attempts require monitoring access. Completed history remains available after a plan change.
+In Assignments, open a monitored learner’s Signal timeline. It lists reports across eligible attempts in reverse chronological order. Open timelines and monitoring alerts refresh on live updates and reconnect, with a 30-second fallback. Use Refresh timeline to check immediately. Only the responsible instructor can review signals. Active attempts require monitoring access. Completed history remains available after a plan change.
 
 Choose Review signal, record a private note and mark the event for follow-up, as a technical issue or as no concern. Updating a review preserves earlier decisions in Review history. Reviews do not affect grades or interrupt an exam.
 
 Apply migration `20261219000200_signal_reviews` before the API and web update. It adds a tenant-scoped signal index and review table. No environment changes or backfill are needed. Preserve recorded reviews with a forward fix if required.
+
+### Assignment alerts
+
+Open Monitoring alerts on a browser-proctored assignment to see reports across the roster. Filter by event type or unread status. The unread total covers all accessible reports, including those outside the filter. Mark read acknowledges one report independently of the instructor’s review outcome.
+
+Apply `20261219000300_signal_alerts` before the API and web updates. It adds a nullable read timestamp on each signal. Existing signals start unread. No backfill or environment changes are required. Retain the column if reverting application code.

@@ -1,3 +1,5 @@
+import { alerts, markAlertRead } from "../src/assignments/alerts.js";
+import { alertQuery } from "@proctara/contracts";
 import {
   timeline as signalPage,
   reviewSignal,
@@ -1302,6 +1304,27 @@ test("drafts serialize quota, ownership and stale edits across membership change
     ]);
     const reviewTarget = signals.items[0];
     if (!reviewTarget) throw Error("Expected a signal");
+    const inbox = (
+      actor = second.actor,
+      filter: Parameters<typeof alerts>[3] = {},
+    ) => db.$transaction((tx) => alerts(tx, actor, reviewDelivery.id, filter));
+    const acknowledge = (
+      actor = second.actor,
+      id: string = reviewDelivery.id,
+    ) => db.$transaction((tx) => markAlertRead(tx, actor, id, reviewTarget.id));
+    expect(alertQuery.safeParse({ unread: "false" }).success).toBe(false);
+    expect((await inbox()).unread).toBe(2);
+    expect(
+      (await inbox(second.actor, { kind: "hidden" })).items.map(
+        (row) => row.kind,
+      ),
+    ).toEqual(["hidden"]);
+    await expect(acknowledge(second.actor, open.id)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    await expect(
+      inbox(second.actor, { after: randomUUID() }),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     const decision = reviewSignalInput.parse({
       signalId: reviewTarget.id,
       revision: 0,
@@ -1327,6 +1350,12 @@ test("drafts serialize quota, ownership and stale edits across membership change
       learner.actor,
       { ...second.actor, activeOrganizationId: foreign.id },
     ]) {
+      await expect(inbox(actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+      await expect(acknowledge(actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
       await expect(readSignals(actor)).rejects.toMatchObject({
         code: "ACCESS_DENIED",
       });
@@ -1365,12 +1394,21 @@ test("drafts serialize quota, ownership and stale edits across membership change
     ]);
     expect((await readSignals()).items[0]?.latest?.revision).toBe(2);
     await monitoring(false);
+    expect((await inbox()).unread).toBe(0);
+    await expect(acknowledge()).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
     expect((await readSignals()).items).toEqual([]);
     await expect(notes()).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     await expect(saveReview(decision)).rejects.toMatchObject({
       code: "ACCESS_DENIED",
     });
     await monitoring(true);
+    await Promise.all([acknowledge(), acknowledge()]);
+    const remainingAlerts = await inbox(second.actor, { unread: "true" });
+    expect(remainingAlerts.unread).toBe(1);
+    expect(remainingAlerts.items.map((row) => row.kind)).toEqual(["hidden"]);
+    expect((await notes()).items).toHaveLength(2);
     const observed = await db.$transaction((tx) =>
       detail(tx, second.actor, reviewDelivery.id, {}),
     );
@@ -1398,6 +1436,15 @@ test("drafts serialize quota, ownership and stale edits across membership change
       signals.items.map((item) => item.id),
     );
     expect(older.next).toBeNull();
+    const firstAlerts = await inbox();
+    if (!firstAlerts.next) throw Error("Missing alert cursor");
+    const rest = await inbox(second.actor, { after: firstAlerts.next });
+    expect(
+      new Set([...firstAlerts.items, ...rest.items].map((row) => row.id)).size,
+    ).toBe(12);
+    expect(
+      rest.items.find((row) => row.id === reviewTarget.id)?.readAt,
+    ).toBeTruthy();
     await expect(
       reviewExam({ ...flag, flagged: false, revision: 2 }),
     ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });

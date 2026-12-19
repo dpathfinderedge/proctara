@@ -990,6 +990,23 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       });
       await expect(invited.getByText("3 of 3 answered")).toBeVisible();
       await expect(invited.getByText(/Browser activity · [1-9]/)).toBeVisible();
+      await click("Monitoring alerts");
+      const alerts = invited.getByRole("region", { name: "Monitoring alerts" });
+      await alerts.getByLabel("Alert type").selectOption("fullscreenExit");
+      await expect(
+        alerts
+          .getByRole("list")
+          .getByText("Left fullscreen", { exact: true })
+          .first(),
+      ).toBeVisible();
+      await alerts.getByRole("button", { name: "Mark read" }).first().click();
+      await expect(
+        alerts.getByText("Read", { exact: true }).first(),
+      ).toBeVisible();
+      await alerts.getByLabel("Unread only").check();
+      await expect(alerts.getByText("Read", { exact: true })).toHaveCount(0);
+      await alerts.getByLabel("Unread only").uncheck();
+      await alerts.getByLabel("Alert type").selectOption("");
       await click("Signal timeline");
       const timeline = invited.getByRole("region", { name: "Signal timeline" });
       await timeline
@@ -999,6 +1016,29 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await timeline
         .getByLabel("Private review note")
         .fill("Check with learner");
+      const reports = timeline.getByText("Window lost focus", { exact: true });
+      const beforeBlur = await reports.count();
+      // Simulate a real browser event, allowing the existing five-second coalescing window.
+      await expect
+        .poll(
+          async () => {
+            await student.evaluate(() =>
+              window.dispatchEvent(new Event("blur")),
+            );
+            return reports.count();
+          },
+          { timeout: 14000, intervals: [1000] },
+        )
+        .toBeGreaterThan(beforeBlur);
+      await expect(timeline.getByLabel("Private review note")).toHaveValue(
+        "Check with learner",
+      );
+      await expect(
+        alerts
+          .getByRole("list")
+          .getByText("Window lost focus", { exact: true })
+          .first(),
+      ).toBeVisible();
       await click("Save review");
       await expect(timeline.getByText("Check with learner")).toBeVisible();
       await click("Update review");
@@ -1015,7 +1055,11 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         path: info.outputPath("signal-review.png"),
         fullPage: true,
       });
+      await alerts.getByLabel("Alert type").selectOption("fullscreenExit");
       await progress.reconnect();
+      await expect(
+        alerts.getByText("Read", { exact: true }).first(),
+      ).toBeVisible();
       await progress.watch(student, false);
       await invited.getByLabel("Appearance").selectOption("dark");
       await invited.setViewportSize({ width: 390, height: 844 });

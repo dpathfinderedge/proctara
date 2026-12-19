@@ -17,7 +17,7 @@ import type { Scope } from "./picker";
 type Props = Scope & { assignmentId: string; membershipId: string };
 type Signal = z.infer<typeof signalTimeline>["items"][number];
 type Review = z.infer<typeof signalReview>;
-const kinds = {
+export const kinds = {
   blur: "Window lost focus",
   hidden: "Tab hidden",
   fullscreenExit: "Left fullscreen",
@@ -31,17 +31,18 @@ const decisions = {
 };
 function key(p: Props) {
   return [
-    "signal-reviews",
+    "assignments",
     p.organizationId,
     p.userId,
     p.assignmentId,
+    "signal-reviews",
     p.membershipId,
   ];
 }
 function path(p: Props) {
   return "assignments/" + p.assignmentId;
 }
-function stamp(value: string) {
+export function stamp(value: string) {
   return new Date(value).toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "medium",
@@ -67,9 +68,11 @@ export function SignalTimeline(p: Props) {
   );
 }
 function Timeline(p: Props) {
+  const [pinned, pin] = useState<Signal | null>(null);
   const [after, page] = useState<string | null>(null);
   const query = useQuery({
     queryKey: [...key(p), "events", after],
+    refetchInterval: 30000,
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) =>
@@ -86,6 +89,12 @@ function Timeline(p: Props) {
         ),
       ),
   });
+  const items = query.data?.items ?? [];
+  // Keep the keyed form mounted if a burst of reports pushes it off page one.
+  const visible =
+    pinned && !items.some((item) => item.id === pinned.id)
+      ? [...items, pinned]
+      : items;
   return (
     <section
       className="my-2 grid min-w-0 gap-3 rounded-xl border border-border bg-card p-4"
@@ -112,7 +121,7 @@ function Timeline(p: Props) {
         <>
           {!query.data.items.length && <p>No signals recorded.</p>}
           <ol className="grid min-w-0 gap-4">
-            {query.data.items.map((item) => (
+            {visible.map((item) => (
               <li
                 key={item.id}
                 className="min-w-0 border-l-2 border-border pl-3"
@@ -128,16 +137,23 @@ function Timeline(p: Props) {
                       ? "Session activity · Reloads can trigger this signal"
                       : "Browser report"}
                 </p>
-                <ReviewPanel p={p} item={item} />
+                <ReviewPanel
+                  p={p}
+                  item={item}
+                  pin={pin}
+                  locked={!!pinned && pinned.id !== item.id}
+                />
               </li>
             ))}
           </ol>
           <div className={toolsRow}>
             {after && (
-              <Button onClick={() => page(null)}>Newest signals</Button>
+              <Button disabled={!!pinned} onClick={() => page(null)}>
+                Newest signals
+              </Button>
             )}
             {query.data.next && (
-              <Button onClick={() => page(query.data.next)}>
+              <Button disabled={!!pinned} onClick={() => page(query.data.next)}>
                 Older signals
               </Button>
             )}
@@ -160,7 +176,17 @@ function Note({ value }: { value: Review }) {
   );
 }
 
-function ReviewPanel({ p, item }: { p: Props; item: Signal }) {
+function ReviewPanel({
+  p,
+  item,
+  pin,
+  locked,
+}: {
+  p: Props;
+  item: Signal;
+  pin: (item: Signal | null) => void;
+  locked: boolean;
+}) {
   const [editing, edit] = useState<number | null>(null);
   const [history, show] = useState(false);
   const client = useQueryClient();
@@ -178,6 +204,7 @@ function ReviewPanel({ p, item }: { p: Props; item: Signal }) {
     onSuccess: async () => {
       form.reset();
       edit(null);
+      pin(null);
       show(false);
       await client.invalidateQueries({ queryKey: key(p) });
     },
@@ -190,8 +217,10 @@ function ReviewPanel({ p, item }: { p: Props; item: Signal }) {
           <Button
             variant="ghost"
             className="px-0"
+            disabled={locked}
             onClick={() => {
               save.reset();
+              pin(item);
               edit(item.latest?.revision ?? 0);
             }}
           >
@@ -269,6 +298,7 @@ function ReviewPanel({ p, item }: { p: Props; item: Signal }) {
               disabled={save.isPending}
               onClick={() => {
                 form.reset();
+                pin(null);
                 edit(null);
               }}
             >

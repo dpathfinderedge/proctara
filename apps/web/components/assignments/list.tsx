@@ -2,6 +2,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, CalendarDays, RefreshCw } from "lucide-react";
+import { SignalAlerts } from "./signal-alerts";
 import { SignalTimeline } from "./signal-timeline";
 import { AttemptProgress } from "./attempt-progress";
 import { LiveProgress } from "./live-progress";
@@ -188,6 +189,16 @@ export function Assignments({ userId, organizationId }: Scope) {
                 </Button>
               </div>
             )}
+            {row.security === "browser" &&
+              (row.status === "active" || row.status === "closed") && (
+                <SignalAlerts
+                  key={row.id + String(data.liveMonitoring)}
+                  assignmentId={row.id}
+                  userId={userId}
+                  organizationId={organizationId}
+                  liveMonitoring={data.liveMonitoring}
+                />
+              )}
             <AssignmentEdits
               key={row.id + ":" + row.revision}
               row={row}

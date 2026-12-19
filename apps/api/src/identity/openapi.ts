@@ -4,6 +4,9 @@ import {
   examCommand,
   browserReport,
   signalReview,
+  signalKind,
+  alertRead,
+  alertPage,
   signalHistory,
   signalTimeline,
   reviewSignalInput,
@@ -190,6 +193,19 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Read an owned assignment and recipients. Return latest completed attempts unless liveMonitoring grants active timing and counts.",
     assignmentDetail,
+  ],
+  [
+    "assignments/{id}/alerts",
+    "get",
+    "Read browser alerts and total unread count across eligible attempts",
+    alertPage,
+  ],
+  [
+    "assignments/{id}/alerts/read",
+    "post",
+    "Mark one authorized browser alert read without changing its review",
+    alertRead,
+    alertRead,
   ],
   [
     "assignments/{id}/signals",
@@ -473,6 +489,20 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path === "assignments/{id}/alerts")
+    parameters.push(
+      {
+        name: "after",
+        in: "query",
+        schema: { type: "string", format: "uuid" },
+      },
+      { name: "kind", in: "query", schema: z.toJSONSchema(signalKind) },
+      {
+        name: "unread",
+        in: "query",
+        schema: { type: "string", enum: ["true"] },
+      },
+    );
   if (
     method === "get" &&
     (path === "assignments/{id}/signals" ||
