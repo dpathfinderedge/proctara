@@ -1069,6 +1069,17 @@ test("drafts serialize quota, ownership and stale edits across membership change
           userId: actor.user.id,
         }),
       );
+    const monitoring = (enabled: boolean) =>
+      db.plan.update({
+        where: { id: plan.id },
+        data: {
+          capabilities: enabled
+            ? ["cohortManagement", "browserProctoring"]
+            : ["cohortManagement"],
+        },
+      });
+    await expect(watch()).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await monitoring(true);
     await expect(watch()).resolves.toEqual({
       channel: "progress:" + org.id + ":" + open.id,
       membershipId: second.id,
@@ -1356,6 +1367,13 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const finalTry = await runExam({ ...candidate, number: 2 });
     expect(finalTry.id).not.toBe(a.id);
     expect(await snapshot()).toMatchObject({ number: 2, answered: 0 });
+    await monitoring(false);
+    await expect(watch()).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    expect(await snapshot()).toMatchObject({ number: 1, state: "manual" });
+    await expect(
+      runExam({ ...candidate, number: 2, action: "read" }),
+    ).resolves.toMatchObject({ id: finalTry.id, state: "active" });
+    await monitoring(true);
     await expect(runExam({ ...candidate, number: 3 })).rejects.toMatchObject({
       code: "EXAM_CONFLICT",
     });

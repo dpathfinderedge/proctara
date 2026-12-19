@@ -100,6 +100,7 @@ export const assignmentRecipient = learnerRow.extend({
   attempt: attemptSnapshot.nullable(),
 });
 export const assignmentDetail = roster.extend({
+  liveMonitoring: z.boolean(),
   observedAt: instant,
   assignment: assignmentRow,
   items: z.array(assignmentRecipient),

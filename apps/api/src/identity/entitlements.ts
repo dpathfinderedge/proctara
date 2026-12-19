@@ -3,6 +3,10 @@ import { IdentityError } from "./errors.js";
 import type { Tx } from "./tenancy.js";
 import type { Plan } from "../generated/prisma/client.js";
 
+export function canMonitor(plan: Pick<Plan, "capabilities">) {
+  return plan.capabilities.includes("browserProctoring");
+}
+
 export function includedCapabilities(plan: Pick<Plan, "capabilities">) {
   return planCapability.options.filter((capability) =>
     plan.capabilities.includes(capability),

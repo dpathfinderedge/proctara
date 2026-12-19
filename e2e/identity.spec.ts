@@ -7,7 +7,7 @@ import {
 import { randomUUID, createHmac } from "node:crypto";
 import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
-import { trackProgress } from "./live-access";
+import { enableMonitoring, trackProgress } from "./live-access";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
 async function submitAuth(page: Page, action: "sign-in" | "sign-up") {
   const name = action === "sign-in" ? "Sign in" : "Create account";
@@ -188,6 +188,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     const context = await browser.newContext({
       baseURL: "http://127.0.0.1:3100",
     });
+    let restoreMonitoring: (() => Promise<void>) | undefined;
     try {
       const invited = await context.newPage();
       const progress = await trackProgress(invited);
@@ -920,6 +921,17 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
         .first()
         .click();
+      await expect(
+        invited.getByText(/Live progress requires a plan/),
+      ).toBeVisible();
+      await expect(invited.getByText("No submissions yet")).toBeVisible();
+      await invited.screenshot({
+        path: info.outputPath("progress-restricted.png"),
+        fullPage: true,
+      });
+      await expect(invited.getByText("3 of 3 answered")).toHaveCount(0);
+      restoreMonitoring = await enableMonitoring(invited);
+      await click("Refresh progress");
       await expect(invited.getByText("Attempt 1 · In progress")).toBeVisible();
       await expect(invited.getByText("Live updates connected")).toBeVisible({
         timeout: 12000,
@@ -1240,6 +1252,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       ).toBeVisible();
     } finally {
       await context.close();
+      await restoreMonitoring?.();
     }
     await page.goto("/account");
     const factor = page.locator('[data-slot="card"]').filter({

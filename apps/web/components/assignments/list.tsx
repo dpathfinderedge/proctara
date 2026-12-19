@@ -153,8 +153,17 @@ export function Assignments({ userId, organizationId }: Scope) {
             {(row.status === "active" || row.status === "closed") && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-5">
                 <div>
-                  <h2>Attempt progress</h2>
-                  {row.status === "active" && (
+                  <h2>
+                    {data.liveMonitoring
+                      ? "Attempt progress"
+                      : "Completed attempts"}
+                  </h2>
+                  {!data.liveMonitoring && row.status === "active" && (
+                    <p className="text-sm text-muted-foreground">
+                      Live progress requires a plan with browser proctoring.
+                    </p>
+                  )}
+                  {data.liveMonitoring && row.status === "active" && (
                     <LiveProgress
                       userId={userId}
                       organizationId={organizationId}
@@ -162,7 +171,10 @@ export function Assignments({ userId, organizationId }: Scope) {
                     />
                   )}
                   <p className="text-sm text-muted-foreground">
-                    Latest attempt per learner · Updated{" "}
+                    {data.liveMonitoring
+                      ? "Latest attempt"
+                      : "Latest submission"}{" "}
+                    per learner · Updated{" "}
                     {new Date(data.observedAt).toLocaleTimeString()}
                   </p>
                 </div>
@@ -187,12 +199,17 @@ export function Assignments({ userId, organizationId }: Scope) {
                   {...data}
                   renderTiming={(recipient) => (
                     <>
-                      {(row.status === "active" || row.status === "closed") && (
-                        <AttemptProgress
-                          attempt={recipient.attempt}
-                          observedAt={data.observedAt}
-                        />
-                      )}
+                      {(row.status === "active" || row.status === "closed") &&
+                        (!data.liveMonitoring && !recipient.attempt ? (
+                          <p className="my-2 w-full text-muted-foreground">
+                            No submissions yet
+                          </p>
+                        ) : (
+                          <AttemptProgress
+                            attempt={recipient.attempt}
+                            observedAt={data.observedAt}
+                          />
+                        ))}
                       <Timing
                         key={recipient.timing.revision}
                         row={row}

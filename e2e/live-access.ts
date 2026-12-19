@@ -1,4 +1,51 @@
 import { expect, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { services } from "../apps/api/src/services";
+import { readEnvironment } from "../apps/api/src/config";
+
+export async function enableMonitoring(page: Page) {
+  const env = readEnvironment();
+  const url = new URL(env.DATABASE_URL);
+  if (
+    env.APP_ENV !== "test" ||
+    !["127.0.0.1", "localhost"].includes(url.hostname) ||
+    url.port !== "55432" ||
+    url.pathname !== "/proctara"
+  )
+    throw Error("Expected isolated Playwright database");
+  const me = await (await page.request.get("/api/v1/identity/me")).json();
+  const organizationId = me.data.activeOrganizationId;
+  if (typeof organizationId !== "string") throw Error("Missing test workspace");
+  const planId = "monitor-" + randomUUID();
+  const deps = services(env);
+  try {
+    await deps.db.$transaction(async (tx) => {
+      await tx.plan.create({
+        data: { id: planId, capabilities: ["browserProctoring"] },
+      });
+      await tx.organization.update({
+        where: { id: organizationId, planId: "free" },
+        data: { planId },
+      });
+    });
+  } finally {
+    await deps.close();
+  }
+  return async () => {
+    const cleanup = services(env);
+    try {
+      await cleanup.db.$transaction(async (tx) => {
+        await tx.organization.update({
+          where: { id: organizationId, planId },
+          data: { planId: "free" },
+        });
+        await tx.plan.delete({ where: { id: planId } });
+      });
+    } finally {
+      await cleanup.close();
+    }
+  };
+}
 
 // Forward every frame to the real server. Only the transport interruption
 // is induced here, so the Socket.IO client's reconnect path runs normally.

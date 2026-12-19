@@ -234,9 +234,10 @@ function ExamEntry({
                 </h3>
                 <p className="mt-2">
                   Your answers are saved during the exam. Your instructor can
-                  see your attempt status, timing and how many questions you
-                  have answered. Standard exams do not record your camera,
-                  microphone or screen.
+                  see your attempt status, timing and answer count after
+                  submission, or during the exam if live monitoring is included.
+                  Standard exams do not record your camera, microphone or
+                  screen.
                 </p>
               </div>
             </Card>
