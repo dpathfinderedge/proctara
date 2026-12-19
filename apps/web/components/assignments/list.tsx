@@ -1,7 +1,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronRight, CalendarDays } from "lucide-react";
+import { ArrowLeft, ChevronRight, CalendarDays, RefreshCw } from "lucide-react";
+import { AttemptProgress } from "./attempt-progress";
 import {
   assignmentDetail,
   assignmentPage,
@@ -147,6 +148,24 @@ export function Assignments({ userId, organizationId }: Scope) {
             )}
             {stop.error && <p role="alert">{stop.error.message}</p>}
             <Summary row={row} />
+            {(row.status === "active" || row.status === "closed") && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-5">
+                <div>
+                  <h2>Attempt progress</h2>
+                  <p className="text-sm text-muted-foreground">
+                    Latest attempt per learner · Updated{" "}
+                    {new Date(data.observedAt).toLocaleTimeString()}
+                  </p>
+                </div>
+                <Button
+                  disabled={detail.isFetching || stop.isPending}
+                  onClick={() => detail.refetch()}
+                >
+                  <RefreshCw size={16} aria-hidden />
+                  Refresh progress
+                </Button>
+              </div>
+            )}
             <AssignmentEdits
               key={row.id + ":" + row.revision}
               row={row}
@@ -159,6 +178,12 @@ export function Assignments({ userId, organizationId }: Scope) {
                   {...data}
                   renderTiming={(recipient) => (
                     <>
+                      {(row.status === "active" || row.status === "closed") && (
+                        <AttemptProgress
+                          attempt={recipient.attempt}
+                          observedAt={data.observedAt}
+                        />
+                      )}
                       <Timing
                         key={recipient.timing.revision}
                         row={row}

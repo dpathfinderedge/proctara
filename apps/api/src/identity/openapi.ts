@@ -175,7 +175,7 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "assignments/{id}",
     "get",
-    "Read an assignment and its saved recipients",
+    "Read an owned assignment, recipients and latest attempt timing and answer counts at observedAt",
     assignmentDetail,
   ],
   [

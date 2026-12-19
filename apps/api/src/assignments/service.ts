@@ -1,10 +1,12 @@
 import { finalize } from "./finalization.js";
+import { Prisma } from "../generated/prisma/client.js";
 import { planMessages } from "./messages.js";
 import { createHash } from "node:crypto";
 import type { z } from "zod";
 import {
   type accommodationRequest,
   assignmentDefaults,
+  attemptSnapshot,
   assignmentRow,
   assignmentReview,
   draftSettings,
@@ -384,10 +386,60 @@ export async function detail(
     orderBy: { membershipId: "asc" },
     take: size + 1,
   });
+  const page = rows.slice(0, size);
+  // Only aggregate the most recent attempt for each authorized recipient.
+  // Keep answer content, session identifiers and review flags out of the result.
+  const attempts = page.length
+    ? await tx.$queryRaw<
+        {
+          membershipId: string;
+          number: number;
+          startedAt: Date;
+          deadline: Date;
+          finishedAt: Date | null;
+          outcome: string | null;
+          answered: number;
+          total: number;
+        }[]
+      >`
+    SELECT a."membershipId", a.number, a."startedAt", a.deadline,
+           a."finishedAt", a.outcome, jsonb_array_length(a.sequence) AS total,
+           (SELECT count(*)::int FROM jsonb_each(a.answers) AS entry
+             WHERE CASE jsonb_typeof(entry.value)
+               WHEN 'array' THEN jsonb_array_length(entry.value) > 0
+               WHEN 'string' THEN (entry.value #>> '{}') ~ '[^[:space:]]'
+               ELSE false END) AS answered
+    FROM (
+      SELECT DISTINCT ON ("membershipId") "membershipId", number, "startedAt",
+        deadline, "finishedAt", outcome, sequence, answers
+      FROM "ExamAttempt"
+      WHERE "organizationId" = ${context.scope.organizationId}
+        AND "assignmentId" = ${id}
+        AND "membershipId" IN (${Prisma.join(page.map((r) => r.membershipId))})
+      ORDER BY "membershipId", number DESC
+    ) a`
+    : [];
+  const now = new Date();
+  const snapshots = new Map(
+    attempts.map((a) => [
+      a.membershipId,
+      attemptSnapshot.parse({
+        number: a.number,
+        startedAt: a.startedAt.toISOString(),
+        deadline: a.deadline.toISOString(),
+        finishedAt: a.finishedAt?.toISOString() ?? null,
+        state: a.outcome ?? (a.deadline <= now ? "finalizing" : "inProgress"),
+        answered: a.answered,
+        total: a.total,
+      }),
+    ]),
+  );
   return {
     assignment,
-    items: rows.slice(0, size).map((r) => ({
+    observedAt: now.toISOString(),
+    items: page.map((r) => ({
       id: r.membershipId,
+      attempt: snapshots.get(r.membershipId) ?? null,
       ...r.membership.user,
       timing: timing(r.accommodations[0], assignment.endsAt),
     })),

@@ -1060,6 +1060,32 @@ test("drafts serialize quota, ownership and stale edits across membership change
       code: "ACCESS_DENIED",
     });
     const [a, b] = await Promise.all([runExam(candidate), runExam(candidate)]);
+    const observe = async () =>
+      (await db.$transaction((tx) => detail(tx, second.actor, open.id, {})))
+        .items;
+    const snapshot = async () =>
+      (await observe()).find((r) => r.id === learner.id)?.attempt;
+    expect(await snapshot()).toEqual({
+      number: 1,
+      startedAt: expect.any(String),
+      deadline: expect.any(String),
+      finishedAt: null,
+      state: "inProgress",
+      answered: 0,
+      total: 1,
+    });
+    expect(
+      (await observe()).find((r) => r.id === otherLearner.id)?.attempt,
+    ).toBeNull();
+    for (const actor of [
+      first.actor,
+      admin,
+      { ...second.actor, activeOrganizationId: foreign.id },
+    ]) {
+      await expect(
+        db.$transaction((tx) => detail(tx, actor, open.id, {})),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    }
     const flag = {
       ...candidate,
       action: "flag" as const,
@@ -1224,6 +1250,10 @@ test("drafts serialize quota, ownership and stale edits across membership change
       runExam({ ...resume, action: "submit", revision: 1 }),
     ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
     await Promise.all([runExam(saveAnswer), runExam(saveAnswer)]);
+    expect(await snapshot()).toMatchObject({
+      answered: 1,
+      state: "inProgress",
+    });
     await expect(runExam({ ...saveAnswer, answer: [0] })).rejects.toMatchObject(
       { code: "EXAM_CONFLICT" },
     );
@@ -1246,6 +1276,10 @@ test("drafts serialize quota, ownership and stale edits across membership change
     const receipts = await Promise.all([runExam(submit), runExam(submit)]);
     expect(receipts[0]).toEqual(receipts[1]);
     expect(receipts[0]).toMatchObject({ outcome: "manual", id: a.id });
+    expect(await snapshot()).toMatchObject({
+      state: "manual",
+      finishedAt: expect.any(String),
+    });
     expect(receipts[0]).toMatchObject({
       grading: "pending",
       release: "unreleased",
@@ -1279,6 +1313,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     });
     const finalTry = await runExam({ ...candidate, number: 2 });
     expect(finalTry.id).not.toBe(a.id);
+    expect(await snapshot()).toMatchObject({ number: 2, answered: 0 });
     await expect(runExam({ ...candidate, number: 3 })).rejects.toMatchObject({
       code: "EXAM_CONFLICT",
     });
@@ -1298,6 +1333,9 @@ test("drafts serialize quota, ownership and stale edits across membership change
       },
     });
     const lateEdit = { ...edit, revision: 1, answer: [1] };
+    expect(
+      (await observe()).find((r) => r.id === otherLearner.id)?.attempt?.state,
+    ).toBe("finalizing");
     const [expired] = await Promise.all([
       runExam(lateEdit, otherLearner.actor),
       expireAttempts(db),
@@ -1328,6 +1366,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       runExam({ ...candidate, number: 2, action: "read" }),
     ).resolves.toMatchObject({ id: finalTry.id, outcome: "closed" });
+    expect(await snapshot()).toMatchObject({ state: "closed" });
     expect((await submissionMessage(db, disconnected.id))?.text).toContain(
       "Time expired",
     );
