@@ -92,15 +92,13 @@ export async function timeline(
     },
   });
   return signalTimeline.parse({
-    items: rows
-      .slice(0, limit)
-      .map((r) => ({
-        id: r.id,
-        recordedAt: r.recordedAt.toISOString(),
-        attempt: r.attempt.number,
-        kind: r.kind,
-        latest: r.reviews[0] ? present(r.reviews[0]) : null,
-      })),
+    items: rows.slice(0, limit).map((r) => ({
+      id: r.id,
+      recordedAt: r.recordedAt.toISOString(),
+      attempt: r.attempt.number,
+      kind: r.kind,
+      latest: r.reviews[0] ? present(r.reviews[0]) : null,
+    })),
     next: rows.length > limit ? rows[limit - 1]?.id : null,
   });
 }
