@@ -433,6 +433,7 @@ model ExamAttempt {
 }
 
 model BrowserSignal {
+  readAt DateTime?
   reviews SignalReview[]
   @@unique([organizationId,id])
   id String @id @default(uuid())

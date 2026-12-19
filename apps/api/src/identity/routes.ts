@@ -142,6 +142,9 @@ export function identityRoutes(
       });
       // Signal only committed commands. Progress refreshes never participate in saves.
       if (
+        (method === "post" &&
+          (path === "/assignments/:id/alerts/read" ||
+            path === "/assignments/:id/signal-reviews")) ||
         (path === "/assignments/mine/:id/attempts" &&
           req.body.action !== "read") ||
         (path === "/assignments/mine/:id/signals" &&

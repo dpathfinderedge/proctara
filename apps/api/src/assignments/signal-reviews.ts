@@ -31,7 +31,7 @@ function present(row: {
 }) {
   return signalReview.parse({ ...row, createdAt: row.createdAt.toISOString() });
 }
-async function access(tx: Tx, actor: Actor, assignmentId: string) {
+export async function signalAccess(tx: Tx, actor: Actor, assignmentId: string) {
   const { scope, org } = await author(tx, actor);
   const { organizationId } = scope;
   const assignment = {
@@ -57,7 +57,7 @@ export async function timeline(
   id: string,
   { membershipId, after }: z.infer<typeof signalQuery>,
 ) {
-  const { scope, where, assignment } = await access(tx, actor, id);
+  const { scope, where, assignment } = await signalAccess(tx, actor, id);
   const recipient = await tx.assignmentRecipient.findFirst({
     where: {
       organizationId: scope.organizationId,
@@ -109,7 +109,7 @@ export async function history(
   id: string,
   { signalId, after }: z.infer<typeof historyQuery>,
 ) {
-  const { where, scope } = await access(tx, actor, id);
+  const { where, scope } = await signalAccess(tx, actor, id);
   if (
     !(await tx.browserSignal.findFirst({
       where: { ...where, id: signalId },
@@ -145,7 +145,7 @@ export async function reviewSignal(
   id: string,
   input: z.infer<typeof reviewSignalInput>,
 ) {
-  const { scope, where } = await access(tx, actor, id);
+  const { scope, where } = await signalAccess(tx, actor, id);
   const { organizationId, ownerId } = scope;
   const { signalId, revision, decision, note } = input;
   if (

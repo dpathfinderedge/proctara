@@ -4,6 +4,8 @@ import {
   historyQuery,
   reviewSignalInput,
 } from "@proctara/contracts";
+import { alerts, markAlertRead } from "./alerts.js";
+import { alertQuery, alertRead } from "@proctara/contracts";
 import { z } from "zod";
 import {
   myAssignmentsQuery,
@@ -33,6 +35,17 @@ import { exam } from "./exam.js";
 import { reportBrowser } from "./browser.js";
 import type { Environment } from "../config.js";
 export function registerAssignments(route: Register, env: Environment) {
+  route("get", "/assignments/:id/alerts", (tx, a, r) =>
+    alerts(tx, a, z.uuid().parse(r.params.id), alertQuery.parse(r.query)),
+  );
+  route("post", "/assignments/:id/alerts/read", (tx, a, r) =>
+    markAlertRead(
+      tx,
+      a,
+      z.uuid().parse(r.params.id),
+      alertRead.parse(r.body).signalId,
+    ),
+  );
   route("get", "/assignments/:id/signals", (tx, a, r) =>
     timeline(tx, a, z.uuid().parse(r.params.id), signalQuery.parse(r.query)),
   );
