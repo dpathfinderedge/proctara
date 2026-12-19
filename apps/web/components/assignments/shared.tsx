@@ -54,9 +54,11 @@ export function Summary({
           <dd>
             {row.attemptLimit} {row.attemptLimit === 1 ? "attempt" : "attempts"}{" "}
             · {row.navigation === "free" ? "Free navigation" : "Forward only"} ·
-            {row.security === "browser"
-              ? "Browser proctoring · " + row.browserControls.join(", ")
-              : "Standard security"}
+            {row.security === "webcam"
+              ? "Webcam readiness · " + row.browserControls.join(", ")
+              : row.security === "browser"
+                ? "Browser proctoring · " + row.browserControls.join(", ")
+                : "Standard security"}
           </dd>
         </div>
         <div>

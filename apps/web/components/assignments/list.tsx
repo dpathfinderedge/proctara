@@ -2,6 +2,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, CalendarDays, RefreshCw } from "lucide-react";
+import { CameraDecision } from "./camera-decision";
 import { SignalAlerts } from "./signal-alerts";
 import { SignalTimeline } from "./signal-timeline";
 import { AttemptProgress } from "./attempt-progress";
@@ -189,7 +190,7 @@ export function Assignments({ userId, organizationId }: Scope) {
                 </Button>
               </div>
             )}
-            {row.security === "browser" &&
+            {row.security !== "standard" &&
               (row.status === "active" || row.status === "closed") && (
                 <SignalAlerts
                   key={row.id + String(data.liveMonitoring)}
@@ -229,6 +230,18 @@ export function Assignments({ userId, organizationId }: Scope) {
                           organizationId={organizationId}
                           assignmentId={row.id}
                           membershipId={recipient.id}
+                        />
+                      )}
+                      {row.security === "webcam" && (
+                        <CameraDecision
+                          assignmentId={row.id}
+                          recipient={recipient}
+                          organizationId={organizationId}
+                          userId={userId}
+                          open={
+                            row.status === "active" ||
+                            row.status === "scheduled"
+                          }
                         />
                       )}
                       <Timing

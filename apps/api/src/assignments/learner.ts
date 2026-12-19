@@ -55,6 +55,7 @@ async function recipient(tx: Tx, actor: Actor, id: string) {
     where: { ...scope, assignmentId: id },
     select: {
       ...selection,
+      cameraAlternative: true,
       assignment: {
         select: {
           ...selection.assignment.select,
@@ -130,7 +131,13 @@ export async function instructions(tx: Tx, actor: Actor, id: string) {
     ...overview(row, now),
     instructions,
     navigation,
-    security,
+    security:
+      security === "webcam" && row.cameraAlternative === "approved"
+        ? "browser"
+        : security,
+    ...(row.cameraAlternative
+      ? { cameraAlternative: row.cameraAlternative }
+      : {}),
     browserControls: row.assignment.browserControls,
     assessmentInstructions: draftSettings.parse(version.settings).instructions,
     serverTime: now.toISOString(),

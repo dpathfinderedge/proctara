@@ -177,3 +177,13 @@ Apply `20261219000300_signal_alerts` before the API and web updates. It adds a n
 The workspace bell shows the signed-in account’s unread count across workspaces. Open it to see the newest messages, filter unread items or page back through history. Marking a message read keeps the first read time and leaves the message in history.
 
 The API sends a content-free Socket.IO update after read actions on the same instance. It checks for changes from workers and other instances every 15 seconds. Clients refresh from authenticated REST on connection and use a 30-second fallback. Account messages are separate from private assignment monitoring alerts. This change reuses the existing Notice table and WebSocket endpoint.
+
+### Webcam readiness and browser-only alternatives
+
+Development and test organizations with both browser and webcam proctoring capabilities can select **Webcam readiness test** under Browser proctoring. This option is unavailable in staging and production. It is a rehearsal for camera access. Webcam-assisted exam delivery is blocked until the evidence workflow is implemented and approved.
+
+On the instructions page, **Check camera** requests video only over HTTPS or localhost. The browser tests a live stream locally and stops the tracks after the check, cancellation, timeout or exit. No frames are uploaded or saved. If access is denied, check site permissions or use another compatible device. Chromium with a simulated camera is covered by automated tests. Physical devices and other browsers still require validation.
+
+Learners can request a browser-only alternative without opening the camera or providing a reason. The assigned instructor decides in the assignment roster before admission. Decisions are final for the assignment in this development workflow. Approval preserves all assigned browser controls for every attempt. Requests and decisions create account notices and audit entries. A declined request leaves entry blocked.
+
+Apply migration `20261219000400_camera_readiness` before updating API and web together. It expands the assignment security constraint and adds a nullable recipient decision with a guard against changes after admission. No backfill or new credentials are required. Preserve recorded decisions and forward-fix incompatibilities. Older applications must not process webcam assignments.

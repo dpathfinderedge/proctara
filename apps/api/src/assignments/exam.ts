@@ -92,6 +92,10 @@ export async function exam(
     return recorded(row.id);
   }
   if (info.window !== "available") throw denied();
+  if (info.security === "webcam")
+    conflict(
+      "Webcam delivery is unavailable. Ask your instructor for a browser-only alternative.",
+    );
   const monitored = info.security === "browser";
   if (monitored && (input.action === "start" || input.action === "resume")) {
     if (

@@ -22,7 +22,7 @@ const settings = z.strictObject({
     .max(3000)
     .refine((v) => !v.includes("\0")),
   navigation: z.enum(["free", "forward"]),
-  security: z.enum(["standard", "browser"]),
+  security: z.enum(["standard", "browser", "webcam"]),
   browserControls: browserControls.default([]),
   release: z.enum(["manual", "immediate", "scheduled"]),
   releaseAt: instant.nullable(),
@@ -30,7 +30,10 @@ const settings = z.strictObject({
 export const assignmentInput = settings
   .extend({ id: z.uuid(), everyone: z.boolean(), learners: ids, cohorts: ids })
   .refine(
-    (v) => (v.security === "browser") === v.browserControls.length > 0,
+    (v) =>
+      v.security === "standard"
+        ? v.browserControls.length === 0
+        : v.browserControls.length > 0,
     "Select at least one browser control for browser proctoring only.",
   )
   .refine(
@@ -112,7 +115,17 @@ export const attemptSnapshot = z.strictObject({
   answered: z.int().nonnegative(),
   total: z.int().positive(),
 });
+export const cameraAlternative = z.enum(["requested", "approved", "declined"]);
+export const requestAlternative = z.strictObject({
+  expectedUserId: z.string().min(1).max(255),
+});
+export const decideAlternative = z.strictObject({
+  membershipId: z.uuid(),
+  decision: z.enum(["approved", "declined"]),
+});
+export const alternativeResult = z.strictObject({ status: cameraAlternative });
 export const assignmentRecipient = learnerRow.extend({
+  cameraAlternative: cameraAlternative.optional(),
   timing: accommodation,
   attempt: attemptSnapshot.nullable(),
 });
@@ -127,6 +140,7 @@ export const stopRequest = z.strictObject({
 });
 
 export const assignmentDefaults = z.strictObject({
+  canCheckWebcam: z.boolean(),
   canUseBrowser: z.boolean(),
   attemptLimit: z.int().min(1).max(20),
   release: settings.shape.release,
@@ -185,6 +199,7 @@ export const learnerAssignments = z.strictObject({
   next: z.uuid().nullable(),
 });
 export const learnerInstructions = learnerAssignment.extend({
+  cameraAlternative: cameraAlternative.optional(),
   instructions: z.string(),
   assessmentInstructions: z.string(),
   navigation: settings.shape.navigation,

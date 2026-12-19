@@ -255,6 +255,7 @@ model AssignmentChange {
 }
 
 model AssignmentRecipient {
+  cameraAlternative String?
   removedAt DateTime?
   organizationId String
   assignmentId String

@@ -1,3 +1,4 @@
+import { CameraReadiness } from "./camera-readiness";
 import { Exam, Receipt, send, type Session } from "./exam";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -97,7 +98,8 @@ function ExamEntry({
   const item = query.data;
   const [ack, confirmRules] = useState(false);
   const fullscreen = item?.browserControls.includes("fullscreen") ?? false;
-  const monitored = item?.security === "browser";
+  const webcam = item?.security === "webcam";
+  const monitored = item?.security === "browser" || webcam;
 
   useEffect(
     () => () => {
@@ -123,7 +125,7 @@ function ExamEntry({
       />
     );
   async function begin() {
-    if (!item || (monitored && !ack) || browserCheck(fullscreen)) {
+    if (!item || webcam || (monitored && !ack) || browserCheck(fullscreen)) {
       setCheck(null);
       return;
     }
@@ -264,10 +266,20 @@ function ExamEntry({
               <div className="rounded-xl bg-muted/50 p-4 text-sm">
                 <h3 className={toolsRow}>
                   <ShieldCheck size={18} className="text-primary" />
-                  {monitored ? "Browser proctoring" : "Standard security"}
+                  {webcam
+                    ? "Webcam readiness"
+                    : monitored
+                      ? "Browser proctoring"
+                      : "Standard security"}
                 </h3>
                 {monitored ? (
                   <div className="mt-3 grid gap-3 leading-6">
+                    {item.cameraAlternative === "approved" && (
+                      <strong>
+                        Browser-only alternative approved. No camera is
+                        required.
+                      </strong>
+                    )}
                     <p>
                       Your instructor can review your attempt status, timing,
                       answer count, connection gaps and rapid resumes. Browser
@@ -293,10 +305,19 @@ function ExamEntry({
                         </li>
                       )}
                     </ul>
-                    <p>
-                      No camera, microphone or screen recording. Contact your
-                      instructor before starting if you need an accommodation.
-                    </p>
+                    {webcam ? (
+                      <p>
+                        Webcam-assisted exams would collect periodic still
+                        images for private instructor review. This readiness
+                        test collects no evidence. Browser rules apply to an
+                        approved alternative.
+                      </p>
+                    ) : (
+                      <p>
+                        No camera, microphone or screen recording. Contact your
+                        instructor before starting if you need an accommodation.
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <p className="mt-2">
@@ -321,6 +342,13 @@ function ExamEntry({
                 </p>
               ) : !item.current && item.used >= item.attemptLimit ? (
                 <p>No attempts remaining.</p>
+              ) : webcam ? (
+                <CameraReadiness
+                  id={id}
+                  userId={userId}
+                  organizationId={organizationId}
+                  status={item.cameraAlternative}
+                />
               ) : (
                 <>
                   <p className="text-sm">

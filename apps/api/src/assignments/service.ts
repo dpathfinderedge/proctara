@@ -36,13 +36,23 @@ function snapshot(version: { number: number; settings: unknown }) {
 function owned({ scope }: Context) {
   return { organizationId: scope.organizationId, version: { draft: scope } };
 }
+function canCheckWebcam(org: Context["org"], development: boolean) {
+  return (
+    development &&
+    canMonitor(org.plan) &&
+    org.plan.capabilities.includes("webcamProctoring")
+  );
+}
 async function resolve(
   tx: Tx,
   { scope, org }: Context,
   { input, after }: z.infer<typeof reviewRequest>,
+  development: boolean,
 ) {
   const { organizationId } = scope;
   const { cohorts, learners, everyone } = input;
+  if (input.security === "webcam" && !canCheckWebcam(org, development))
+    throw denied();
   if (input.security === "browser" && !canMonitor(org.plan)) throw denied();
   const version = await tx.assessmentVersion.findFirst({
     where: {
@@ -120,9 +130,10 @@ async function resolve(
   });
   return { summary, ids };
 }
-export async function defaults(tx: Tx, actor: Actor) {
+export async function defaults(tx: Tx, actor: Actor, development = false) {
   const { org } = await author(tx, actor);
   return assignmentDefaults.parse({
+    canCheckWebcam: canCheckWebcam(org, development),
     canUseBrowser: canMonitor(org.plan),
     attemptLimit: org.defaultAttempts,
     release: org.defaultReleasePolicy,
@@ -133,8 +144,10 @@ export async function review(
   tx: Tx,
   actor: Actor,
   request: z.infer<typeof reviewRequest>,
+  development = false,
 ) {
-  return (await resolve(tx, await author(tx, actor), request)).summary;
+  return (await resolve(tx, await author(tx, actor), request, development))
+    .summary;
 }
 export async function read(tx: Tx, context: Context, id: string) {
   const row = await tx.assignment.findFirst({
@@ -178,6 +191,7 @@ export async function schedule(
   tx: Tx,
   actor: Actor,
   request: z.infer<typeof scheduleRequest>,
+  development = false,
 ) {
   const context = await author(tx, actor);
   const { organizationId } = context.scope;
@@ -211,7 +225,7 @@ export async function schedule(
       );
     return present(previous);
   }
-  const { ids, summary } = await resolve(tx, context, { input });
+  const { ids, summary } = await resolve(tx, context, { input }, development);
   if (hash !== summary.hash)
     throw new IdentityError(
       409,
@@ -384,6 +398,7 @@ export async function detail(
       ...(after ? { membershipId: { gt: after } } : {}),
     },
     select: {
+      cameraAlternative: true,
       accommodations: latest,
       membershipId: true,
       membership: { select: { user } },
@@ -468,6 +483,9 @@ export async function detail(
     liveMonitoring,
     items: page.map((r) => ({
       id: r.membershipId,
+      ...(r.cameraAlternative
+        ? { cameraAlternative: r.cameraAlternative }
+        : {}),
       attempt: snapshots.get(r.membershipId) ?? null,
       ...r.membership.user,
       timing: timing(r.accommodations[0], assignment.endsAt),
