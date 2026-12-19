@@ -37,7 +37,7 @@ export async function signalAccess(tx: Tx, actor: Actor, assignmentId: string) {
   const assignment = {
     id: assignmentId,
     organizationId,
-    security: "browser",
+    security: { in: ["browser", "webcam"] },
     version: { draft: scope },
   };
   const where = {

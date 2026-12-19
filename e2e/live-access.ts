@@ -21,7 +21,10 @@ export async function enableMonitoring(page: Page) {
   try {
     await deps.db.$transaction(async (tx) => {
       await tx.plan.create({
-        data: { id: planId, capabilities: ["browserProctoring"] },
+        data: {
+          id: planId,
+          capabilities: ["browserProctoring", "webcamProctoring"],
+        },
       });
       await tx.organization.update({
         where: { id: organizationId, planId: "free" },

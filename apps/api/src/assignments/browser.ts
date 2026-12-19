@@ -53,7 +53,7 @@ export async function reportBrowser(
       recipient: {
         removedAt: null,
         assignment: {
-          security: "browser",
+          security: { in: ["browser", "webcam"] },
           closedAt: null,
           cancelledAt: null,
           browserControls: {

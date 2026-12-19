@@ -724,6 +724,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.getByLabel("Browser proctoring").check();
       await invited.getByLabel(/Block copy/).check();
       await invited.getByLabel(/Require fullscreen/).check();
+      await invited.getByLabel("Webcam readiness test").check();
       await invited.getByLabel("Starts", { exact: true }).fill(date(-1));
       await invited.getByLabel("Deadline", { exact: true }).fill(date(4));
       await invited.getByRole("checkbox", { name: /Alex Morgan/ }).check();
@@ -732,6 +733,69 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.waitForURL("**/workspace/assignments");
       await student.goto("/workspace/my-assessments");
       await student.getByRole("link", { name: /42 min/ }).click();
+      // The fake Chromium device is local. Exercise both refusal and real stream shutdown.
+      await expect(
+        student.getByRole("button", { name: "Start exam" }),
+      ).toHaveCount(0);
+      await student.evaluate(() => {
+        Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+          configurable: true,
+          value: () =>
+            Promise.reject(new DOMException("Denied", "NotAllowedError")),
+        });
+      });
+      await student.getByRole("button", { name: "Check camera" }).click();
+      await expect(student.getByText(/Camera access denied/)).toBeVisible();
+      await studentContext.grantPermissions(["camera"]);
+      await student.evaluate(() => {
+        Reflect.deleteProperty(navigator.mediaDevices, "getUserMedia");
+        const get = navigator.mediaDevices.getUserMedia.bind(
+          navigator.mediaDevices,
+        );
+        navigator.mediaDevices.getUserMedia = async (constraints) => {
+          const stream = await get(constraints);
+          Object.assign(window, { checkedTracks: stream.getTracks() });
+          return stream;
+        };
+      });
+      await student.getByRole("button", { name: "Check camera" }).click();
+      await expect(student.getByText(/Camera check passed/)).toBeVisible({
+        timeout: 15000,
+      });
+      expect(
+        await student.evaluate(() =>
+          (
+            window as Window & { checkedTracks?: MediaStreamTrack[] }
+          ).checkedTracks?.map((t) => [t.kind, t.readyState]),
+        ),
+      ).toEqual([["video", "ended"]]);
+      await student.screenshot({
+        path: info.outputPath("camera-readiness.png"),
+        fullPage: true,
+      });
+      await student
+        .getByRole("button", { name: "Request browser-only exam" })
+        .click();
+      await expect(
+        student.getByText(/Waiting for your instructor/),
+      ).toBeVisible();
+      await invited
+        .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
+        .first()
+        .click();
+      await click("Approve browser only");
+      await click("Confirm approval");
+      await expect(
+        invited.getByText(/Browser-only alternative · approved/),
+      ).toBeVisible();
+      await click("All assignments");
+      const refreshDecision = student.getByRole("button", {
+        name: "Refresh decision",
+      });
+      if (await refreshDecision.isVisible()) await refreshDecision.click();
+      await expect(
+        student.getByText(/Browser-only alternative approved/),
+      ).toBeVisible();
       // Install before the exam records performance.now(). Installing during
       // the countdown would replace its monotonic time origin mid-attempt.
       await student.clock.install();

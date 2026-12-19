@@ -1,3 +1,5 @@
+import { cameraRequest, cameraDecision } from "./alternatives.js";
+import { requestAlternative, decideAlternative } from "@proctara/contracts";
 import { history, timeline, reviewSignal } from "./signal-reviews.js";
 import {
   signalQuery,
@@ -35,6 +37,7 @@ import { exam } from "./exam.js";
 import { reportBrowser } from "./browser.js";
 import type { Environment } from "../config.js";
 export function registerAssignments(route: Register, env: Environment) {
+  const development = env.APP_ENV === "development" || env.APP_ENV === "test";
   route("get", "/assignments/:id/alerts", (tx, a, r) =>
     alerts(tx, a, z.uuid().parse(r.params.id), alertQuery.parse(r.query)),
   );
@@ -44,6 +47,22 @@ export function registerAssignments(route: Register, env: Environment) {
       a,
       z.uuid().parse(r.params.id),
       alertRead.parse(r.body).signalId,
+    ),
+  );
+  route("post", "/assignments/mine/:id/camera-requests", (tx, a, r) =>
+    cameraRequest(
+      tx,
+      a,
+      z.uuid().parse(r.params.id),
+      requestAlternative.parse(r.body).expectedUserId,
+    ),
+  );
+  route("post", "/assignments/:id/camera-decisions", (tx, a, r) =>
+    cameraDecision(
+      tx,
+      a,
+      z.uuid().parse(r.params.id),
+      decideAlternative.parse(r.body),
     ),
   );
   route("get", "/assignments/:id/signals", (tx, a, r) =>
@@ -89,12 +108,14 @@ export function registerAssignments(route: Register, env: Environment) {
   route("get", "/assignments/:id/candidates", (tx, a, r) =>
     candidates(tx, a, z.uuid().parse(r.params.id), listQuery.parse(r.query)),
   );
-  route("get", "/assignments/defaults", (tx, a) => defaults(tx, a));
+  route("get", "/assignments/defaults", (tx, a) =>
+    defaults(tx, a, development),
+  );
   route("post", "/assignments/review", (tx, a, r) =>
-    review(tx, a, reviewRequest.parse(r.body)),
+    review(tx, a, reviewRequest.parse(r.body), development),
   );
   route("post", "/assignments", (tx, a, r) =>
-    schedule(tx, a, scheduleRequest.parse(r.body)),
+    schedule(tx, a, scheduleRequest.parse(r.body), development),
   );
   route("get", "/assignments", (tx, a, r) =>
     list(tx, a, assignmentQuery.parse(r.query)),

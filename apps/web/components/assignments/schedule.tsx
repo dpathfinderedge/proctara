@@ -99,12 +99,14 @@ function ScheduleForm(
       navigation: "free",
       instructions: "",
       monitor: false,
+      webcam: false,
       focus: true,
       fullscreen: false,
       clipboard: false,
       everyone: false,
     },
   });
+  const webcamCheck = useWatch({ control: form, name: "webcam" });
   const monitored = useWatch({ control: form, name: "monitor" });
   const [everyone, release] = useWatch({
     control: form,
@@ -137,7 +139,7 @@ function ScheduleForm(
     setPreview({ input, result, after });
   }
   const submit = handleSubmit(
-    ({ monitor, focus, fullscreen, clipboard, ...values }) =>
+    ({ monitor, webcam, focus, fullscreen, clipboard, ...values }) =>
       run(async () => {
         const parsed = assignmentInput.safeParse({
           ...values,
@@ -147,7 +149,7 @@ function ScheduleForm(
             values.release === "scheduled" ? instant(values.releaseAt) : null,
           id: crypto.randomUUID(),
           versionId: props.versionId,
-          security: monitor ? "browser" : "standard",
+          security: monitor ? (webcam ? "webcam" : "browser") : "standard",
           browserControls: monitor
             ? [
                 ...(focus ? ["focus"] : []),
@@ -236,7 +238,11 @@ function ScheduleForm(
         <h2 className="wrap-anywhere">{props.title}</h2>
         <p>
           Version {props.number} · {props.duration} min ·{" "}
-          {monitored ? "Browser proctoring" : "Standard security"}
+          {monitored
+            ? webcamCheck
+              ? "Webcam readiness"
+              : "Browser proctoring"
+            : "Standard security"}
         </p>
       </div>
       <form onSubmit={submit}>
@@ -335,6 +341,22 @@ function ScheduleForm(
                 </p>
                 {monitored && (
                   <div className="grid gap-3 rounded-xl bg-muted/50 p-4">
+                    {props.defaults.canCheckWebcam && (
+                      <>
+                        <label>
+                          <input type="checkbox" {...register("webcam")} />{" "}
+                          Webcam readiness test
+                        </label>
+                        {webcamCheck && (
+                          <p className="text-muted-foreground">
+                            Development only. Camera checks stay on the
+                            learner’s device. Webcam exams are unavailable. Only
+                            learners with an approved browser-only alternative
+                            can start.
+                          </p>
+                        )}
+                      </>
+                    )}
                     <label>
                       <input type="checkbox" {...register("focus")} /> Report
                       tab changes and loss of focus

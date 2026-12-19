@@ -1,3 +1,7 @@
+import {
+  cameraDecision,
+  cameraRequest,
+} from "../src/assignments/alternatives.js";
 import { alerts, markAlertRead } from "../src/assignments/alerts.js";
 import { alertQuery } from "@proctara/contracts";
 import {
@@ -971,6 +975,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
       release: "scheduled",
       canUseCohorts: true,
       canUseBrowser: false,
+      canCheckWebcam: false,
     });
     await expect(adjust(increase)).rejects.toMatchObject({
       code: "WINDOW_CLOSED",
@@ -1470,6 +1475,122 @@ test("drafts serialize quota, ownership and stale edits across membership change
       state: "submitted",
       outcome: "closed",
     });
+    const cameraDelivery = {
+      ...reviewDelivery,
+      security: "webcam" as const,
+      id: randomUUID(),
+    };
+    const previewCamera = () =>
+      db.$transaction((tx) =>
+        preview(tx, second.actor, { input: cameraDelivery }, true),
+      );
+    await expect(previewCamera()).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    await db.plan.update({
+      where: { id: plan.id },
+      data: {
+        capabilities: [
+          "cohortManagement",
+          "browserProctoring",
+          "webcamProctoring",
+        ],
+      },
+    });
+    await expect(inspect(second.actor, cameraDelivery)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    const cameraRoster = await previewCamera();
+    const cameraSchedule = { input: cameraDelivery, hash: cameraRoster.hash };
+    await expect(
+      db.$transaction((tx) => schedule(tx, second.actor, cameraSchedule)),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await db.$transaction((tx) =>
+      schedule(tx, second.actor, cameraSchedule, true),
+    );
+    const cameraStart = () =>
+      db.$transaction((tx) =>
+        exam(tx, learner.actor, cameraDelivery.id, {
+          ...candidate,
+          confirmedControls,
+        }),
+      );
+    await expect(cameraStart()).rejects.toMatchObject({
+      code: "EXAM_CONFLICT",
+    });
+    const requestCamera = (actor = learner.actor, userId = actor.user.id) =>
+      db.$transaction((tx) =>
+        cameraRequest(tx, actor, cameraDelivery.id, userId),
+      );
+    const decideCamera = (
+      actor = second.actor,
+      decision: "approved" | "declined" = "approved",
+      membershipId = learner.id,
+    ) =>
+      db.$transaction((tx) =>
+        cameraDecision(tx, actor, cameraDelivery.id, {
+          membershipId,
+          decision,
+        }),
+      );
+    await expect(decideCamera()).rejects.toMatchObject({
+      code: "ALTERNATIVE_UNAVAILABLE",
+    });
+    await expect(
+      requestCamera(learner.actor, otherLearner.actor.user.id),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await Promise.all([requestCamera(), requestCamera()]);
+    await expect(cameraStart()).rejects.toMatchObject({
+      code: "EXAM_CONFLICT",
+    });
+    for (const actor of [
+      first.actor,
+      admin,
+      learner.actor,
+      { ...second.actor, activeOrganizationId: foreign.id },
+    ]) {
+      await expect(decideCamera(actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
+    }
+    await requestCamera(otherLearner.actor);
+    await decideCamera(second.actor, "declined", otherLearner.id);
+    await expect(
+      db.$transaction((tx) =>
+        learnerView(tx, otherLearner.actor, cameraDelivery.id),
+      ),
+    ).resolves.toMatchObject({
+      cameraAlternative: "declined",
+      security: "webcam",
+      used: 0,
+    });
+    await Promise.all([decideCamera(), decideCamera()]);
+    expect(
+      await db.auditEvent.count({
+        where: {
+          action: "camera.alternative.approved",
+          targetId: cameraDelivery.id + "/" + learner.id,
+        },
+      }),
+    ).toBe(1);
+    await expect(
+      db.$transaction((tx) =>
+        learnerView(tx, learner.actor, cameraDelivery.id),
+      ),
+    ).resolves.toMatchObject({
+      cameraAlternative: "approved",
+      security: "browser",
+      browserControls: confirmedControls,
+      used: 0,
+    });
+    await expect(cameraStart()).resolves.toMatchObject({ state: "active" });
+    await expect(decideCamera(second.actor, "declined")).rejects.toMatchObject({
+      code: "ALTERNATIVE_UNAVAILABLE",
+    });
+    await db.$transaction((tx) =>
+      stop(tx, second.actor, cameraDelivery.id, "close"),
+    );
+    await monitoring(true);
     expect(a.id).toBe(b.id);
     if (a.state !== "active") throw Error("Expected active exam");
     expect(a.question).toEqual({
