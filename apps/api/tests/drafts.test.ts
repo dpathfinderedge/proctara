@@ -1283,26 +1283,45 @@ test("drafts serialize quota, ownership and stale edits across membership change
       code: "EXAM_CONFLICT",
     });
     const disconnected = await runExam(otherCandidate, otherLearner.actor);
+    const edit = { ...otherCandidate, action: "save" as const, position: 0 };
+    await expect(
+      runExam({ ...edit, answer: [0] }, otherLearner.actor),
+    ).resolves.toMatchObject({ answer: [0], revision: 1 });
+    // Simulate a two-hour backlog. A late save and restarted workers must
+    // agree on the original cutoff and retain the last acknowledged answer.
+    const missedDeadline = new Date(Date.now() - 2 * 60 * 60 * 1000);
     await db.examAttempt.update({
       where: { id: disconnected.id },
       data: {
-        startedAt: new Date(Date.now() - 60000),
-        deadline: new Date(Date.now() - 1000),
+        startedAt: new Date(missedDeadline.getTime() - 60000),
+        deadline: missedDeadline,
       },
     });
-    await Promise.all([expireAttempts(db), expireAttempts(db)]);
-    await expect(
-      runExam(
-        { ...otherCandidate, action: "save", position: 0, answer: [1] },
-        otherLearner.actor,
-      ),
-    ).resolves.toMatchObject({ outcome: "expired" });
+    const lateEdit = { ...edit, revision: 1, answer: [1] };
+    const [expired] = await Promise.all([
+      runExam(lateEdit, otherLearner.actor),
+      expireAttempts(db),
+      expireAttempts(db),
+    ]);
+    expect(expired).toMatchObject({
+      outcome: "expired",
+      finishedAt: missedDeadline.toISOString(),
+    });
+    await expect(runExam(lateEdit, otherLearner.actor)).resolves.toEqual(
+      expired,
+    );
     await expect(
       runExam({ ...candidate, action: "read" }, otherLearner.actor),
     ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     expect(
       await db.examAttempt.findUnique({ where: { id: disconnected.id } }),
-    ).toMatchObject({ answers: {}, outcome: "expired" });
+    ).toMatchObject({
+      answers: { "0": [0] },
+      outcome: "expired",
+      finishedAt: missedDeadline,
+      gradingRequiredAt: expect.any(Date),
+      receiptDueAt: expect.any(Date),
+    });
     await expect(
       db.$transaction((tx) => stop(tx, second.actor, open.id, "close")),
     ).resolves.toMatchObject({ status: "closed" });

@@ -287,9 +287,9 @@ export function Exam({
       setBusy("");
     }
   }
-  const sync = useEffectEvent(() => {
+  const sync = useEffectEvent((reconcile = false) => {
     if (navigator.onLine)
-      void request(!error && dirty && left > 0 ? "save" : "read");
+      void request(!reconcile && !error && dirty && left > 0 ? "save" : "read");
   });
   useEffect(() => {
     if (!dirty || finished || busy || error) return;
@@ -314,12 +314,14 @@ export function Exam({
           : !checkedExpiry ||
             Math.floor((performance.now() - start) / 1000) % 5 === 0
       )
-        sync();
+        sync(!remaining);
       if (!remaining) checkedExpiry = true;
     }, 1000);
     function reconnect() {
       disconnected(!navigator.onLine);
-      if (!document.hidden) sync();
+      // A suspended tab can miss a deadline, extension or finalization.
+      // Refresh authority first. Autosave will pick up an eligible draft.
+      if (!document.hidden) sync(true);
     }
     window.addEventListener("online", reconnect);
     window.addEventListener("offline", reconnect);
@@ -423,8 +425,9 @@ export function Exam({
             />
             {offline && (
               <p role="alert" className="rounded-lg bg-muted p-3 text-sm">
-                Offline. Keep this page open and reconnect before time runs out
-                to save changes.
+                {left > 0
+                  ? "Offline. Keep this page open and reconnect before time runs out to save changes."
+                  : "Offline. Reconnect to check the deadline. Only confirmed answers count."}
               </p>
             )}
             <Card className="grid gap-6 sm:p-8">

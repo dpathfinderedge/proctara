@@ -445,13 +445,42 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     await expect(
       command({ ...task, action: "discard", revision: 3 }),
     ).resolves.toMatchObject({ files: [], answered: [] });
+    // Simulate an unavailable scanner without disrupting the healthy daemon.
+    const interrupted = await command({ ...reserve, revision: 4 });
+    if (interrupted.state !== "active" || !interrupted.upload)
+      throw Error("Missing outage reservation");
+    const failedId = interrupted.upload.id;
+    objects.set(assetKey(failedId), image);
+    await command({
+      ...control,
+      action: "scan",
+      revision: 5,
+      assetId: failedId,
+    });
+    await processAssets(db, { ...env, CLAMAV_PORT: 1 });
+    expect(objects.has(assetKey(failedId, true))).toBe(false);
+    await expect(
+      command({ ...control, action: "read" }),
+    ).resolves.toMatchObject({
+      files: [{ state: "rejected", attached: false }],
+      answered: [],
+    });
+    await expect(
+      command({ ...control, action: "attach", revision: 6, assetId: failedId }),
+    ).rejects.toMatchObject({ status: 409 });
+    await command({
+      ...control,
+      action: "discard",
+      revision: 6,
+      assetId: failedId,
+    });
     const pdf = testDocument();
     await expect(
       validatePdf(testDocument("/OpenAction << /S /JavaScript /JS (test) >>")),
     ).rejects.toThrow("Interactive PDF");
     const response = await command({
       ...reserve,
-      revision: 4,
+      revision: 7,
       file: {
         fileName: "work.pdf",
         bytes: pdf.length,
@@ -464,26 +493,31 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     objects.set(assetKey(documentId), pdf);
     await command({
       ...task,
-      revision: 5,
+      revision: 8,
       action: "scan",
       assetId: documentId,
     });
     await processAssets(db, env);
     await command({
       ...task,
-      revision: 6,
+      revision: 9,
       action: "attach",
       assetId: documentId,
     });
     const receipt = await command({
       ...control,
-      revision: 7,
+      revision: 10,
       action: "submit",
     });
     expect(receipt).toMatchObject({ state: "submitted" });
     expect(receipt).not.toHaveProperty("files");
     await expect(
-      command({ ...task, action: "discard", assetId: documentId, revision: 7 }),
+      command({
+        ...task,
+        action: "discard",
+        assetId: documentId,
+        revision: 10,
+      }),
     ).resolves.toEqual(receipt);
     await db.privateAsset.updateMany({
       where: { attemptId: start.id },
@@ -491,6 +525,7 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     });
     await processAssets(db, env);
     expect(objects.has(assetKey(assetId, true))).toBe(false);
+    expect(objects.has(assetKey(failedId))).toBe(false);
     expect(objects.get(assetKey(documentId, true))).toEqual(pdf);
     expect(
       await db.examAttempt.findUnique({ where: { id: start.id } }),
