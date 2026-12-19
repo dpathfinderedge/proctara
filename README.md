@@ -157,3 +157,11 @@ Choose Browser proctoring when scheduling and select at least one rule. Learners
 The responsible instructor can see focus and fullscreen reports separately from connection gaps over 45 seconds and resumes from another client within 30 seconds of contact. Signals can be missed or caused by ordinary reloads. They never change grades. Losing plan access prevents new monitored attempts while active attempts continue.
 
 Apply migration `20261219000100_browser_controls` before updating the API. Existing assignments stay Standard. No new environment variables are needed. Forward-fix schema issues to preserve scheduled rules and signal history.
+
+### Reviewing browser signals
+
+In Assignments, open a monitored learner’s Signal timeline. It lists reports across eligible attempts in reverse chronological order. Refresh to check for new events. Only the responsible instructor can review signals. Active attempts require monitoring access. Completed history remains available after a plan change.
+
+Choose Review signal, record a private note and mark the event for follow-up, as a technical issue or as no concern. Updating a review preserves earlier decisions in Review history. Reviews do not affect grades or interrupt an exam.
+
+Apply migration `20261219000200_signal_reviews` before the API and web update. It adds a tenant-scoped signal index and review table. No environment changes or backfill are needed. Preserve recorded reviews with a forward fix if required.

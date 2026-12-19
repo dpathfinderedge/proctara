@@ -1,3 +1,9 @@
+import { history, timeline, reviewSignal } from "./signal-reviews.js";
+import {
+  signalQuery,
+  historyQuery,
+  reviewSignalInput,
+} from "@proctara/contracts";
 import { z } from "zod";
 import {
   myAssignmentsQuery,
@@ -27,6 +33,21 @@ import { exam } from "./exam.js";
 import { reportBrowser } from "./browser.js";
 import type { Environment } from "../config.js";
 export function registerAssignments(route: Register, env: Environment) {
+  route("get", "/assignments/:id/signals", (tx, a, r) =>
+    timeline(tx, a, z.uuid().parse(r.params.id), signalQuery.parse(r.query)),
+  );
+  route("get", "/assignments/:id/signal-reviews", (tx, a, r) =>
+    history(tx, a, z.uuid().parse(r.params.id), historyQuery.parse(r.query)),
+  );
+  route("post", "/assignments/:id/signal-reviews", (tx, a, r) =>
+    reviewSignal(
+      tx,
+      a,
+      z.uuid().parse(r.params.id),
+      reviewSignalInput.parse(r.body),
+    ),
+  );
+
   route("post", "/assignments/mine/:id/signals", (tx, a, r) =>
     reportBrowser(
       tx,
