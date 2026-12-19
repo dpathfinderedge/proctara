@@ -798,12 +798,28 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           await expect(room.getByText(/Scan passed/)).toBeVisible({
             timeout: 30000,
           });
+          // Chromium cannot resize a fullscreen window. Exercise recovery
+          // at each viewport while keeping the pending upload intact.
+          const resizeExam = async (size: {
+            width: number;
+            height: number;
+          }) => {
+            await student.evaluate(() => document.exitFullscreen());
+            await expect(
+              room.getByRole("button", { name: "Return to fullscreen" }),
+            ).toBeVisible();
+            await student.setViewportSize(size);
+            await press("Return to fullscreen");
+            await expect(
+              room.getByRole("button", { name: "Return to fullscreen" }),
+            ).toHaveCount(0);
+          };
           const previousSize = student.viewportSize();
-          await student.setViewportSize({ width: 1280, height: 800 });
+          await resizeExam({ width: 1280, height: 800 });
           await student.screenshot({
             path: info.outputPath("schedule-attachment.png"),
           });
-          await student.setViewportSize({ width: 390, height: 844 });
+          await resizeExam({ width: 390, height: 844 });
           await room
             .getByRole("button", { name: "Attach file" })
             .scrollIntoViewIfNeeded();
@@ -813,7 +829,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           await student.screenshot({
             path: info.outputPath("schedule-attachment-mobile.png"),
           });
-          if (previousSize) await student.setViewportSize(previousSize);
+          if (previousSize) await resizeExam(previousSize);
           await press("Attach file");
           await expect(room.getByText("Attached and saved")).toBeVisible();
           await expect(room.getByText("Answer saved")).toBeVisible();
