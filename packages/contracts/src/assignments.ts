@@ -86,8 +86,21 @@ export const accommodation = z.strictObject({
 export const accommodationRequest = accommodation.extend({
   membershipId: z.uuid(),
 });
-export const assignmentRecipient = learnerRow.extend({ timing: accommodation });
+export const attemptSnapshot = z.strictObject({
+  number: z.int().positive(),
+  startedAt: instant,
+  deadline: instant,
+  finishedAt: instant.nullable(),
+  state: z.enum(["inProgress", "finalizing", "manual", "expired", "closed"]),
+  answered: z.int().nonnegative(),
+  total: z.int().positive(),
+});
+export const assignmentRecipient = learnerRow.extend({
+  timing: accommodation,
+  attempt: attemptSnapshot.nullable(),
+});
 export const assignmentDetail = roster.extend({
+  observedAt: instant,
   assignment: assignmentRow,
   items: z.array(assignmentRecipient),
 });

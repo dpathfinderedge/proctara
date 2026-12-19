@@ -697,6 +697,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       // Install before the exam records performance.now(). Installing during
       // the countdown would replace its monotonic time origin mid-attempt.
       await student.clock.install();
+      await expect(
+        student.getByText(/Your instructor can see your attempt status/),
+      ).toBeVisible();
       const press = (name: string) =>
         student.getByRole("button", { name, exact: true }).click();
       await press("Run checks");
@@ -910,6 +913,32 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       expect(testedOffline).toBe(true);
       expect(checkedChoices).toBe(true);
       expect(checkedRetry).toBe(true);
+      await invited
+        .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
+        .first()
+        .click();
+      await expect(invited.getByText("Attempt 1 · In progress")).toBeVisible();
+      await expect(invited.getByText("3 of 3 answered")).toBeVisible();
+      await invited.getByLabel("Appearance").selectOption("dark");
+      await invited.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await invited.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await invited.screenshot({
+        path: info.outputPath("attempt-progress-mobile.png"),
+        fullPage: true,
+      });
+      await invited.setViewportSize({ width: 1280, height: 800 });
+      await invited.getByLabel("Appearance").selectOption("light");
+      await invited
+        .getByText("Attempt progress", { exact: true })
+        .scrollIntoViewIfNeeded();
+      await invited.screenshot({
+        path: info.outputPath("attempt-progress.png"),
+        fullPage: true,
+      });
       await student.screenshot({ path: info.outputPath("schedule-exam.png") });
       await press("Exit exam");
       await expect(exit).toBeVisible();
@@ -982,10 +1011,8 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(room).toHaveCount(0);
       await account.close();
 
-      await invited
-        .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
-        .first()
-        .click();
+      await click("Refresh progress");
+      await expect(invited.getByText("Attempt 1 · Submitted")).toBeVisible();
       await click("Close assignment");
       await click("Confirm closure");
       await expect(invited.getByText("closed", { exact: true })).toBeVisible();
