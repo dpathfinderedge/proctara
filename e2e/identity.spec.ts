@@ -174,6 +174,37 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       fullPage: true,
     });
   }
+  const accountTab = await page.context().newPage();
+  const frames: string[] = [];
+  accountTab.on("websocket", (socket) => {
+    if (new URL(socket.url()).searchParams.get("feed") === "notices")
+      socket.on("framereceived", (frame) => {
+        if (typeof frame.payload === "string") frames.push(frame.payload);
+      });
+  });
+  await accountTab.goto("/workspace");
+  await accountTab
+    .getByRole("link", { name: "Notifications, 1 unread" })
+    .click();
+  const inbox = accountTab.getByRole("region", { name: "Notifications" });
+  await expect(inbox.getByText("Your Free workspace is ready.")).toBeVisible();
+  await expect
+    .poll(() => frames.some((frame) => frame.startsWith("40{")))
+    .toBe(true);
+  await accountTab.screenshot({ path: info.outputPath("notifications.png") });
+  const secondTab = await page.context().newPage();
+  await secondTab.goto("/account#notifications");
+  await secondTab
+    .getByRole("button", { name: "Mark read", exact: true })
+    .click();
+  await expect.poll(() => frames).toContain('42["notices:changed"]');
+  await expect(inbox.getByText("0 unread")).toBeVisible();
+  await expect(inbox.getByText("Read", { exact: true })).toBeVisible();
+  await accountTab.reload();
+  await inbox.getByLabel("Unread only").check();
+  await expect(inbox.getByText("No unread notifications.")).toBeVisible();
+  await accountTab.close();
+  await secondTab.close();
   await checkOrganization(page, info);
   if (info.project.name === "desktop") {
     const guest = randomUUID() + "@example.test";
@@ -1121,6 +1152,19 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         }
         return route.continue();
       });
+      const account = await studentContext.newPage();
+      const receiptFrames: string[] = [];
+      account.on("websocket", (socket) =>
+        socket.on("framereceived", (event) => {
+          if (typeof event.payload === "string")
+            receiptFrames.push(event.payload);
+        }),
+      );
+      await account.goto("/account#notifications");
+      await expect
+        .poll(() => receiptFrames.some((frame) => frame.startsWith("40{")))
+        .toBe(true);
+      receiptFrames.length = 0;
       changes.length = 0;
       await press("Confirm submission");
       await expect.poll(() => lost).toBe(true);
@@ -1147,8 +1191,14 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         ),
       ).toContain("/workspace/my-assessments/");
 
-      const account = await studentContext.newPage();
-      await account.goto("/account");
+      await expect
+        .poll(() => receiptFrames, { timeout: 22000 })
+        .toContain('42["notices:changed"]');
+      await expect(
+        account
+          .getByRole("region", { name: "Notifications" })
+          .getByText(/Exam submission received/),
+      ).toBeVisible({ timeout: 21000 });
       await account
         .getByRole("button", { name: "Sign out", exact: true })
         .click();

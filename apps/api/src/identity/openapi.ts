@@ -4,6 +4,8 @@ import {
   examCommand,
   browserReport,
   signalReview,
+  noticeCount,
+  noticePage,
   signalKind,
   alertRead,
   alertPage,
@@ -457,16 +459,10 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "notices",
     "get",
-    "Account notifications",
-    page(
-      z.object({
-        id: z.string(),
-        message: z.string(),
-        readAt: z.string().nullable(),
-        createdAt: z.string(),
-      }),
-    ),
+    "Own notifications, newest first, with total unread count",
+    noticePage,
   ],
+  ["notices/count", "get", "Count own unread notifications", noticeCount],
   ["notices/{id}/read", "post", "Mark own notification read", id],
   [
     "preferences",
@@ -489,6 +485,12 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path === "notices")
+    parameters.push({
+      name: "unread",
+      in: "query",
+      schema: { type: "string", enum: ["true"] },
+    });
   if (path === "assignments/{id}/alerts")
     parameters.push(
       {

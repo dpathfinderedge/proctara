@@ -3,7 +3,7 @@ import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import type { createIdentity } from "../identity/auth.js";
-import { principal, type Tx } from "../identity/tenancy.js";
+import { principal, readWorkspace, type Tx } from "../identity/tenancy.js";
 import { author } from "../assessments/drafts.js";
 import { denied } from "../identity/errors.js";
 import { canMonitor } from "../identity/entitlements.js";
@@ -13,6 +13,43 @@ const subscription = z.strictObject({
   organizationId: z.uuid(),
   userId: z.string().min(1).max(255),
 });
+const accountSubscription = z.strictObject({
+  feed: z.literal("notices"),
+  userId: subscription.shape.userId,
+  organizationId: z.uuid().nullable(),
+});
+const handshake = z.union([subscription, accountSubscription]);
+const noticeRoom = (userId: string) => "notices:" + userId;
+export async function noticeSubscription(
+  tx: Tx,
+  sessionId: string,
+  input: z.infer<typeof accountSubscription>,
+) {
+  const actor = await principal(tx, sessionId);
+  if (
+    actor.user.id !== input.userId ||
+    actor.activeOrganizationId !== input.organizationId
+  )
+    throw denied();
+  const member = input.organizationId
+    ? await readWorkspace(tx, actor, input.organizationId)
+    : null;
+  if (member?.removedAt) throw denied();
+  // Workers commit outside this API process. Compare the latest row as well
+  // as the count so a new message plus a read cannot cancel each other.
+  const userId = actor.user.id;
+  const latest = await tx.notice.findFirst({
+    where: { userId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true },
+  });
+  const unread = await tx.notice.count({ where: { userId, readAt: null } });
+  return {
+    channel: noticeRoom(userId),
+    membershipId: member?.id ?? null,
+    version: (latest?.id ?? "") + ":" + unread,
+  };
+}
 const room = (organizationId: string, id: string) =>
   "progress:" + organizationId + ":" + id;
 
@@ -61,7 +98,7 @@ export function liveProgress(
   const checks = new Map<string, () => void>();
   io.use(async (socket, next) => {
     try {
-      const input = subscription.parse(socket.handshake.auth);
+      const input = handshake.parse(socket.handshake.auth);
       const session = await auth.api.getSession({
         headers: fromNodeHeaders({
           cookie: socket.request.headers.cookie ?? "",
@@ -69,13 +106,22 @@ export function liveProgress(
       });
       if (!session) throw denied();
       const verify = () =>
-        db.$transaction((tx) => progressRoom(tx, session.session.id, input));
-      const { channel, membershipId } = await verify();
+        db.$transaction(async (tx) =>
+          "feed" in input
+            ? noticeSubscription(tx, session.session.id, input)
+            : {
+                ...(await progressRoom(tx, session.session.id, input)),
+                version: null,
+              },
+        );
+      const initial = await verify();
+      const { channel, membershipId } = initial;
+      let version = initial.version;
       if (socket.conn.readyState !== "open") return;
       await socket.join([
         channel,
         "session:" + session.session.id,
-        "member:" + membershipId,
+        ...(membershipId ? ["member:" + membershipId] : []),
       ]);
       let checking = false;
       let dirty = false;
@@ -90,7 +136,11 @@ export function liveProgress(
             current.membershipId !== membershipId
           )
             throw denied();
-          if (dirty && socket.connected) socket.emit("progress:changed");
+          if ((dirty || version !== current.version) && socket.connected)
+            socket.emit(
+              "feed" in input ? "notices:changed" : "progress:changed",
+            );
+          version = current.version;
           dirty = false;
         } catch {
           socket.disconnect(true);
@@ -120,6 +170,10 @@ export function liveProgress(
     },
     revokeMember(id: string) {
       io.in("member:" + id).disconnectSockets(true);
+    },
+    noticesChanged(userId: string) {
+      for (const id of io.sockets.adapter.rooms.get(noticeRoom(userId)) ?? [])
+        checks.get(id)?.();
     },
     changed(organizationId: string, id: string) {
       const channel = room(organizationId, id);

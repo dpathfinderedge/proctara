@@ -13,6 +13,8 @@ export async function MemberScreen({ memberId }: { memberId?: string }) {
         organization: workspace.name,
         role: workspace.role,
         user: me.name,
+        userId: me.id,
+        organizationId: me.activeOrganizationId,
         platform: me.platform,
       }}
     >

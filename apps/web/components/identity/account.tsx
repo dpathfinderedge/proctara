@@ -1,4 +1,5 @@
 "use client";
+import { NoticeProvider, Inbox } from "./notifications";
 import { pageStack } from "@/components/ui/styles";
 import { useState, useEffect } from "react";
 import type { z } from "zod";
@@ -26,19 +27,10 @@ export function Account({ me }: { me: Me }) {
       createdAt: string;
     }[]
   >([]);
-  const [notices, setNotices] = useState<
-    { id: string; message: string; readAt: string | null }[]
-  >([]);
   const [error, setError] = useState("");
   useEffect(() => {
-    Promise.all([
-      command<typeof sessions>("sessions"),
-      command<{ items: typeof notices }>("notices"),
-    ])
-      .then(([s, n]) => {
-        setSessions(s);
-        setNotices(n.items);
-      })
+    command<typeof sessions>("sessions")
+      .then(setSessions)
       .catch(() => setError("Account activity could not be loaded."));
   }, []);
   return (
@@ -199,32 +191,13 @@ export function Account({ me }: { me: Me }) {
         />
       </Card>
       <Card>
-        <h2>Notifications</h2>
-        {!notices.length && <p>No notifications.</p>}
-        <ul>
-          {notices.map((n) => (
-            <li key={n.id}>
-              {n.message}
-              {!n.readAt && (
-                <ActionForm
-                  fields={[]}
-                  variant="secondary"
-                  submit="Mark read"
-                  run={async () => {
-                    await command("notices/" + n.id + "/read", "POST", {});
-                    setNotices((prev) =>
-                      prev.map((item) =>
-                        item.id === n.id
-                          ? { ...item, readAt: new Date().toISOString() }
-                          : item,
-                      ),
-                    );
-                  }}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
+        {me.activeOrganizationId ? (
+          <Inbox userId={me.id} />
+        ) : (
+          <NoticeProvider userId={me.id} organizationId={null}>
+            <Inbox userId={me.id} />
+          </NoticeProvider>
+        )}
         <ActionForm
           fields={[]}
           submit={
