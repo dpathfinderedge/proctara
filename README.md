@@ -122,7 +122,7 @@ Apply `20261215000100_assignment_scheduling` with `pnpm db:deploy` and regenerat
 
 In Assessments, open Version history, select a published version and choose Schedule this version. Dates use the browser timezone and are stored as UTC. A start in the past opens immediately. The deadline must be in the future. Select individual learners, eligible cohorts or the entire eligible organization. The API checks membership again when you confirm and saves the unique learner IDs. Changes to a cohort after confirmation leave the saved list intact.
 
-Use Assignments to review the roster, cancel an upcoming assignment or close an active one. This increment supports standard security and records navigation, attempt and release settings. Assignment notices are queued on confirmation. Exam execution and grade release are still pending.
+Use Assignments to review the roster, cancel an upcoming assignment or close an active one. Standard security is the default. Plans with browser proctoring can enable additional controls. Assignment notices are queued on confirmation. Grade release is still pending.
 
 ### Individual timing
 
@@ -148,4 +148,12 @@ PostgreSQL stores due messages alongside assignment changes. The BullMQ assignme
 
 In a learner workspace, open My assessments to see available, upcoming and past assignments. The API resolves the current learner's roster membership, effective deadline and extra time, and reads instructions from the assigned version. Removed assignments are inaccessible. Time displays use the browser timezone.
 
-Run checks revalidates access with the API and checks the browser's connection, secure context and file support. Standard security requires no camera or microphone. Checks do not consume attempts. This increment displays the configured attempt limit. Attempt creation, remaining-attempt tracking, resume and submission are pending. No schema or environment changes.
+Run checks revalidates access with the API and checks the browser's connection, secure context and file support. Standard security requires no camera or microphone. Checks do not consume attempts. Starting consumes an attempt. Resume from instructions to continue with saved answers while the original timer runs.
+
+### Browser proctoring
+
+Choose Browser proctoring when scheduling and select at least one rule. Learners must acknowledge the rules before starting or resuming. Fullscreen requires a compatible browser. Leaving fullscreen pauses answer entry while the timer continues. Clipboard restrictions apply inside the exam only. Proctara does not collect clipboard content or record audio, video or the screen.
+
+The responsible instructor can see focus and fullscreen reports separately from connection gaps over 45 seconds and resumes from another client within 30 seconds of contact. Signals can be missed or caused by ordinary reloads. They never change grades. Losing plan access prevents new monitored attempts while active attempts continue.
+
+Apply migration `20261219000100_browser_controls` before updating the API. Existing assignments stay Standard. No new environment variables are needed. Forward-fix schema issues to preserve scheduled rules and signal history.

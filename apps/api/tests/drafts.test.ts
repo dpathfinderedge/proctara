@@ -1,3 +1,5 @@
+import { reportBrowser } from "../src/assignments/browser.js";
+import { browserControls } from "@proctara/contracts";
 import {
   mine,
   instructions as learnerView,
@@ -831,6 +833,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
         "assessmentInstructions",
         "navigation",
         "security",
+        "browserControls",
         "serverTime",
       ].sort(),
     );
@@ -959,6 +962,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
       attemptLimit: 3,
       release: "scheduled",
       canUseCohorts: true,
+      canUseBrowser: false,
     });
     await expect(adjust(increase)).rejects.toMatchObject({
       code: "WINDOW_CLOSED",
@@ -1151,11 +1155,19 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       runExam({ ...candidate, action: "move", position: 0 }),
     ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    const confirmedControls = browserControls.parse(["focus", "clipboard"]);
     const reviewDelivery = {
       ...activeDelivery,
+      security: "browser" as const,
+      browserControls: confirmedControls,
       id: randomUUID(),
       navigation: "free" as const,
     };
+    await monitoring(false);
+    await expect(inspect(second.actor, reviewDelivery)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    await monitoring(true);
     const reviewRoster = await inspect(second.actor, reviewDelivery);
     await db.$transaction((tx) =>
       schedule(tx, second.actor, {
@@ -1167,7 +1179,34 @@ test("drafts serialize quota, ownership and stale edits across membership change
       cmd: Parameters<typeof exam>[3],
       actor = learner.actor,
     ) => db.$transaction((tx) => exam(tx, actor, reviewDelivery.id, cmd));
-    await expect(reviewExam(candidate)).resolves.toMatchObject({
+    await expect(reviewExam(candidate)).rejects.toMatchObject({
+      code: "EXAM_CONFLICT",
+    });
+    await monitoring(false);
+    await expect(
+      reviewExam({ ...candidate, confirmedControls }),
+    ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    await monitoring(true);
+    const monitored = await reviewExam({ ...candidate, confirmedControls });
+    const signal = {
+      expectedUserId: candidate.expectedUserId,
+      clientId: candidate.clientId,
+      attemptId: monitored.id,
+      kind: "hidden" as const,
+    };
+    const report = (input: Parameters<typeof reportBrowser>[3]) =>
+      db.$transaction((tx) =>
+        reportBrowser(tx, learner.actor, reviewDelivery.id, input),
+      );
+    await expect(
+      report({ ...signal, kind: "fullscreenExit" }),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(
+      report({ ...signal, clientId: randomUUID() }),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(report(signal)).resolves.toEqual({ recorded: true });
+    await expect(report(signal)).resolves.toEqual({ recorded: false });
+    expect(monitored).toMatchObject({
       flagged: [],
       missingRequired: [0],
     });
@@ -1189,7 +1228,10 @@ test("drafts serialize quota, ownership and stale edits across membership change
     ).rejects.toMatchObject({
       code: "ACCESS_DENIED",
     });
-    const delayed = await reviewExam(otherCandidate, otherLearner.actor);
+    const delayed = await reviewExam(
+      { ...otherCandidate, confirmedControls },
+      otherLearner.actor,
+    );
     await expect(
       reviewExam({ ...candidate, action: "resume" }, otherLearner.actor),
     ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
@@ -1199,6 +1241,15 @@ test("drafts serialize quota, ownership and stale edits across membership change
       where: { id: delayed.id },
       data: { startedAt: new Date(Date.now() - 60000), deadline: cutoff },
     });
+    await expect(
+      db.$transaction((tx) =>
+        reportBrowser(tx, otherLearner.actor, reviewDelivery.id, {
+          ...signal,
+          expectedUserId: otherCandidate.expectedUserId,
+          attemptId: delayed.id,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     // Receipt reads must recover expiry before a worker has run.
     const recovered = await db.$transaction((tx) =>
       learnerView(tx, otherLearner.actor, reviewDelivery.id),
@@ -1218,6 +1269,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
       receiptDueAt: cutoff,
     });
     const takeover = {
+      confirmedControls,
       ...candidate,
       action: "resume" as const,
       clientId: randomUUID(),
@@ -1227,6 +1279,19 @@ test("drafts serialize quota, ownership and stale edits across membership change
       flagged: [0],
       revision: 2,
     });
+    await expect(report(signal)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
+    const observed = await db.$transaction((tx) =>
+      detail(tx, second.actor, reviewDelivery.id, {}),
+    );
+    expect(
+      observed.items.some(
+        (i) =>
+          i.attempt?.monitoring?.attention === 1 &&
+          i.attempt.monitoring.takeovers === 1,
+      ),
+    ).toBe(true);
     await expect(
       reviewExam({ ...flag, flagged: false, revision: 2 }),
     ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });

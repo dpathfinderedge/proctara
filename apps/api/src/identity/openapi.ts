@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   organizationInput,
   examCommand,
+  browserReport,
+  reportResult,
   examResponse,
   bankPage,
   bankRow,
@@ -156,6 +158,13 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "Start, resume, read, save, manage private files, flag, navigate or submit a personal attempt. expectedUserId must match the authenticated learner.",
     examResponse,
     examCommand,
+  ],
+  [
+    "assignments/mine/{id}/signals",
+    "post",
+    "Record a configured browser indicator for the current learner session. Duplicate events within five seconds are coalesced.",
+    reportResult,
+    browserReport,
   ],
   ["assignments", "get", "List own assignments", assignmentPage],
   [

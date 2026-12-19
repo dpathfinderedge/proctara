@@ -17,7 +17,9 @@ import { pageStack, toolsRow } from "@/components/ui/styles";
 import { date } from "../assignments/shared";
 import type { Scope } from "./assessments";
 
-function browserCheck() {
+function browserCheck(fullscreen: boolean) {
+  if (fullscreen && !document.fullscreenEnabled)
+    return "Fullscreen is required. Use a compatible desktop browser or contact your instructor.";
   if (!window.isSecureContext || !globalThis.crypto?.subtle)
     return "Use a secure HTTPS connection in a current browser.";
   if (!navigator.onLine)
@@ -93,6 +95,17 @@ function ExamEntry({
       ),
   });
   const item = query.data;
+  const [ack, confirmRules] = useState(false);
+  const fullscreen = item?.browserControls.includes("fullscreen") ?? false;
+  const monitored = item?.security === "browser";
+
+  useEffect(
+    () => () => {
+      if (fullscreen && document.fullscreenElement)
+        void document.exitFullscreen().catch(() => {});
+    },
+    [fullscreen],
+  );
   if (session)
     return (
       <Exam
@@ -101,34 +114,52 @@ function ExamEntry({
         onAccessLost={leaveContext}
         onExit={() => {
           setCheck(null);
+          confirmRules(false);
+          if (fullscreen && document.fullscreenElement)
+            void document.exitFullscreen().catch(() => {});
           enter(null);
           void query.refetch();
         }}
       />
     );
   async function begin() {
-    if (!item || browserCheck()) {
+    if (!item || (monitored && !ack) || browserCheck(fullscreen)) {
       setCheck(null);
       return;
     }
     setPending(true);
     setError("");
+    let admitted = false;
     try {
+      if (fullscreen && !document.fullscreenElement) {
+        try {
+          await document.documentElement.requestFullscreen();
+        } catch {
+          throw Error(
+            "Allow fullscreen to enter, or contact your instructor for help.",
+          );
+        }
+      }
       const clientId = crypto.randomUUID();
       const result = await send(organizationId, id, {
         expectedUserId: userId,
+        ...(monitored ? { confirmedControls: item.browserControls } : {}),
         action: item.current ? "resume" : "start",
         number: item.current ? item.used : item.used + 1,
         revision: item.current?.revision ?? 0,
         clientId,
       });
-      if (result.state === "active") enter({ clientId, item, result, userId });
-      else await query.refetch();
+      if (result.state === "active") {
+        admitted = true;
+        enter({ clientId, item, result, userId });
+      } else await query.refetch();
     } catch (e) {
       if (e instanceof AccessError) return leaveContext();
       setError(e instanceof Error ? e.message : "Could not connect.");
       await query.refetch();
     } finally {
+      if (!admitted && fullscreen && document.fullscreenElement)
+        void document.exitFullscreen().catch(() => {});
       setPending(false);
     }
   }
@@ -136,7 +167,10 @@ function ExamEntry({
     setCheck(null);
     const result = await query.refetch();
     if (result.isSuccess)
-      setCheck({ error: browserCheck(), time: result.data.serverTime });
+      setCheck({
+        error: browserCheck(result.data.browserControls.includes("fullscreen")),
+        time: result.data.serverTime,
+      });
   }
   const past = item?.window === "closed" || item?.window === "cancelled";
   return (
@@ -230,15 +264,49 @@ function ExamEntry({
               <div className="rounded-xl bg-muted/50 p-4 text-sm">
                 <h3 className={toolsRow}>
                   <ShieldCheck size={18} className="text-primary" />
-                  Standard security
+                  {monitored ? "Browser proctoring" : "Standard security"}
                 </h3>
-                <p className="mt-2">
-                  Your answers are saved during the exam. Your instructor can
-                  see your attempt status, timing and answer count after
-                  submission, or during the exam if live monitoring is included.
-                  Standard exams do not record your camera, microphone or
-                  screen.
-                </p>
+                {monitored ? (
+                  <div className="mt-3 grid gap-3 leading-6">
+                    <p>
+                      Your instructor can review your attempt status, timing,
+                      answer count, connection gaps and rapid resumes. Browser
+                      signals can be incomplete and never prove misconduct on
+                      their own.
+                    </p>
+                    <ul className="list-disc space-y-1 pl-5">
+                      {item.browserControls.includes("focus") && (
+                        <li>
+                          Leaving the tab or losing window focus is reported.
+                        </li>
+                      )}
+                      {fullscreen && (
+                        <li>
+                          Fullscreen is required. Exits are reported and you
+                          must return to continue answering.
+                        </li>
+                      )}
+                      {item.browserControls.includes("clipboard") && (
+                        <li>
+                          Copy, cut and paste are blocked inside the exam.
+                          Clipboard contents stay private.
+                        </li>
+                      )}
+                    </ul>
+                    <p>
+                      No camera, microphone or screen recording. Contact your
+                      instructor before starting if you need an accommodation.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-2">
+                    Your answers are saved during the exam. Your instructor can
+                    see your attempt status, timing and answer count after
+                    submission, or during the exam if live monitoring is
+                    included. Standard exams do not record your camera,
+                    microphone or screen.
+                  </p>
+                )}
               </div>
             </Card>
             <Card className="grid gap-4">
@@ -299,10 +367,24 @@ function ExamEntry({
                           "."
                         : "Starting uses one attempt. Your timer continues even if you leave."}
                   </p>
+                  {monitored && item.window === "available" && (
+                    <label className="flex items-start gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={ack}
+                        onChange={(e) => confirmRules(e.target.checked)}
+                      />
+                      I understand the browser rules and monitoring described
+                      here.
+                    </label>
+                  )}
                   {check && !check.error && item.window === "available" && (
                     <Button
                       variant="primary"
-                      disabled={pending || query.isFetching}
+                      disabled={
+                        pending || query.isFetching || (monitored && !ack)
+                      }
                       onClick={begin}
                     >
                       {item.current ? "Resume exam" : "Start exam"}
