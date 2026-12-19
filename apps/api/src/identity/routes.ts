@@ -142,8 +142,13 @@ export function identityRoutes(
       });
       // Signal only committed commands. Progress refreshes never participate in saves.
       if (
-        path === "/assignments/mine/:id/attempts" &&
-        req.body.action !== "read"
+        (path === "/assignments/mine/:id/attempts" &&
+          req.body.action !== "read") ||
+        (path === "/assignments/mine/:id/signals" &&
+          result &&
+          typeof result === "object" &&
+          "recorded" in result &&
+          result.recorded)
       ) {
         const org = req.header("X-Proctara-Workspace");
         if (org && typeof req.params.id === "string")

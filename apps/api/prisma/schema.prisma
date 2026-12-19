@@ -224,6 +224,7 @@ model Assignment {
   instructions String
   navigation String
   security String
+  browserControls String[] @default([])
   release String
   releaseAt DateTime?
   extendedUntil DateTime?
@@ -400,6 +401,8 @@ model MailDelivery {
 }
 
 model ExamAttempt {
+  signals BrowserSignal[]
+  lastContactAt DateTime?
   files PrivateAsset[]
   @@unique([organizationId,id])
   id String @id @default(uuid())
@@ -426,4 +429,14 @@ model ExamAttempt {
   @@index([receiptDueAt,id])
   @@unique([assignmentId,membershipId,number])
   @@index([finishedAt,deadline])
+}
+
+model BrowserSignal {
+  id String @id @default(uuid())
+  organizationId String
+  attemptId String
+  attempt ExamAttempt @relation(fields:[organizationId,attemptId], references:[organizationId,id], onDelete:Cascade, onUpdate:Restrict)
+  kind String
+  recordedAt DateTime @default(now())
+  @@index([attemptId,recordedAt])
 }

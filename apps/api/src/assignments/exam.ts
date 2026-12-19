@@ -2,6 +2,8 @@ import type { Environment } from "../config.js";
 import { storage } from "../files/storage.js";
 import { imageFor, answerFiles, changeFile, mediaEnv } from "./exam-files.js";
 import { finalize } from "./finalization.js";
+import { recordSignal } from "./browser.js";
+import { canMonitor } from "../identity/entitlements.js";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
 import {
@@ -89,8 +91,26 @@ export async function exam(
     await finalize(tx, { kind: "expired", ...scope });
     return recorded(row.id);
   }
-  if (info.window !== "available" || info.security !== "standard")
-    throw denied();
+  if (info.window !== "available") throw denied();
+  const monitored = info.security === "browser";
+  if (monitored && (input.action === "start" || input.action === "resume")) {
+    if (
+      !info.browserControls.length ||
+      JSON.stringify(input.confirmedControls) !==
+        JSON.stringify(info.browserControls)
+    )
+      conflict("Review and confirm the browser rules before entering.");
+    if (!row) {
+      const org = await tx.organization.findUniqueOrThrow({
+        where: { id: organizationId },
+        select: { plan: true },
+      });
+      if (!canMonitor(org.plan))
+        conflict(
+          "Browser proctoring is unavailable. Contact your instructor for an alternative.",
+        );
+    }
+  }
   if (
     !row &&
     (input.action !== "start" ||
@@ -145,12 +165,30 @@ export async function exam(
         ...owner,
         number: input.number,
         startedAt,
+        lastContactAt: monitored ? startedAt : null,
         durationEnd,
         deadline,
         sequence: layout,
       },
     });
     await audit(tx, actor.user.id, organizationId, "attempt.started", row.id);
+  }
+  if (monitored) {
+    const contact = new Date();
+    if (row.lastContactAt && +contact - +row.lastContactAt > 45000)
+      await recordSignal(tx, organizationId, row.id, "connectionGap");
+    if (
+      input.action === "resume" &&
+      (row.clientId !== clientId || row.sessionId !== actor.id) &&
+      row.lastContactAt &&
+      +contact - +row.lastContactAt <= 30000
+    )
+      await recordSignal(tx, organizationId, row.id, "takeover");
+    if (!row.lastContactAt || +contact - +row.lastContactAt >= 5000)
+      await tx.examAttempt.update({
+        where: { id: row.id },
+        data: { lastContactAt: contact },
+      });
   }
   const layout = sequence.parse(row.sequence);
   const saved = answers.parse(row.answers);

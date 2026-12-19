@@ -688,7 +688,11 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await click("Version history");
       await invited.getByRole("button", { name: /Version 1 / }).click();
       await expect(invited.getByText(/42 min · 3 total marks/)).toBeVisible();
+      restoreMonitoring = await enableMonitoring(invited);
       await click("Schedule this version");
+      await invited.getByLabel("Browser proctoring").check();
+      await invited.getByLabel(/Block copy/).check();
+      await invited.getByLabel(/Require fullscreen/).check();
       await invited.getByLabel("Starts", { exact: true }).fill(date(-1));
       await invited.getByLabel("Deadline", { exact: true }).fill(date(4));
       await invited.getByRole("checkbox", { name: /Alex Morgan/ }).check();
@@ -701,13 +705,43 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       // the countdown would replace its monotonic time origin mid-attempt.
       await student.clock.install();
       await expect(
-        student.getByText(/Your instructor can see your attempt status/),
+        student.getByText(/Clipboard contents stay private/),
       ).toBeVisible();
-      const press = (name: string) =>
-        student.getByRole("button", { name, exact: true }).click();
+      const press = async (name: string) => {
+        const button = student.getByRole("button", { name, exact: true });
+        if (name === "Start exam" || name === "Resume exam") {
+          await expect(button).toBeDisabled();
+          await student.getByLabel(/I understand the browser rules/).check();
+        }
+        await button.click();
+      };
       await press("Run checks");
+      await student.screenshot({
+        path: info.outputPath("browser-notice.png"),
+        fullPage: true,
+      });
       await press("Start exam");
       const room = student.getByRole("dialog", { name: "Assessment" });
+      await expect(room.getByText("Browser proctoring active")).toBeVisible();
+      expect(
+        await room.evaluate((el) =>
+          el.dispatchEvent(
+            new Event("paste", { bubbles: true, cancelable: true }),
+          ),
+        ),
+      ).toBe(false);
+      const reported = student.waitForResponse(
+        (r) => r.url().endsWith("/signals") && r.request().method() === "POST",
+      );
+      await student.evaluate(() => window.dispatchEvent(new Event("blur")));
+      expect((await reported).ok()).toBe(true);
+      await student.evaluate(() => document.exitFullscreen());
+      const answerField = room
+        .locator("fieldset input, fieldset textarea")
+        .first();
+      await expect(answerField).toBeDisabled();
+      await press("Return to fullscreen");
+      await expect(answerField).toBeEnabled();
       const prompt = room.getByRole("heading", { level: 2 });
       const firstPrompt = await prompt.innerText();
       const attemptsPath = "**/api/v1/assignments/mine/*/attempts";
@@ -764,12 +798,28 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           await expect(room.getByText(/Scan passed/)).toBeVisible({
             timeout: 30000,
           });
+          // Chromium cannot resize a fullscreen window. Exercise recovery
+          // at each viewport while keeping the pending upload intact.
+          const resizeExam = async (size: {
+            width: number;
+            height: number;
+          }) => {
+            await student.evaluate(() => document.exitFullscreen());
+            await expect(
+              room.getByRole("button", { name: "Return to fullscreen" }),
+            ).toBeVisible();
+            await student.setViewportSize(size);
+            await press("Return to fullscreen");
+            await expect(
+              room.getByRole("button", { name: "Return to fullscreen" }),
+            ).toHaveCount(0);
+          };
           const previousSize = student.viewportSize();
-          await student.setViewportSize({ width: 1280, height: 800 });
+          await resizeExam({ width: 1280, height: 800 });
           await student.screenshot({
             path: info.outputPath("schedule-attachment.png"),
           });
-          await student.setViewportSize({ width: 390, height: 844 });
+          await resizeExam({ width: 390, height: 844 });
           await room
             .getByRole("button", { name: "Attach file" })
             .scrollIntoViewIfNeeded();
@@ -779,7 +829,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           await student.screenshot({
             path: info.outputPath("schedule-attachment-mobile.png"),
           });
-          if (previousSize) await student.setViewportSize(previousSize);
+          if (previousSize) await resizeExam(previousSize);
           await press("Attach file");
           await expect(room.getByText("Attached and saved")).toBeVisible();
           await expect(room.getByText("Answer saved")).toBeVisible();
@@ -916,6 +966,8 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       expect(testedOffline).toBe(true);
       expect(checkedChoices).toBe(true);
       expect(checkedRetry).toBe(true);
+      await restoreMonitoring();
+      restoreMonitoring = undefined;
       const { changes } = progress;
       await invited
         .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
@@ -937,6 +989,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         timeout: 12000,
       });
       await expect(invited.getByText("3 of 3 answered")).toBeVisible();
+      await expect(invited.getByText(/Browser activity · [1-9]/)).toBeVisible();
       await progress.reconnect();
       await progress.watch(student, false);
       await invited.getByLabel("Appearance").selectOption("dark");

@@ -61,6 +61,7 @@ async function recipient(tx: Tx, actor: Actor, id: string) {
           instructions: true,
           navigation: true,
           security: true,
+          browserControls: true,
         },
       },
     },
@@ -72,7 +73,7 @@ type Saved = Awaited<ReturnType<typeof recipient>>;
 type Summary = Pick<Saved, "accommodations" | "attempts"> & {
   assignment: Omit<
     Saved["assignment"],
-    "instructions" | "navigation" | "security"
+    "instructions" | "navigation" | "security" | "browserControls"
   >;
 };
 function overview(row: Summary, now: Date) {
@@ -130,6 +131,7 @@ export async function instructions(tx: Tx, actor: Actor, id: string) {
     instructions,
     navigation,
     security,
+    browserControls: row.assignment.browserControls,
     assessmentInstructions: draftSettings.parse(version.settings).instructions,
     serverTime: now.toISOString(),
   });

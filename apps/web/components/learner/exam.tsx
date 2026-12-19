@@ -1,3 +1,4 @@
+import { BrowserMonitor } from "./browser-monitor";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   FileAnswer,
@@ -171,6 +172,15 @@ export function Exam({
   const [offline, disconnected] = useState(false);
   const lock = useRef(false);
   const upload = useRef<AbortController | null>(null);
+  const [outsideFullscreen, setBlocked] = useState(
+    () =>
+      item.browserControls.includes("fullscreen") &&
+      !document.fullscreenElement,
+  );
+  function clipboard(event: React.ClipboardEvent) {
+    if (!finished && item.browserControls.includes("clipboard"))
+      event.preventDefault();
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const exitDialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -184,7 +194,7 @@ export function Exam({
   const last = r.position === r.total - 1;
   const disabled = offline || !!busy || dirty || left === 0;
   const pendingFile = r.files.some((f) => !f.attached);
-  const blocked = disabled || pendingFile;
+  const blocked = outsideFullscreen || disabled || pendingFile;
   useEffect(() => {
     dialog.current?.showModal();
     return () => upload.current?.abort();
@@ -267,6 +277,11 @@ export function Exam({
           ...action,
         });
       if (next.state === "submitted") {
+        if (
+          item.browserControls.includes("fullscreen") &&
+          document.fullscreenElement
+        )
+          void document.exitFullscreen().catch(() => {});
         finish(next);
         return;
       }
@@ -336,6 +351,9 @@ export function Exam({
   return (
     <dialog
       ref={dialog}
+      onPaste={clipboard}
+      onCut={clipboard}
+      onCopy={clipboard}
       aria-label="Assessment"
       onCancel={(event) => {
         // Escape can dismiss the exit prompt without dismissing the exam.
@@ -343,6 +361,14 @@ export function Exam({
       }}
       className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-auto bg-background text-foreground"
     >
+      {!finished && item.security === "browser" && (
+        <BrowserMonitor
+          session={initial}
+          organizationId={organizationId}
+          blocked={outsideFullscreen}
+          setBlocked={setBlocked}
+        />
+      )}
       <header className="border-b border-border bg-card">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4">
           <div className="min-w-0">
@@ -458,7 +484,7 @@ export function Exam({
               ) : (
                 <fieldset
                   className="min-w-0"
-                  disabled={!left || busy === "move"}
+                  disabled={outsideFullscreen || !left || busy === "move"}
                 >
                   <legend className="mb-3 text-xs font-semibold text-primary">
                     {r.question.required ? "Required" : "Optional"}

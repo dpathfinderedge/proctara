@@ -43,6 +43,7 @@ async function resolve(
 ) {
   const { organizationId } = scope;
   const { cohorts, learners, everyone } = input;
+  if (input.security === "browser" && !canMonitor(org.plan)) throw denied();
   const version = await tx.assessmentVersion.findFirst({
     where: {
       id: input.versionId,
@@ -122,6 +123,7 @@ async function resolve(
 export async function defaults(tx: Tx, actor: Actor) {
   const { org } = await author(tx, actor);
   return assignmentDefaults.parse({
+    canUseBrowser: canMonitor(org.plan),
     attemptLimit: org.defaultAttempts,
     release: org.defaultReleasePolicy,
     canUseCohorts: org.plan.capabilities.includes("cohortManagement"),
@@ -160,6 +162,7 @@ export function present(row: Awaited<ReturnType<typeof read>>) {
     instructions: row.instructions,
     navigation: row.navigation,
     security: row.security,
+    browserControls: row.browserControls,
     canEditSchedule:
       !row.closedAt && !row.cancelledAt && row.endsAt.getTime() > now,
     status: row.cancelledAt
@@ -226,6 +229,7 @@ export async function schedule(
       instructions,
       navigation,
       security,
+      browserControls: input.browserControls,
       release,
       releaseAt,
       reminderMinutes: input.reminderMinutes,
@@ -400,11 +404,15 @@ export async function detail(
           deadline: Date;
           finishedAt: Date | null;
           outcome: string | null;
+          lastContactAt: Date | null;
+          attention: number;
+          gaps: number;
+          takeovers: number;
           answered: number;
           total: number;
         }[]
       >`
-    SELECT a."membershipId", a.number, a."startedAt", a.deadline,
+    SELECT a."lastContactAt", stats.*, a."membershipId", a.number, a."startedAt", a.deadline,
            a."finishedAt", a.outcome, jsonb_array_length(a.sequence) AS total,
            (SELECT count(*)::int FROM jsonb_each(a.answers) AS entry
              WHERE CASE jsonb_typeof(entry.value)
@@ -412,7 +420,7 @@ export async function detail(
                WHEN 'string' THEN (entry.value #>> '{}') ~ '[^[:space:]]'
                ELSE false END) AS answered
     FROM (
-      SELECT DISTINCT ON ("membershipId") "membershipId", number, "startedAt",
+      SELECT DISTINCT ON ("membershipId") id,"lastContactAt","membershipId", number, "startedAt",
         deadline, "finishedAt", outcome, sequence, answers
       FROM "ExamAttempt"
       WHERE "organizationId" = ${context.scope.organizationId}
@@ -420,7 +428,14 @@ export async function detail(
         AND (${liveMonitoring} OR "finishedAt" IS NOT NULL)
         AND "membershipId" IN (${Prisma.join(page.map((r) => r.membershipId))})
       ORDER BY "membershipId", number DESC
-    ) a`
+    ) a
+    CROSS JOIN LATERAL (
+      SELECT count(*) FILTER (WHERE kind IN ('blur','hidden','fullscreenExit'))::int AS attention,
+        count(*) FILTER (WHERE kind='connectionGap')::int AS gaps,
+        count(*) FILTER (WHERE kind='takeover')::int AS takeovers
+      FROM "BrowserSignal"
+      WHERE "attemptId"=a.id AND "organizationId"=${context.scope.organizationId}
+    ) stats`
     : [];
   const now = new Date();
   const snapshots = new Map(
@@ -433,6 +448,16 @@ export async function detail(
         finishedAt: a.finishedAt?.toISOString() ?? null,
         state: a.outcome ?? (a.deadline <= now ? "finalizing" : "inProgress"),
         answered: a.answered,
+        ...(a.lastContactAt
+          ? {
+              monitoring: {
+                lastContactAt: a.lastContactAt.toISOString(),
+                attention: a.attention,
+                gaps: a.gaps,
+                takeovers: a.takeovers,
+              },
+            }
+          : {}),
         total: a.total,
       }),
     ]),
