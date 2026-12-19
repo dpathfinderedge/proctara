@@ -92,19 +92,26 @@ export function CameraReadiness({
         finish("Camera disconnected. Reconnect and try again.");
       video.srcObject = stream;
       await video.play();
-      finish(
-        video.videoWidth &&
-          video.videoHeight &&
-          track.readyState === "live" &&
-          !track.muted
-          ? "Camera check passed. Camera stopped."
-          : "No usable video. Check your camera and try again.",
-      );
+      if (stopped) return;
+      const ready = () =>
+        finish(
+          video.videoWidth &&
+            video.videoHeight &&
+            track.readyState === "live" &&
+            !track.muted
+            ? "Camera check passed. Camera stopped."
+            : "No usable video. Check your camera and try again.",
+        );
+      // Some devices start muted until the first video frame arrives.
+      if (track.muted) track.onunmute = ready;
+      else ready();
     } catch (error) {
       finish(
         error instanceof DOMException && error.name === "NotAllowedError"
           ? "Camera access denied. Allow camera access in browser settings or request an alternative."
-          : "Camera unavailable. Connect a camera or close other apps using it and try again.",
+          : error instanceof DOMException && error.name === "NotFoundError"
+            ? "No video device found. Connect a camera and try again."
+            : "Camera unavailable. Connect a camera or close other apps using it and try again.",
       );
     }
   }

@@ -746,9 +746,11 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       });
       await student.getByRole("button", { name: "Check camera" }).click();
       await expect(student.getByText(/Camera access denied/)).toBeVisible();
+      // Start with a clean document after the simulated permission rejection.
       await studentContext.grantPermissions(["camera"]);
+      await student.reload();
+      await student.getByRole("button", { name: "Check camera" }).waitFor();
       await student.evaluate(() => {
-        Reflect.deleteProperty(navigator.mediaDevices, "getUserMedia");
         const get = navigator.mediaDevices.getUserMedia.bind(
           navigator.mediaDevices,
         );
@@ -759,9 +761,11 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         };
       });
       await student.getByRole("button", { name: "Check camera" }).click();
-      await expect(student.getByText(/Camera check passed/)).toBeVisible({
-        timeout: 15000,
-      });
+      await expect(
+        student
+          .getByRole("region", { name: "Camera readiness" })
+          .getByRole("status"),
+      ).toHaveText("Camera check passed. Camera stopped.", { timeout: 22000 });
       expect(
         await student.evaluate(() =>
           (
