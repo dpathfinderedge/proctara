@@ -54,7 +54,9 @@ export function Summary({
           <dd>
             {row.attemptLimit} {row.attemptLimit === 1 ? "attempt" : "attempts"}{" "}
             · {row.navigation === "free" ? "Free navigation" : "Forward only"} ·
-            Standard security
+            {row.security === "browser"
+              ? "Browser proctoring · " + row.browserControls.join(", ")
+              : "Standard security"}
           </dd>
         </div>
         <div>

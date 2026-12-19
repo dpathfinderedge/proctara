@@ -19,7 +19,7 @@ export function AttemptProgress({
 }) {
   if (!attempt)
     return <p className="my-2 w-full text-muted-foreground">Not started</p>;
-  const { answered, total, state, deadline, finishedAt } = attempt;
+  const { monitoring, answered, total, state, deadline, finishedAt } = attempt;
   const minutes = Math.ceil(
     (Date.parse(deadline) - Date.parse(observedAt)) / 60000,
   );
@@ -48,6 +48,29 @@ export function AttemptProgress({
           {state === "inProgress" && " · " + minutes + " min left"}
         </span>
       </div>
+      {monitoring && (
+        <div className="grid gap-1 border-t border-border pt-2 text-xs leading-5">
+          <strong>
+            Browser activity · {monitoring.attention} focus or fullscreen
+            changes
+          </strong>
+          <p>
+            {monitoring.gaps} connection gaps · {monitoring.takeovers} rapid
+            resumes
+          </p>
+          {!finishedAt && (
+            <p>
+              Last contact {date(monitoring.lastContactAt)}
+              {Date.parse(observedAt) - Date.parse(monitoring.lastContactAt) >
+                45000 && " · Connection uncertain"}
+            </p>
+          )}
+          <p className="text-muted-foreground">
+            Reloads and device interruptions can cause these signals. They do
+            not establish misconduct.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

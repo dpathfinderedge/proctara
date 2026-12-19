@@ -98,9 +98,14 @@ function ScheduleForm(
       releaseAt: "",
       navigation: "free",
       instructions: "",
+      monitor: false,
+      focus: true,
+      fullscreen: false,
+      clipboard: false,
       everyone: false,
     },
   });
+  const monitored = useWatch({ control: form, name: "monitor" });
   const [everyone, release] = useWatch({
     control: form,
     name: ["everyone", "release"],
@@ -131,24 +136,34 @@ function ScheduleForm(
     }
     setPreview({ input, result, after });
   }
-  const submit = handleSubmit((values) =>
-    run(async () => {
-      const parsed = assignmentInput.safeParse({
-        ...values,
-        startsAt: instant(values.startsAt),
-        endsAt: instant(values.endsAt),
-        releaseAt:
-          values.release === "scheduled" ? instant(values.releaseAt) : null,
-        id: crypto.randomUUID(),
-        versionId: props.versionId,
-        security: "standard",
-        learners: values.everyone ? [] : learners,
-        cohorts: values.everyone ? [] : cohorts,
-      });
-      if (!parsed.success)
-        throw Error(parsed.error.issues[0]?.message ?? "Check your settings.");
-      await review(parsed.data, null);
-    }),
+  const submit = handleSubmit(
+    ({ monitor, focus, fullscreen, clipboard, ...values }) =>
+      run(async () => {
+        const parsed = assignmentInput.safeParse({
+          ...values,
+          startsAt: instant(values.startsAt),
+          endsAt: instant(values.endsAt),
+          releaseAt:
+            values.release === "scheduled" ? instant(values.releaseAt) : null,
+          id: crypto.randomUUID(),
+          versionId: props.versionId,
+          security: monitor ? "browser" : "standard",
+          browserControls: monitor
+            ? [
+                ...(focus ? ["focus"] : []),
+                ...(fullscreen ? ["fullscreen"] : []),
+                ...(clipboard ? ["clipboard"] : []),
+              ]
+            : [],
+          learners: values.everyone ? [] : learners,
+          cohorts: values.everyone ? [] : cohorts,
+        });
+        if (!parsed.success)
+          throw Error(
+            parsed.error.issues[0]?.message ?? "Check your settings.",
+          );
+        await review(parsed.data, null);
+      }),
   );
   const message = error && (
     <p role="alert" className="text-sm text-destructive">
@@ -220,7 +235,8 @@ function ScheduleForm(
       <div>
         <h2 className="wrap-anywhere">{props.title}</h2>
         <p>
-          Version {props.number} · {props.duration} min · Standard security
+          Version {props.number} · {props.duration} min ·{" "}
+          {monitored ? "Browser proctoring" : "Standard security"}
         </p>
       </div>
       <form onSubmit={submit}>
@@ -303,6 +319,37 @@ function ScheduleForm(
                   {...register("instructions")}
                 />
               </label>
+              <fieldset className="col-span-full grid gap-3 border-t border-border pt-5 text-sm">
+                <label className="flex items-center gap-2 font-semibold">
+                  <input
+                    type="checkbox"
+                    disabled={!props.defaults.canUseBrowser}
+                    {...register("monitor")}
+                  />
+                  Browser proctoring
+                </label>
+                <p className="text-muted-foreground">
+                  {props.defaults.canUseBrowser
+                    ? "Learners confirm the rules before entry. Connection gaps and rapid resumes are logged for review. Rules are fixed once scheduled."
+                    : "Your plan includes standard security. Browser proctoring requires a plan with monitoring."}
+                </p>
+                {monitored && (
+                  <div className="grid gap-3 rounded-xl bg-muted/50 p-4">
+                    <label>
+                      <input type="checkbox" {...register("focus")} /> Report
+                      tab changes and loss of focus
+                    </label>
+                    <label>
+                      <input type="checkbox" {...register("fullscreen")} />{" "}
+                      Require fullscreen and report exits
+                    </label>
+                    <label>
+                      <input type="checkbox" {...register("clipboard")} /> Block
+                      copy, cut and paste in the exam
+                    </label>
+                  </div>
+                )}
+              </fieldset>
             </div>
           </Card>
           <Card>

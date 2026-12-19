@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   myAssignmentsQuery,
   examCommand,
+  browserReport,
   assignmentEdit,
   listQuery,
   accommodationRequest,
@@ -23,8 +24,17 @@ import {
 import { candidates, editAssignment } from "./edits.js";
 import { mine, instructions } from "./learner.js";
 import { exam } from "./exam.js";
+import { reportBrowser } from "./browser.js";
 import type { Environment } from "../config.js";
 export function registerAssignments(route: Register, env: Environment) {
+  route("post", "/assignments/mine/:id/signals", (tx, a, r) =>
+    reportBrowser(
+      tx,
+      a,
+      z.uuid().parse(r.params.id),
+      browserReport.parse(r.body),
+    ),
+  );
   route("post", "/assignments/mine/:id/attempts", (tx, a, r) =>
     exam(tx, a, z.uuid().parse(r.params.id), examCommand.parse(r.body), env),
   );

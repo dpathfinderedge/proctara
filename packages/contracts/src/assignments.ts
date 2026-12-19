@@ -6,6 +6,10 @@ const ids = z
   .max(500)
   .refine((values) => new Set(values).size === values.length);
 export const reminderMinutes = z.literal([0, 15, 60, 1440]);
+export const browserControls = z
+  .array(z.enum(["focus", "fullscreen", "clipboard"]))
+  .max(3)
+  .refine((values) => new Set(values).size === values.length);
 const settings = z.strictObject({
   reminderMinutes: reminderMinutes.default(0),
   versionId: z.uuid(),
@@ -18,12 +22,17 @@ const settings = z.strictObject({
     .max(3000)
     .refine((v) => !v.includes("\0")),
   navigation: z.enum(["free", "forward"]),
-  security: z.literal("standard"),
+  security: z.enum(["standard", "browser"]),
+  browserControls: browserControls.default([]),
   release: z.enum(["manual", "immediate", "scheduled"]),
   releaseAt: instant.nullable(),
 });
 export const assignmentInput = settings
   .extend({ id: z.uuid(), everyone: z.boolean(), learners: ids, cohorts: ids })
+  .refine(
+    (v) => (v.security === "browser") === v.browserControls.length > 0,
+    "Select at least one browser control for browser proctoring only.",
+  )
   .refine(
     (v) =>
       v.everyone
@@ -87,6 +96,14 @@ export const accommodationRequest = accommodation.extend({
   membershipId: z.uuid(),
 });
 export const attemptSnapshot = z.strictObject({
+  monitoring: z
+    .strictObject({
+      lastContactAt: instant,
+      attention: z.int().nonnegative(),
+      gaps: z.int().nonnegative(),
+      takeovers: z.int().nonnegative(),
+    })
+    .optional(),
   number: z.int().positive(),
   startedAt: instant,
   deadline: instant,
@@ -110,6 +127,7 @@ export const stopRequest = z.strictObject({
 });
 
 export const assignmentDefaults = z.strictObject({
+  canUseBrowser: z.boolean(),
   attemptLimit: z.int().min(1).max(20),
   release: settings.shape.release,
   canUseCohorts: z.boolean(),
@@ -171,6 +189,7 @@ export const learnerInstructions = learnerAssignment.extend({
   assessmentInstructions: z.string(),
   navigation: settings.shape.navigation,
   security: settings.shape.security,
+  browserControls,
   serverTime: instant,
 });
 
@@ -202,6 +221,7 @@ export const examUpload = z.strictObject({
 export const examCommand = z.discriminatedUnion("action", [
   z.strictObject({
     ...control,
+    confirmedControls: browserControls.optional(),
     action: z.enum(["start", "resume", "read", "submit"]),
   }),
   z.strictObject({
@@ -230,6 +250,13 @@ export const examCommand = z.discriminatedUnion("action", [
   }),
   z.strictObject({ ...control, action: z.literal("move"), position: option }),
 ]);
+export const browserReport = z.strictObject({
+  expectedUserId: control.expectedUserId,
+  clientId: control.clientId,
+  attemptId: z.uuid(),
+  kind: z.enum(["hidden", "blur", "fullscreenExit"]),
+});
+export const reportResult = z.strictObject({ recorded: z.boolean() });
 export const examState = z.strictObject({
   state: z.literal("active"),
   id: z.uuid(),
