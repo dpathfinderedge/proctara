@@ -36,7 +36,10 @@ export async function progressRoom(
     select: { id: true },
   });
   if (!assignment) throw denied();
-  return room(scope.organizationId, assignment.id);
+  return {
+    channel: room(scope.organizationId, assignment.id),
+    membershipId: scope.ownerId,
+  };
 }
 
 export function liveProgress(
@@ -65,9 +68,13 @@ export function liveProgress(
       if (!session) throw denied();
       const verify = () =>
         db.$transaction((tx) => progressRoom(tx, session.session.id, input));
-      const channel = await verify();
+      const { channel, membershipId } = await verify();
       if (socket.conn.readyState !== "open") return;
-      await socket.join(channel);
+      await socket.join([
+        channel,
+        "session:" + session.session.id,
+        "member:" + membershipId,
+      ]);
       let checking = false;
       let dirty = false;
       async function check(changed: boolean) {
@@ -75,7 +82,12 @@ export function liveProgress(
         if (checking || !socket.connected) return;
         checking = true;
         try {
-          if ((await verify()) !== channel) throw denied();
+          const current = await verify();
+          if (
+            current.channel !== channel ||
+            current.membershipId !== membershipId
+          )
+            throw denied();
           if (dirty && socket.connected) socket.emit("progress:changed");
           dirty = false;
         } catch {
@@ -101,6 +113,12 @@ export function liveProgress(
   });
   return {
     io,
+    revokeSession(id: string) {
+      io.in("session:" + id).disconnectSockets(true);
+    },
+    revokeMember(id: string) {
+      io.in("member:" + id).disconnectSockets(true);
+    },
     changed(organizationId: string, id: string) {
       const channel = room(organizationId, id);
       if (pending.has(channel) || !io.sockets.adapter.rooms.has(channel))

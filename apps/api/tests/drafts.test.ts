@@ -1069,7 +1069,10 @@ test("drafts serialize quota, ownership and stale edits across membership change
           userId: actor.user.id,
         }),
       );
-    await expect(watch()).resolves.toBe("progress:" + org.id + ":" + open.id);
+    await expect(watch()).resolves.toEqual({
+      channel: "progress:" + org.id + ":" + open.id,
+      membershipId: second.id,
+    });
     for (const actor of [first.actor, learner.actor, admin]) {
       await expect(watch(actor)).rejects.toMatchObject({
         code: "ACCESS_DENIED",

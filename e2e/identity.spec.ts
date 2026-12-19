@@ -7,6 +7,7 @@ import {
 import { randomUUID, createHmac } from "node:crypto";
 import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
+import { trackProgress } from "./live-access";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
 async function submitAuth(page: Page, action: "sign-in" | "sign-up") {
   const name = action === "sign-in" ? "Sign in" : "Create account";
@@ -189,6 +190,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     });
     try {
       const invited = await context.newPage();
+      const progress = await trackProgress(invited);
       await joinWorkspace(
         invited,
         request,
@@ -913,14 +915,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       expect(testedOffline).toBe(true);
       expect(checkedChoices).toBe(true);
       expect(checkedRetry).toBe(true);
-      const changes: string[] = [];
-      invited.on("websocket", (connection) => {
-        if (!connection.url().includes("/api/live")) return;
-        connection.on("framereceived", ({ payload }) => {
-          if (typeof payload === "string" && payload.startsWith("42"))
-            changes.push(payload);
-        });
-      });
+      const { changes } = progress;
       await invited
         .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
         .first()
@@ -930,6 +925,8 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         timeout: 12000,
       });
       await expect(invited.getByText("3 of 3 answered")).toBeVisible();
+      await progress.reconnect();
+      await progress.watch(student, false);
       await invited.getByLabel("Appearance").selectOption("dark");
       await invited.setViewportSize({ width: 390, height: 844 });
       expect(
@@ -1116,6 +1113,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await click("Version history");
       await expect(invited.getByText(/Version 2 · Read only/)).toBeVisible();
       await invited.goto("/workspace");
+      const observer = await context.newPage();
+      await observer.goto("/workspace");
+      const switched = await progress.watch(observer);
       await invited
         .getByText("Create an organization", { exact: true })
         .click();
@@ -1128,6 +1128,8 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(
         invited.getByRole("heading", { name: "Independent Training" }),
       ).toBeVisible();
+      await switched();
+      await progress.watch(observer, false);
       await invited
         .getByLabel("Organization", { exact: true })
         .selectOption({ label: "North Training · instructor" });
@@ -1153,6 +1155,23 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await page
         .getByRole("link", { name: "Training Instructor", exact: true })
         .click();
+      const suspended = await progress.watch(observer);
+      for (const name of ["Suspend member", "Reactivate member"]) {
+        await page.getByRole("button", { name, exact: true }).click();
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "Confirm change" })
+          .click();
+        if (name === "Suspend member") {
+          await suspended();
+          await progress.watch(observer, false);
+        } else {
+          await expect(
+            page.getByText("Instructor · Active", { exact: true }),
+          ).toBeVisible();
+        }
+      }
+      const demoted = await progress.watch(observer);
       await page.getByLabel("Organization role").selectOption("learner");
       await page.getByRole("button", { name: "Review role change" }).click();
       await page
@@ -1162,6 +1181,9 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(
         page.getByText("Learner · Active", { exact: true }),
       ).toBeVisible();
+      await demoted();
+      await progress.watch(observer, false);
+      await observer.close();
       await page
         .getByRole("button", { name: "Suspend member", exact: true })
         .click();

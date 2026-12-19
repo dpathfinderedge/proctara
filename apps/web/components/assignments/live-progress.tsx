@@ -31,7 +31,9 @@ export function LiveProgress({
     socket.on("progress:changed", refresh);
     socket.on("disconnect", (reason) => {
       setLive(false);
-      if (reason === "io server disconnect") refresh();
+      // Drop the previous roster immediately while REST rechecks access.
+      if (reason === "io server disconnect")
+        void client.resetQueries({ queryKey });
     });
     socket.on("connect_error", () => {
       setLive(false);
