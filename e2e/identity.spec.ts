@@ -736,9 +736,12 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await student.evaluate(() => window.dispatchEvent(new Event("blur")));
       expect((await reported).ok()).toBe(true);
       await student.evaluate(() => document.exitFullscreen());
-      await expect(room.locator("fieldset").first()).toBeDisabled();
+      const answerField = room
+        .locator("fieldset input, fieldset textarea")
+        .first();
+      await expect(answerField).toBeDisabled();
       await press("Return to fullscreen");
-      await expect(room.locator("fieldset").first()).toBeEnabled();
+      await expect(answerField).toBeEnabled();
       const prompt = room.getByRole("heading", { level: 2 });
       const firstPrompt = await prompt.innerText();
       const attemptsPath = "**/api/v1/assignments/mine/*/attempts";
