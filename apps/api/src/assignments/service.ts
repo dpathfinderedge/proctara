@@ -1,4 +1,5 @@
 import { finalize } from "./finalization.js";
+import { canMonitor } from "../identity/entitlements.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { planMessages } from "./messages.js";
 import { createHash } from "node:crypto";
@@ -387,6 +388,7 @@ export async function detail(
     take: size + 1,
   });
   const page = rows.slice(0, size);
+  const liveMonitoring = canMonitor(context.org.plan);
   // Only aggregate the most recent attempt for each authorized recipient.
   // Keep answer content, session identifiers and review flags out of the result.
   const attempts = page.length
@@ -415,6 +417,7 @@ export async function detail(
       FROM "ExamAttempt"
       WHERE "organizationId" = ${context.scope.organizationId}
         AND "assignmentId" = ${id}
+        AND (${liveMonitoring} OR "finishedAt" IS NOT NULL)
         AND "membershipId" IN (${Prisma.join(page.map((r) => r.membershipId))})
       ORDER BY "membershipId", number DESC
     ) a`
@@ -437,6 +440,7 @@ export async function detail(
   return {
     assignment,
     observedAt: now.toISOString(),
+    liveMonitoring,
     items: page.map((r) => ({
       id: r.membershipId,
       attempt: snapshots.get(r.membershipId) ?? null,

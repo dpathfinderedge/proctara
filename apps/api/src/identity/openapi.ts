@@ -175,7 +175,7 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "assignments/{id}",
     "get",
-    "Read an owned assignment, recipients and latest attempt timing and answer counts at observedAt",
+    "Read an owned assignment and recipients. Return latest completed attempts unless liveMonitoring grants active timing and counts.",
     assignmentDetail,
   ],
   [

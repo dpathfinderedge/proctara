@@ -13,7 +13,7 @@ const live = liveProgress(dependencies.db, auth, env.WEB_ORIGIN);
 const app = createApp(
   env.WEB_ORIGIN,
   dependencies.ready,
-  identityRoutes(dependencies.db, env, auth, live.changed),
+  identityRoutes(dependencies.db, env, auth, live),
 );
 app.set("trust proxy", env.TRUSTED_PROXY_CIDRS);
 const server = app.listen(env.PORT, () =>

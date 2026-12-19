@@ -11,6 +11,7 @@ import {
 import type { PrismaClient } from "../generated/prisma/client.js";
 import type { Environment } from "../config.js";
 import type { createIdentity } from "./auth.js";
+import type { liveProgress } from "../assignments/live.js";
 import {
   principal,
   requirePlatform,
@@ -56,7 +57,10 @@ export function identityRoutes(
   db: PrismaClient,
   env: Environment,
   auth: ReturnType<typeof createIdentity>,
-  changed: (organizationId: string, assignmentId: string) => void,
+  live: Pick<
+    ReturnType<typeof liveProgress>,
+    "changed" | "revokeMember" | "revokeSession"
+  >,
 ) {
   const router = express.Router();
   router.use(
@@ -143,8 +147,20 @@ export function identityRoutes(
       ) {
         const org = req.header("X-Proctara-Workspace");
         if (org && typeof req.params.id === "string")
-          changed(org, req.params.id);
+          live.changed(org, req.params.id);
       }
+      // Evict subscriptions only after a successful access change commits.
+      if (
+        method === "post" &&
+        ["/context", "/organizations", "/accept"].includes(path)
+      )
+        live.revokeSession(session.session.id);
+      if (
+        (method === "patch" || method === "delete") &&
+        path === "/members/:id" &&
+        typeof req.params.id === "string"
+      )
+        live.revokeMember(req.params.id);
       res.json({ data: result });
     });
   }

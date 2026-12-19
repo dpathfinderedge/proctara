@@ -419,6 +419,7 @@ export function WorkspacePanel({
                   });
                   sessionStorage.removeItem(key);
                   sessionStorage.removeItem("proctara.organization");
+                  announceContextChange();
                   location.assign("/workspace");
                 }}
               />

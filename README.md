@@ -2,6 +2,8 @@
 
 ## Instructor progress updates
 
+The organization plan must include `browserProctoring` for live progress and socket subscriptions. Without it, the instructor roster shows only completed attempts. Changes to this entitlement do not end Standard exams or discard saved work.
+
 The active assignment roster uses Socket.IO over WebSocket at `/api/live` on the web origin. Forward WebSocket upgrades on that path to Express with the original Origin and session cookie. The local Next.js rewrite uses `API_ORIGIN`. Deployments must support persistent upgrades and use HTTPS. No extra credentials or database migration are required.
 
 Each connection watches one assignment. Better Auth supplies the session and the API checks the selected organization, instructor membership and ownership before joining, before each notification and every 15 seconds while idle. The server sends only `progress:changed`. Clients fetch the authorized roster again on connection, reconnect and each notification.
