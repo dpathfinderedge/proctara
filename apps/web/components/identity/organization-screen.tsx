@@ -25,6 +25,8 @@ export async function OrganizationScreen({ view }: { view: OrganizationView }) {
         organization: org.name,
         role: org.role,
         user: me.name,
+        userId: me.id,
+        organizationId: me.activeOrganizationId,
         platform: me.platform,
       }}
     >

@@ -1,3 +1,5 @@
+import { noticeSubscription } from "../src/assignments/live.js";
+import { notices, readNotice } from "../src/identity/notices.js";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { readEnvironment } from "../src/config.js";
@@ -60,6 +62,52 @@ test("cohorts enforce tenant integrity, eligibility, permissions, notices and co
       other = await make(otherId);
     const admin = await principal(db, adminId),
       outsider = await principal(db, otherId);
+    const feed = {
+      feed: "notices" as const,
+      userId: adminId,
+      organizationId: org.id,
+    };
+    const subscribe = (input: Parameters<typeof noticeSubscription>[2]) =>
+      db.$transaction((tx) => noticeSubscription(tx, adminId, input));
+    await expect(subscribe({ ...feed, userId: otherId })).rejects.toMatchObject(
+      { code: "ACCESS_DENIED" },
+    );
+    await expect(
+      subscribe({ ...feed, organizationId: other.id }),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    const currentFeed = await subscribe(feed);
+    const firstNotice = (await notices(db, admin, {})).items[0];
+    if (!firstNotice) throw Error("Expected a welcome notification");
+    await expect(
+      readNotice(db, outsider, firstNotice.id),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await expect(
+      notices(db, outsider, { after: firstNotice.id }),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await readNotice(db, admin, firstNotice.id);
+    const firstRead = (await notices(db, admin, {})).items[0]?.readAt;
+    expect(firstRead).toBeInstanceOf(Date);
+    await readNotice(db, admin, firstNotice.id);
+    expect((await notices(db, admin, {})).items[0]?.readAt).toEqual(firstRead);
+    expect((await notices(db, admin, { unread: "true" })).items).toEqual([]);
+    await db.notice.create({
+      data: { userId: adminId, message: "Replacement" },
+    });
+    expect((await subscribe(feed)).version).not.toEqual(currentFeed.version);
+    await db.notice.createMany({
+      data: Array.from({ length: 10 }, () => ({
+        userId: adminId,
+        message: "Account update",
+      })),
+    });
+    const recent = await notices(db, admin, {});
+    if (!recent.next) throw Error("Expected older notifications");
+    expect(recent.unread).toBe(11);
+    const older = await notices(db, admin, { after: recent.next });
+    expect(older.items.at(-1)?.id).toEqual(firstNotice.id);
+    expect(
+      new Set([...recent.items, ...older.items].map((item) => item.id)).size,
+    ).toBe(12);
     await expect(
       db.$transaction((tx) =>
         createCohort(tx, admin, { name: "Denied Free", description: "" }),

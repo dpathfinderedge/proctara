@@ -74,3 +74,23 @@ export const workspaceResponse = z.object({
   memberCount: z.number().nullable(),
   memberLimit: z.number().nullable(),
 });
+
+export const noticeQuery = z.strictObject({
+  after: z.uuid().optional(),
+  unread: z.literal("true").optional(),
+});
+export const noticeCount = z.strictObject({
+  userId: z.string(),
+  unread: z.int().nonnegative(),
+});
+export const noticePage = noticeCount.extend({
+  next: z.uuid().nullable(),
+  items: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      message: z.string(),
+      createdAt: z.iso.datetime(),
+      readAt: z.iso.datetime().nullable(),
+    }),
+  ),
+});

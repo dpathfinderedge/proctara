@@ -56,6 +56,7 @@ export async function trackProgress(page: Page) {
   const changes: string[] = [];
   await page.routeWebSocket(/\/api\/live\?/, (client) => {
     const server = client.connectToServer();
+    if (new URL(client.url()).searchParams.get("feed") === "notices") return;
     client.onMessage((frame) => {
       if (typeof frame === "string" && frame.startsWith("40{"))
         handshake = frame;

@@ -1,3 +1,5 @@
+import { noticeQuery } from "@proctara/contracts";
+import { noticeCount, notices, readNotice } from "./notices.js";
 import { includedCapabilities } from "./entitlements.js";
 import express, { type Request } from "express";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
@@ -59,7 +61,7 @@ export function identityRoutes(
   auth: ReturnType<typeof createIdentity>,
   live: Pick<
     ReturnType<typeof liveProgress>,
-    "changed" | "revokeMember" | "revokeSession"
+    "changed" | "noticesChanged" | "revokeMember" | "revokeSession"
   >,
 ) {
   const router = express.Router();
@@ -157,6 +159,13 @@ export function identityRoutes(
         if (org && typeof req.params.id === "string")
           live.changed(org, req.params.id);
       }
+      if (path === "/notices/:id/read") live.noticesChanged(session.user.id);
+      if (
+        method === "delete" &&
+        path === "/sessions/:id" &&
+        typeof req.params.id === "string"
+      )
+        live.revokeSession(req.params.id);
       // Evict subscriptions only after a successful access change commits.
       if (
         method === "post" &&
@@ -360,29 +369,13 @@ export function identityRoutes(
     await audit(tx, a.user.id, null, "session.revoked", id);
     return { id };
   });
-  route("get", "/notices", async (tx, a, req) => {
-    const pagination = windowOf(req);
-    return paged(
-      await tx.notice.findMany({
-        ...pagination,
-        where: { ...pagination.where, userId: a.user.id },
-        select: { id: true, message: true, readAt: true, createdAt: true },
-      }),
-    );
-  });
-  route("post", "/notices/:id/read", async (tx, a, req) => {
-    const id = z.uuid().parse(req.params.id);
-    if (
-      !(
-        await tx.notice.updateMany({
-          where: { id, userId: a.user.id },
-          data: { readAt: new Date() },
-        })
-      ).count
-    )
-      throw denied();
-    return { id };
-  });
+  route("get", "/notices/count", noticeCount);
+  route("get", "/notices", (tx, a, req) =>
+    notices(tx, a, noticeQuery.parse(req.query)),
+  );
+  route("post", "/notices/:id/read", (tx, a, req) =>
+    readNotice(tx, a, z.uuid().parse(req.params.id)),
+  );
   route("patch", "/preferences", async (tx, a, req) => {
     const prefs = z
       .strictObject({ optionalNotices: z.boolean() })

@@ -171,3 +171,9 @@ Apply migration `20261219000200_signal_reviews` before the API and web update. I
 Open Monitoring alerts on a browser-proctored assignment to see reports across the roster. Filter by event type or unread status. The unread total covers all accessible reports, including those outside the filter. Mark read acknowledges one report independently of the instructor’s review outcome.
 
 Apply `20261219000300_signal_alerts` before the API and web updates. It adds a nullable read timestamp on each signal. Existing signals start unread. No backfill or environment changes are required. Retain the column if reverting application code.
+
+### Account notifications
+
+The workspace bell shows the signed-in account’s unread count across workspaces. Open it to see the newest messages, filter unread items or page back through history. Marking a message read keeps the first read time and leaves the message in history.
+
+The API sends a content-free Socket.IO update after read actions on the same instance. It checks for changes from workers and other instances every 15 seconds. Clients refresh from authenticated REST on connection and use a 30-second fallback. Account messages are separate from private assignment monitoring alerts. This change reuses the existing Notice table and WebSocket endpoint.

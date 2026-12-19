@@ -62,6 +62,16 @@ export async function workspace(
 ) {
   if (!organizationId) throw denied();
   await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR UPDATE`;
+  return readWorkspace(tx, actor, organizationId, admin);
+}
+
+// A subscription recheck must not serialize the entire organization's writes.
+export async function readWorkspace(
+  tx: Tx,
+  actor: Actor,
+  organizationId: string,
+  admin = false,
+) {
   const member = await tx.membership.findUnique({
     where: { organizationId_userId: { organizationId, userId: actor.user.id } },
     include: { organization: { include: { plan: true } } },

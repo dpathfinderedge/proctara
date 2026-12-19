@@ -14,6 +14,8 @@ export default async function WorkspacePage() {
               organization: workspace.name,
               role: workspace.role,
               user: me.name,
+              userId: me.id,
+              organizationId: me.activeOrganizationId,
               platform: me.platform,
             },
           }

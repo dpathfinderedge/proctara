@@ -15,6 +15,8 @@ export default async function AccountPage() {
               organization: org.name,
               role: org.role,
               user: me.name,
+              userId: me.id,
+              organizationId: me.activeOrganizationId,
               platform: me.platform,
             },
           }

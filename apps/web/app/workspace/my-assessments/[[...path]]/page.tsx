@@ -22,6 +22,8 @@ export default async function MyAssessments({
         role: org.role,
         organization: org.name,
         user: me.name,
+        userId: me.id,
+        organizationId: me.activeOrganizationId,
         platform: me.platform,
       }}
     >

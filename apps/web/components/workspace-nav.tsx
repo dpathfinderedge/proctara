@@ -1,4 +1,5 @@
 "use client";
+import { NoticeProvider, NoticeBell } from "./identity/notifications";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef } from "react";
@@ -30,6 +31,8 @@ import type { ReactNode } from "react";
 export type WorkspaceInfo = {
   organization: string;
   role: "admin" | "learner" | "instructor";
+  userId: string;
+  organizationId: string | null;
   user: string;
   platform: boolean;
 };
@@ -170,38 +173,45 @@ export function WorkspaceLayout({
     </div>
   );
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
-      <aside className="hidden border-r border-border bg-card lg:block">
-        <div className="sticky top-0 h-dvh">{sidebar}</div>
-      </aside>
-      <dialog
-        ref={drawer}
-        aria-label="Navigation"
-        className="fixed inset-y-0 left-0 m-0 h-dvh max-h-dvh w-72 max-w-[90vw] bg-card text-foreground shadow-2xl backdrop:bg-slate-950/45"
-      >
-        {sidebar}
-      </dialog>
-      <div className="min-w-0">
-        <header className="flex h-17 items-center gap-3 border-b border-border bg-card px-4 sm:px-7 lg:px-10">
-          <button
-            onClick={() => drawer.current?.showModal()}
-            aria-label="Open navigation"
-            className="-ml-2 p-2 lg:hidden"
-          >
-            <Menu size={21} />
-          </button>
-          <div className="flex min-w-0 flex-1 items-center gap-2 text-[13px] font-medium">
-            <Icon
-              aria-hidden
-              size={17}
-              className="shrink-0 text-muted-foreground"
-            />
-            <span className="truncate">{active?.[0] ?? "Account"}</span>
-          </div>
-          <ThemeControl />
-        </header>
-        {children}
+    <NoticeProvider
+      key={info.userId + ":" + info.organizationId}
+      userId={info.userId}
+      organizationId={info.organizationId}
+    >
+      <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+        <aside className="hidden border-r border-border bg-card lg:block">
+          <div className="sticky top-0 h-dvh">{sidebar}</div>
+        </aside>
+        <dialog
+          ref={drawer}
+          aria-label="Navigation"
+          className="fixed inset-y-0 left-0 m-0 h-dvh max-h-dvh w-72 max-w-[90vw] bg-card text-foreground shadow-2xl backdrop:bg-slate-950/45"
+        >
+          {sidebar}
+        </dialog>
+        <div className="min-w-0">
+          <header className="flex h-17 items-center gap-3 border-b border-border bg-card px-4 sm:px-7 lg:px-10">
+            <button
+              onClick={() => drawer.current?.showModal()}
+              aria-label="Open navigation"
+              className="-ml-2 p-2 lg:hidden"
+            >
+              <Menu size={21} />
+            </button>
+            <div className="flex min-w-0 flex-1 items-center gap-2 text-[13px] font-medium">
+              <Icon
+                aria-hidden
+                size={17}
+                className="shrink-0 text-muted-foreground"
+              />
+              <span className="truncate">{active?.[0] ?? "Account"}</span>
+            </div>
+            <NoticeBell userId={info.userId} />
+            <ThemeControl />
+          </header>
+          {children}
+        </div>
       </div>
-    </div>
+    </NoticeProvider>
   );
 }
