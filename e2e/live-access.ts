@@ -236,6 +236,7 @@ export async function submitTestStill(page: Page, png: Buffer) {
         { timeout: 30000 },
       )
       .toBe("ready");
+    return end.toISOString();
   } finally {
     await deps.close();
   }

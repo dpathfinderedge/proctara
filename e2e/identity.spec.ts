@@ -1268,7 +1268,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       if (await retryReceipt.isVisible()) await retryReceipt.click();
       await expect(room.getByText("Submission received")).toBeVisible();
       await student.unroute(attemptsPath);
-      await submitTestStill(student, png);
+      const stillEnd = await submitTestStill(student, png);
       expect(
         await verificationLink(
           request,
@@ -1299,10 +1299,20 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await click("Close assignment");
       await click("Confirm closure");
       await expect(invited.getByText("closed", { exact: true })).toBeVisible();
+      // The cached list can still show the previous attempt as active.
+      // Wait for the synthetic assignment's precise window before selecting.
+      const endLabel = await invited.evaluate(
+        (value) =>
+          new Intl.DateTimeFormat(undefined, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }).format(new Date(value)),
+        stillEnd,
+      );
       await click("All assignments");
       await invited
         .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
-        .first()
+        .filter({ hasText: endLabel })
         .click();
       await click("Signal timeline");
       await click("View private still");
@@ -1315,6 +1325,12 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await still.scrollIntoViewIfNeeded();
       await invited.screenshot({
         path: info.outputPath("private-evidence.png"),
+      });
+      await invited.setViewportSize({ width: 390, height: 844 });
+      await invited.getByLabel("Appearance").selectOption("light");
+      await still.scrollIntoViewIfNeeded();
+      await invited.screenshot({
+        path: info.outputPath("private-evidence-mobile.png"),
       });
       await click("Hide image");
       await expect(still).toHaveCount(0);
