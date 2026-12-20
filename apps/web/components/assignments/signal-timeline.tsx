@@ -1,3 +1,4 @@
+import { EvidenceViewer } from "./evidence-viewer";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -101,7 +102,7 @@ function Timeline(p: Props) {
       aria-label="Signal timeline"
     >
       <div className={toolsRow}>
-        <strong>Browser signals</strong>
+        <strong>Attempt signals</strong>
         <Button
           disabled={query.isFetching}
           onClick={() => void query.refetch()}
@@ -129,14 +130,29 @@ function Timeline(p: Props) {
                 <p className="text-xs text-muted-foreground">
                   Attempt {item.attempt} · {stamp(item.recordedAt)}
                 </p>
-                <p className="mt-1 font-semibold">{kinds[item.kind]}</p>
-                <p className="text-xs text-muted-foreground">
-                  {item.kind === "connectionGap"
-                    ? "Connectivity"
-                    : item.kind === "takeover"
-                      ? "Session activity · Reloads can trigger this signal"
-                      : "Browser report"}
+                <p className="mt-1 font-semibold">
+                  {item.kind === "snapshot" ? "Webcam still" : kinds[item.kind]}
                 </p>
+                {item.kind === "snapshot" ? (
+                  item.evidenceExpiresAt ? (
+                    <EvidenceViewer
+                      assignmentId={p.assignmentId}
+                      organizationId={p.organizationId}
+                      signalId={item.id}
+                      expiresAt={item.evidenceExpiresAt}
+                    />
+                  ) : (
+                    <p>Image no longer available</p>
+                  )
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {item.kind === "connectionGap"
+                      ? "Connectivity"
+                      : item.kind === "takeover"
+                        ? "Session activity · Reloads can trigger this signal"
+                        : "Browser report"}
+                  </p>
+                )}
                 <ReviewPanel
                   p={p}
                   item={item}

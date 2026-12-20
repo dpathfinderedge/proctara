@@ -7,7 +7,11 @@ import {
 import { randomUUID, createHmac } from "node:crypto";
 import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
-import { enableMonitoring, trackProgress } from "./live-access";
+import {
+  enableMonitoring,
+  trackProgress,
+  submitTestStill,
+} from "./live-access";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
 async function submitAuth(page: Page, action: "sign-in" | "sign-up") {
   const name = action === "sign-in" ? "Sign in" : "Create account";
@@ -1264,6 +1268,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       if (await retryReceipt.isVisible()) await retryReceipt.click();
       await expect(room.getByText("Submission received")).toBeVisible();
       await student.unroute(attemptsPath);
+      await submitTestStill(student, png);
       expect(
         await verificationLink(
           request,
@@ -1291,6 +1296,28 @@ test("register, verify by email, provision Free, sign out and recover", async ({
 
       await expect(invited.getByText("Attempt 1 · Submitted")).toBeVisible();
       await click("Refresh progress");
+      await click("Close assignment");
+      await click("Confirm closure");
+      await expect(invited.getByText("closed", { exact: true })).toBeVisible();
+      await click("All assignments");
+      await invited
+        .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
+        .first()
+        .click();
+      await click("Signal timeline");
+      await click("View private still");
+      const still = invited.getByRole("img", {
+        name: "Private still from this attempt",
+      });
+      await expect
+        .poll(() => still.evaluate((el: HTMLImageElement) => el.naturalWidth))
+        .toBeGreaterThan(0);
+      await still.scrollIntoViewIfNeeded();
+      await invited.screenshot({
+        path: info.outputPath("private-evidence.png"),
+      });
+      await click("Hide image");
+      await expect(still).toHaveCount(0);
       await click("Close assignment");
       await click("Confirm closure");
       await expect(invited.getByText("closed", { exact: true })).toBeVisible();
