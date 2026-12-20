@@ -322,6 +322,9 @@ model CohortMember {
 }
 
 model PrivateAsset {
+  evidenceSignalId String?
+  evidenceSignal BrowserSignal? @relation(fields:[attemptId,evidenceSignalId],references:[attemptId,id],onDelete:Restrict,onUpdate:Restrict)
+  @@unique([attemptId,evidenceSignalId])
   attemptId String?
   attempt ExamAttempt? @relation(fields:[organizationId,attemptId],references:[organizationId,id],onDelete:Restrict,onUpdate:Restrict)
   position Int?
@@ -403,6 +406,7 @@ model MailDelivery {
 }
 
 model ExamAttempt {
+  evidenceEnabled Boolean @default(false)
   signals BrowserSignal[]
   lastContactAt DateTime?
   files PrivateAsset[]
@@ -434,6 +438,8 @@ model ExamAttempt {
 }
 
 model BrowserSignal {
+  evidence PrivateAsset?
+  @@unique([attemptId,id])
   readAt DateTime?
   reviews SignalReview[]
   @@unique([organizationId,id])

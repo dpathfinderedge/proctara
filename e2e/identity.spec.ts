@@ -7,7 +7,11 @@ import {
 import { randomUUID, createHmac } from "node:crypto";
 import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
-import { enableMonitoring, trackProgress } from "./live-access";
+import {
+  enableMonitoring,
+  trackProgress,
+  submitTestStill,
+} from "./live-access";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
 async function submitAuth(page: Page, action: "sign-in" | "sign-up") {
   const name = action === "sign-in" ? "Sign in" : "Create account";
@@ -1264,6 +1268,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       if (await retryReceipt.isVisible()) await retryReceipt.click();
       await expect(room.getByText("Submission received")).toBeVisible();
       await student.unroute(attemptsPath);
+      const stillEnd = await submitTestStill(student, png);
       expect(
         await verificationLink(
           request,
@@ -1291,6 +1296,44 @@ test("register, verify by email, provision Free, sign out and recover", async ({
 
       await expect(invited.getByText("Attempt 1 · Submitted")).toBeVisible();
       await click("Refresh progress");
+      await click("Close assignment");
+      await click("Confirm closure");
+      await expect(invited.getByText("closed", { exact: true })).toBeVisible();
+      // The cached list can still show the previous attempt as active.
+      // Wait for the synthetic assignment's precise window before selecting.
+      const endLabel = await invited.evaluate(
+        (value) =>
+          new Intl.DateTimeFormat(undefined, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }).format(new Date(value)),
+        stillEnd,
+      );
+      await click("All assignments");
+      await invited
+        .getByRole("button", { name: /Version 1 · 1 recipient.*active/i })
+        .filter({ hasText: endLabel })
+        .click();
+      await click("Signal timeline");
+      await click("View private still");
+      const still = invited.getByRole("img", {
+        name: "Private still from this attempt",
+      });
+      await expect
+        .poll(() => still.evaluate((el: HTMLImageElement) => el.naturalWidth))
+        .toBeGreaterThan(0);
+      await still.scrollIntoViewIfNeeded();
+      await invited.screenshot({
+        path: info.outputPath("private-evidence.png"),
+      });
+      await invited.setViewportSize({ width: 390, height: 844 });
+      await invited.getByLabel("Appearance").selectOption("light");
+      await still.scrollIntoViewIfNeeded();
+      await invited.screenshot({
+        path: info.outputPath("private-evidence-mobile.png"),
+      });
+      await click("Hide image");
+      await expect(still).toHaveCount(0);
       await click("Close assignment");
       await click("Confirm closure");
       await expect(invited.getByText("closed", { exact: true })).toBeVisible();

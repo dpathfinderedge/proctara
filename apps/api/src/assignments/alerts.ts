@@ -19,7 +19,7 @@ export async function alerts(
     }))
   )
     throw denied();
-  const filtered = kind ? { ...where, kind } : where;
+  const filtered = { ...where, kind: kind ?? { not: "snapshot" } };
   // A read acknowledgement can move the cursor out of the unread list.
   if (
     after &&
@@ -52,7 +52,9 @@ export async function alerts(
     },
   });
   return alertPage.parse({
-    unread: await tx.browserSignal.count({ where: { ...where, readAt: null } }),
+    unread: await tx.browserSignal.count({
+      where: { ...where, kind: { not: "snapshot" }, readAt: null },
+    }),
     items: rows.slice(0, size).map((r) => ({
       id: r.id,
       kind: r.kind,
@@ -72,7 +74,7 @@ export async function markAlertRead(
   signalId: string,
 ) {
   const { where } = await signalAccess(tx, actor, id);
-  const filter = { ...where, id: signalId };
+  const filter = { ...where, kind: { not: "snapshot" }, id: signalId };
   const updated = await tx.browserSignal.updateMany({
     where: { ...filter, readAt: null },
     data: { readAt: new Date() },

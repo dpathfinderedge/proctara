@@ -370,9 +370,33 @@ export const signalTimeline = z.strictObject({
       id: z.uuid(),
       attempt: z.int().positive(),
       recordedAt: instant,
-      kind: signalKind,
+      kind: z.union([signalKind, z.literal("snapshot")]),
+      evidenceExpiresAt: instant.optional(),
       latest: signalReview.nullable(),
     }),
   ),
   next: z.uuid().nullable(),
+});
+
+const evidenceScope = z.strictObject({
+  expectedUserId: z.string().min(1).max(255),
+  clientId: z.uuid(),
+  attemptId: z.uuid(),
+});
+export const evidenceCommand = z.discriminatedUnion("action", [
+  evidenceScope.extend({
+    action: z.literal("reserve"),
+    bytes: z.int().min(1).max(1048576),
+    contentType: z.enum(["image/png", "image/jpeg"]),
+  }),
+  evidenceScope.extend({ action: z.literal("submit"), assetId: z.uuid() }),
+]);
+export const evidenceUpload = z.union([
+  z.strictObject({ id: z.uuid(), url: z.url() }),
+  z.strictObject({ id: z.uuid(), submitted: z.literal(true) }),
+]);
+export const evidenceAccess = z.strictObject({ signalId: z.uuid() });
+export const evidenceGrant = z.strictObject({
+  url: z.url(),
+  seconds: z.int().min(1).max(30),
 });

@@ -64,6 +64,12 @@ export async function reserveAsset(
   input:
     | z.infer<typeof assetInput>
     | {
+        purpose: "evidence";
+        attemptId: string;
+        bytes: number;
+        contentType: "image/png" | "image/jpeg";
+      }
+    | {
         purpose: "answer";
         attemptId: string;
         position: number;
@@ -80,9 +86,11 @@ export async function reserveAsset(
     _sum: { bytes: true },
   });
   const reservedBytes =
-    input.purpose === "answer" && input.contentType === "application/pdf"
-      ? input.bytes
-      : 5 * 1024 * 1024;
+    input.purpose === "evidence"
+      ? 1048576
+      : input.purpose === "answer" && input.contentType === "application/pdf"
+        ? input.bytes
+        : 5 * 1024 * 1024;
   if (
     m.organization.plan.storageLimitBytes !== null &&
     BigInt((used._sum.bytes ?? 0) + reservedBytes) >
@@ -97,8 +105,9 @@ export async function reserveAsset(
     where: {
       organizationId: m.organizationId,
       ownerId: a.user.id,
+      purpose: input.purpose === "evidence" ? "evidence" : { not: "evidence" },
       state:
-        input.purpose === "answer"
+        input.purpose === "answer" || input.purpose === "evidence"
           ? { in: ["pending", "scanning"] }
           : { not: "ready" },
       sourceId: null,
@@ -120,12 +129,19 @@ export async function reserveAsset(
         uploadBytes: input.bytes,
         ownerId: a.user.id,
         organizationId: m.organizationId,
-        expiresAt: new Date(Date.now() + 3600000),
+        expiresAt: new Date(
+          Date.now() + (input.purpose === "evidence" ? 300000 : 3600000),
+        ),
       },
     });
     return {
       id: row.id,
-      url: await store.upload(assetKey(row.id), input.contentType, input.bytes),
+      url: await store.upload(
+        assetKey(row.id),
+        input.contentType,
+        input.bytes,
+        input.purpose === "evidence" ? 60 : 300,
+      ),
     };
   } finally {
     store.close();
@@ -144,6 +160,7 @@ export async function assetStatus(
   });
   if (
     !row ||
+    row.purpose === "evidence" ||
     row.purpose === "answer" ||
     (row.purpose !== "logo" && row.ownerId !== a.user.id)
   )
@@ -205,6 +222,7 @@ export async function deleteAsset(tx: Tx, a: Actor, id: string) {
   });
   if (
     !row ||
+    row.purpose === "evidence" ||
     row.purpose === "answer" ||
     row.purpose === "question" ||
     (row.purpose === "logo" ? m.role !== "admin" : row.ownerId !== a.user.id)

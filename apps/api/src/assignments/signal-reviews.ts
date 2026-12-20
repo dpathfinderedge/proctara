@@ -87,6 +87,7 @@ export async function timeline(
       id: true,
       recordedAt: true,
       kind: true,
+      evidence: { select: { expiresAt: true } },
       attempt: { select: { number: true } },
       reviews: { select: fields, orderBy: { revision: "desc" }, take: 1 },
     },
@@ -97,6 +98,9 @@ export async function timeline(
       recordedAt: r.recordedAt.toISOString(),
       attempt: r.attempt.number,
       kind: r.kind,
+      ...(r.evidence && r.evidence.expiresAt > new Date()
+        ? { evidenceExpiresAt: r.evidence.expiresAt.toISOString() }
+        : {}),
       latest: r.reviews[0] ? present(r.reviews[0]) : null,
     })),
     next: rows.length > limit ? rows[limit - 1]?.id : null,

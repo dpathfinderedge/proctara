@@ -187,3 +187,13 @@ On the instructions page, **Check camera** requests video only over HTTPS or loc
 Learners can request a browser-only alternative without opening the camera or providing a reason. The assigned instructor decides in the assignment roster before admission. Decisions are final for the assignment in this development workflow. Approval preserves all assigned browser controls for every attempt. Requests and decisions create account notices and audit entries. A declined request leaves entry blocked.
 
 Apply migration `20261219000400_camera_readiness` before updating API and web together. It expands the assignment security constraint and adds a nullable recipient decision with a guard against changes after admission. No backfill or new credentials are required. Preserve recorded decisions and forward-fix incompatibilities. Older applications must not process webcam assignments.
+
+### Private evidence in development and test
+
+Migration `20261219000500_private_evidence` links validated images to the same attempt as their timeline event. Apply with `pnpm db:deploy`, regenerate Prisma and update API, worker and web together. The migration validates constraints and builds indexes on existing tables. Schedule for a quiet window on large datasets. Keep the updated cleanup worker running if disabling access. Forward-fix the schema to preserve review history.
+
+All attempts default to collection disabled. Only isolated test fixtures enable it. Neither webcam readiness nor a browser-only alternative uploads images. The tests send synthetic PNG data to loopback storage. Commercial capture and retention policies remain pending.
+
+The active learner session may reserve a private upload once per 30 seconds on an enabled attempt. Reservations count 1 MiB against storage and expire after five minutes. The signed PUT lasts 60 seconds. Submit before the exam deadline. The worker scans JPEG or PNG files with ClamAV and re-encodes them as PNG within 640 × 480 pixels. Storage accounting then uses the validated size.
+
+In Signal timeline, the responsible instructor can request an audited view lasting at most 30 seconds. Treat the link as a bearer credential until expiry. Images are excluded from alerts. Set `EVIDENCE_RETENTION_HOURS` to 1–168 hours (development default 24). Retention runs from reservation, with the expiry fixed on submission. Expired images immediately lose access. The worker removes both objects and releases storage, preserving the timeline event, notes and audit history. Monitor cleanup failures and worker downtime as they can delay physical deletion.

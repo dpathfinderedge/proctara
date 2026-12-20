@@ -31,13 +31,18 @@ export function storage(env: Environment) {
   });
   const Bucket = env.R2_BUCKET;
   return {
-    upload: (Key: string, ContentType: string, ContentLength: number) =>
+    upload: (
+      Key: string,
+      ContentType: string,
+      ContentLength: number,
+      expiresIn = 300,
+    ) =>
       getSignedUrl(
         client,
         new PutObjectCommand({ Bucket, Key, ContentType, ContentLength }),
-        { expiresIn: 300 },
+        { expiresIn },
       ),
-    download: (Key: string) =>
+    download: (Key: string, expiresIn = 60) =>
       getSignedUrl(
         client,
         new GetObjectCommand({
@@ -46,7 +51,7 @@ export function storage(env: Environment) {
           ResponseContentType: "image/png",
           ResponseCacheControl: "private, no-store",
         }),
-        { expiresIn: 60 },
+        { expiresIn },
       ),
     async read(Key: string, expected: number) {
       const result = await client.send(new GetObjectCommand({ Bucket, Key }), {

@@ -1,3 +1,5 @@
+import { submitEvidence, evidenceAccess } from "../src/assignments/evidence.js";
+import { timeline } from "../src/assignments/signal-reviews.js";
 import { exam } from "../src/assignments/exam.js";
 import { validatePdf } from "../src/files/pdf.js";
 import { duplicateDraft } from "../src/assessments/drafts.js";
@@ -530,6 +532,143 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     expect(
       await db.examAttempt.findUnique({ where: { id: start.id } }),
     ).toMatchObject({ answers: { "0": [documentId] } });
+
+    // Only this fixture opts in. Normal exam admission cannot enable collection.
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { capabilities: ["browserProctoring", "webcamProctoring"] },
+    });
+    const camera = await db.assignment.create({
+      data: {
+        ...assignment,
+        id: randomUUID(),
+        reviewHash: randomUUID(),
+        security: "webcam",
+        browserControls: ["focus"],
+      },
+    });
+    await db.assignmentRecipient.create({
+      data: {
+        organizationId,
+        assignmentId: camera.id,
+        membershipId: member.id,
+      },
+    });
+    const attempt = await db.examAttempt.create({
+      data: {
+        organizationId,
+        assignmentId: camera.id,
+        membershipId: member.id,
+        number: 1,
+        startedAt: new Date(),
+        durationEnd: camera.endsAt,
+        deadline: camera.endsAt,
+        clientId: control.clientId,
+        sessionId: learner.id,
+        sequence: [{ index: 0, options: [] }],
+        lastContactAt: new Date(),
+      },
+    });
+    const scope = {
+      attemptId: attempt.id,
+      clientId: control.clientId,
+      expectedUserId: learner.user.id,
+    };
+    const requestStill = {
+      ...scope,
+      action: "reserve" as const,
+      bytes: image.length,
+      contentType: "image/png" as const,
+    };
+    const send = (
+      input: Parameters<typeof submitEvidence>[4],
+      actor = learner,
+    ) =>
+      db.$transaction((tx) => submitEvidence(tx, actor, env, camera.id, input));
+    const denied = { code: "ACCESS_DENIED" };
+    await expect(send(requestStill)).rejects.toMatchObject(denied);
+    await db.examAttempt.update({
+      where: { id: attempt.id },
+      data: { evidenceEnabled: true },
+    });
+    await expect(
+      send({ ...requestStill, clientId: randomUUID() }),
+    ).rejects.toMatchObject(denied);
+    await expect(
+      send(requestStill, { ...learner, id: randomUUID() }),
+    ).rejects.toMatchObject(denied);
+    const upload = await send(requestStill);
+    await expect(send(requestStill)).rejects.toMatchObject({
+      code: "EVIDENCE_INTERVAL",
+    });
+    const where = { id: upload.id };
+    objects.set(assetKey(upload.id), image);
+    const submit = { ...scope, action: "submit" as const, assetId: upload.id };
+    await expect(send(submit)).resolves.toEqual(await send(submit));
+    const list = () =>
+      db.$transaction((tx) =>
+        timeline(tx, teacher, camera.id, { membershipId: member.id }),
+      );
+    expect((await list()).items).toEqual([]);
+    await processAssets(db, env);
+    const stored = await db.privateAsset.findUniqueOrThrow({ where });
+    expect(stored).toMatchObject({
+      state: "ready",
+      bytes: objects.get(assetKey(upload.id, true))?.length,
+    });
+    expect(+stored.expiresAt - +stored.createdAt).toBe(
+      env.EVIDENCE_RETENTION_HOURS * 3600000,
+    );
+    const signal = stored.evidenceSignalId;
+    if (!signal) throw Error("Missing private evidence link");
+    const items = (await list()).items;
+    expect(items).toMatchObject([
+      {
+        kind: "snapshot",
+        id: signal,
+        evidenceExpiresAt: stored.expiresAt.toISOString(),
+      },
+    ]);
+    expect(JSON.stringify(items)).not.toContain("https:");
+    const grant = (actor: typeof a.actor, id = camera.id) =>
+      db.$transaction((tx) => evidenceAccess(tx, actor, env, id, signal));
+    for (const actor of [learner, a.actor, b.actor])
+      await expect(grant(actor)).rejects.toMatchObject(denied);
+    await expect(grant(teacher, assignment.id)).rejects.toMatchObject(denied);
+    await expect(
+      db.$transaction((tx) => assetStatus(tx, learner, env, upload.id)),
+    ).rejects.toThrow();
+    await expect(
+      db.$transaction((tx) => deleteAsset(tx, learner, upload.id)),
+    ).rejects.toThrow();
+    await expect(grant(teacher)).resolves.toEqual({
+      seconds: 30,
+      url: "https://storage.example.test/authorized",
+    });
+    expect(
+      await db.auditEvent.count({
+        where: {
+          targetId: signal,
+          action: "evidence.accessGranted",
+          actorId: teacher.user.id,
+        },
+      }),
+    ).toBe(1);
+    await db.privateAsset.update({
+      where,
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    await expect(grant(teacher)).rejects.toMatchObject(denied);
+    expect((await list()).items[0]).not.toHaveProperty("evidenceExpiresAt");
+    await processAssets(db, env);
+    expect(objects.has(assetKey(upload.id, true))).toBe(false);
+    expect(await db.privateAsset.findUnique({ where })).toBeNull();
+    expect((await list()).items).toMatchObject([{ id: signal }]);
+    expect(
+      await db.auditEvent.count({
+        where: { targetId: signal, action: "evidence.expired" },
+      }),
+    ).toBe(1);
   } finally {
     await deps.close();
   }

@@ -1,3 +1,8 @@
+import { evidenceAccess, submitEvidence } from "./evidence.js";
+import {
+  evidenceAccess as evidenceRequest,
+  evidenceCommand,
+} from "@proctara/contracts";
 import { cameraRequest, cameraDecision } from "./alternatives.js";
 import { requestAlternative, decideAlternative } from "@proctara/contracts";
 import { history, timeline, reviewSignal } from "./signal-reviews.js";
@@ -63,6 +68,24 @@ export function registerAssignments(route: Register, env: Environment) {
       a,
       z.uuid().parse(r.params.id),
       decideAlternative.parse(r.body),
+    ),
+  );
+  route("post", "/assignments/mine/:id/evidence", (tx, a, r) =>
+    submitEvidence(
+      tx,
+      a,
+      env,
+      z.uuid().parse(r.params.id),
+      evidenceCommand.parse(r.body),
+    ),
+  );
+  route("post", "/assignments/:id/evidence-access", (tx, a, r) =>
+    evidenceAccess(
+      tx,
+      a,
+      env,
+      z.uuid().parse(r.params.id),
+      evidenceRequest.parse(r.body).signalId,
     ),
   );
   route("get", "/assignments/:id/signals", (tx, a, r) =>

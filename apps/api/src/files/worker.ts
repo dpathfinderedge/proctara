@@ -32,6 +32,12 @@ async function cleanImage(
       ? image.jpeg({ quality: 94 }).toBuffer()
       : image.png().toBuffer();
   }
+  if (row.purpose === "evidence")
+    return decoded
+      .autoOrient()
+      .resize(640, 480, { fit: "inside", withoutEnlargement: true })
+      .png()
+      .toBuffer();
   return decoded
     .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
     .png()
@@ -48,7 +54,7 @@ export async function processAssets(db: PrismaClient, env: Environment) {
           { state: "scanning" },
           {
             state: "ready",
-            purpose: { in: ["question", "answer"] },
+            purpose: { in: ["question", "answer", "evidence"] },
             attached: false,
             copies: { none: {} },
             expiresAt: { lt: new Date() },
@@ -73,7 +79,10 @@ export async function processAssets(db: PrismaClient, env: Environment) {
         await db.$transaction(
           async (tx) => {
             // Scans for answers must not lock all exam saves in this organization.
-            if (candidate.purpose === "answer")
+            if (
+              candidate.purpose === "answer" ||
+              candidate.purpose === "evidence"
+            )
               await tx.$queryRaw`SELECT id FROM "PrivateAsset" WHERE id=${candidate.id} FOR UPDATE`;
             else
               await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${candidate.organizationId} FOR UPDATE`;
@@ -85,7 +94,8 @@ export async function processAssets(db: PrismaClient, env: Environment) {
             if (
               row.copies.length > 0 ||
               (row.state === "ready" &&
-                (!["question", "answer"].includes(row.purpose) || row.attached))
+                (!["question", "answer", "evidence"].includes(row.purpose) ||
+                  row.attached))
             ) {
               if (!row.quarantineCleaned && row.expiresAt < new Date()) {
                 await store.remove(assetKey(row.id));
@@ -103,6 +113,14 @@ export async function processAssets(db: PrismaClient, env: Environment) {
                 await store.remove(assetKey(row.id));
                 await store.remove(assetKey(row.id, true));
               }
+              if (row.purpose === "evidence")
+                await tx.auditEvent.create({
+                  data: {
+                    organizationId: row.organizationId,
+                    action: "evidence.expired",
+                    targetId: row.evidenceSignalId ?? row.id,
+                  },
+                });
               await tx.privateAsset.delete({ where: { id: row.id } });
               return;
             }
@@ -136,7 +154,7 @@ export async function processAssets(db: PrismaClient, env: Environment) {
                     }
                   : {}),
                 ...(row.purpose === "logo" ? { role: "admin" } : {}),
-                ...(row.purpose === "answer"
+                ...(row.purpose === "answer" || row.purpose === "evidence"
                   ? {
                       role: "learner" as const,
                       deliveries: {
@@ -145,8 +163,18 @@ export async function processAssets(db: PrismaClient, env: Environment) {
                           attempts: {
                             some: {
                               id: row.attemptId ?? "",
-                              finishedAt: null,
-                              deadline: { gt: new Date() },
+                              ...(row.purpose === "answer"
+                                ? {
+                                    finishedAt: null,
+                                    deadline: { gt: new Date() },
+                                  }
+                                : {
+                                    evidenceEnabled: true,
+                                    recipient: {
+                                      cameraAlternative: null,
+                                      assignment: { security: "webcam" },
+                                    },
+                                  }),
                             },
                           },
                         },
@@ -169,9 +197,26 @@ export async function processAssets(db: PrismaClient, env: Environment) {
                   expiresAt: new Date(Date.now() + 300000),
                 },
               });
+            // Validation may finish after submission. Only a still submitted before
+            // the deadline can reach the scanning state.
+            const signal =
+              row.purpose === "evidence" && row.attemptId
+                ? await tx.browserSignal.create({
+                    data: {
+                      organizationId: row.organizationId,
+                      attemptId: row.attemptId,
+                      kind: "snapshot",
+                      recordedAt: row.createdAt,
+                    },
+                  })
+                : null;
             await tx.privateAsset.update({
               where: { id: row.id },
-              data: { state: "ready", bytes: clean.length },
+              data: {
+                state: "ready",
+                bytes: clean.length,
+                evidenceSignalId: signal?.id ?? null,
+              },
             });
             await tx.auditEvent.create({
               data: {

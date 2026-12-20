@@ -36,6 +36,12 @@ export const environment = z
     MAIL_FROM: z.email().default("accounts@proctara.test"),
     MAILPIT_PORT: z.coerce.number().int().min(1).max(65535).default(51025),
     RESEND_API_KEY: z.string().min(1).optional(),
+    EVIDENCE_RETENTION_HOURS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(168)
+      .default(24),
     R2_ENDPOINT: z.url().optional(),
     R2_BUCKET: z.string().min(1).optional(),
     R2_ACCESS_KEY_ID: z.string().min(1).optional(),
