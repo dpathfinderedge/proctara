@@ -299,7 +299,10 @@ export function Exam({
       tick(seconds(next));
       report("");
     } catch (e) {
-      if (e instanceof AccessError) return onAccessLost();
+      if (e instanceof AccessError) {
+        initial.camera?.stop();
+        return onAccessLost();
+      }
       report(e instanceof Error ? e.message : "Connection failed.");
     } finally {
       upload.current = null;
@@ -376,6 +379,7 @@ export function Exam({
       )}
       {!finished && initial.camera && item.capturePolicy && (
         <CameraMonitor
+          onAccessLost={onAccessLost}
           camera={initial.camera}
           session={initial}
           organizationId={organizationId}

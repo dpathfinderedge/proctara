@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Camera, CameraOff } from "lucide-react";
 import { evidenceUpload } from "@proctara/contracts";
 import { AccessError, apiRequest } from "@/lib/identity";
@@ -8,17 +8,20 @@ import type { Session } from "./exam";
 
 export function CameraMonitor({
   camera,
+  onAccessLost,
   session,
   organizationId,
   expired,
   interval,
 }: {
   camera: ExamCamera;
+  onAccessLost: () => void;
   session: Session;
   organizationId: string;
   expired: boolean;
   interval: number;
 }) {
+  const revoke = useEffectEvent(onAccessLost);
   const [generation, restart] = useState(0);
   const [paused, pause] = useState(false);
   const [opening, wait] = useState(false);
@@ -109,7 +112,7 @@ export function CameraMonitor({
         if (life.aborted || stream.aborted) return;
         if (error instanceof AccessError) {
           camera.stop();
-          report("Session changed. Return to instructions to check access.");
+          revoke();
           return;
         }
         report(

@@ -1316,7 +1316,13 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         .filter({ hasText: endLabel })
         .click();
       await click("Signal timeline");
-      await click("View private still");
+      const stills = invited.getByRole("button", {
+        name: "View private still",
+        exact: true,
+      });
+      await expect(stills).toHaveCount(2);
+      await invited.getByLabel("Appearance").selectOption("dark");
+      await stills.first().click();
       const still = invited.getByRole("img", {
         name: "Private still from this attempt",
       });

@@ -699,6 +699,23 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
         where: { targetId: signal, action: "evidence.expired" },
       }),
     ).toBe(1);
+    const current = await db.examAttempt.findUniqueOrThrow({
+      where: { id: attempt.id },
+    });
+    const takeover = {
+      ...cameraControl,
+      action: "resume" as const,
+      clientId: randomUUID(),
+      revision: current.revision,
+      confirmedCapture: policy,
+    };
+    await db.$transaction((tx) => exam(tx, learner, camera.id, takeover, env));
+    await expect(
+      db.$transaction((tx) =>
+        exam(tx, learner, camera.id, { ...control, action: "read" }, env),
+      ),
+    ).rejects.toMatchObject(denied);
+    await expect(send(requestStill)).rejects.toMatchObject(denied);
   } finally {
     await deps.close();
   }

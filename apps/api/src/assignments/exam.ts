@@ -137,8 +137,11 @@ export async function exam(
     row &&
     input.action !== "resume" &&
     (row.clientId !== clientId || row.sessionId !== actor.id)
-  )
+  ) {
+    // Revoke camera access in the displaced window on its next reconciliation.
+    if (row.evidenceEnabled) throw denied();
     conflict("Another window controls this attempt. Resume from instructions.");
+  }
   const { version } = await tx.assignment.findUniqueOrThrow({
     where: { id: assignmentId, organizationId },
     select: {
