@@ -44,9 +44,7 @@ export function CameraDecision({
   return (
     <div className="my-2 grid w-full gap-2 rounded-xl border border-border bg-muted/30 p-4">
       <strong>
-        {status
-          ? "Browser-only alternative · " + status
-          : "Webcam readiness only"}
+        {status ? "Browser-only alternative · " + status : "Webcam required"}
       </strong>
       {status === "requested" && open && (
         <>

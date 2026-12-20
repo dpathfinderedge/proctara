@@ -178,7 +178,7 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "assignments/mine/{id}/signals",
     "post",
-    "Record a configured browser indicator for the current learner session. Duplicate events within five seconds are coalesced.",
+    "Record a configured browser indicator or camera interruption for the current learner session. Duplicate events within five seconds are coalesced.",
     reportResult,
     browserReport,
   ],
@@ -206,13 +206,13 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "assignments/{id}/alerts",
     "get",
-    "Read browser alerts and total unread count across eligible attempts",
+    "Read monitoring alerts and total unread count across eligible attempts",
     alertPage,
   ],
   [
     "assignments/{id}/alerts/read",
     "post",
-    "Mark one authorized browser alert read without changing its review",
+    "Mark one authorized monitoring alert read without changing its review",
     alertRead,
     alertRead,
   ],
@@ -247,7 +247,7 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "assignments/{id}/signals",
     "get",
-    "Read browser signals across an owned assignment recipient’s eligible attempts, newest first",
+    "Read browser signals, camera interruptions and still metadata across an owned assignment recipient’s eligible attempts, newest first",
     signalTimeline,
   ],
   [

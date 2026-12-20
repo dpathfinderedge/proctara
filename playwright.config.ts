@@ -35,6 +35,7 @@ export default defineConfig({
         R2_ACCESS_KEY_ID: "test",
         R2_SECRET_ACCESS_KEY: "test",
         CLAMAV_HOST: "127.0.0.1",
+        WEBCAM_INTERVAL_SECONDS: "30",
         PORT: "4100",
         WEB_ORIGIN: "http://127.0.0.1:3100",
       },

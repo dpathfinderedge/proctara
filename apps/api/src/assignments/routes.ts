@@ -118,7 +118,7 @@ export function registerAssignments(route: Register, env: Environment) {
     mine(tx, a, myAssignmentsQuery.parse(r.query)),
   );
   route("get", "/assignments/mine/:id", (tx, a, r) =>
-    instructions(tx, a, z.uuid().parse(r.params.id)),
+    instructions(tx, a, z.uuid().parse(r.params.id), env),
   );
   route("patch", "/assignments/:id", (tx, a, r) =>
     editAssignment(

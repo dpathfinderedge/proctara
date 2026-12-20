@@ -131,9 +131,8 @@ export async function trackProgress(page: Page) {
   };
 }
 
-// Exercise the private evidence path with synthetic pixels only. Admission
-// for real cameras stays disabled, including in this test environment.
-export async function submitTestStill(page: Page, png: Buffer) {
+// Chromium uses a simulated video device. Only the schedule is seeded.
+export async function checkWebcam(page: Page, screenshot: string) {
   const deps = services(isolatedEnvironment());
   const db = deps.db;
   try {
@@ -147,22 +146,15 @@ export async function submitTestStill(page: Page, png: Buffer) {
         cameraAlternative: "approved",
         assignment: { security: "webcam" },
       },
-      include: { assignment: true, membership: true },
+      include: { assignment: true },
     });
-    const {
-      membershipId,
-      membership: { userId },
-    } = recipient;
-    const session = await db.session.findFirstOrThrow({
-      where: { userId, activeOrganizationId: organizationId },
-      orderBy: { updatedAt: "desc" },
-    });
+    const { membershipId } = recipient;
     const assignmentId = randomUUID(),
-      clientId = randomUUID(),
       end = new Date(Date.now() + 3600000);
     await db.assignment.create({
       data: {
         ...recipient.assignment,
+        browserControls: ["focus"],
         id: assignmentId,
         reviewHash: randomUUID(),
         startsAt: new Date(Date.now() - 60000),
@@ -179,63 +171,69 @@ export async function submitTestStill(page: Page, png: Buffer) {
     await db.assignmentRecipient.create({
       data: { assignmentId, membershipId, organizationId },
     });
-    const attempt = await db.examAttempt.create({
-      data: {
-        assignmentId,
-        organizationId,
-        membershipId,
-        number: 1,
-        sessionId: session.id,
-        clientId,
-        startedAt: new Date(),
-        lastContactAt: new Date(),
-        deadline: end,
-        durationEnd: end,
-        evidenceEnabled: true,
-        sequence: [{ index: 0, options: [] }],
-      },
-    });
-    const send = (command: Record<string, unknown>) =>
-      page.request.post(
-        "/api/v1/assignments/mine/" + assignmentId + "/evidence",
-        {
-          headers: {
-            Origin: new URL(page.url()).origin,
-            "X-Proctara-Workspace": organizationId,
-          },
-          data: {
-            expectedUserId: userId,
-            attemptId: attempt.id,
-            clientId,
-            ...command,
-          },
-        },
+    await page.goto("/workspace/my-assessments/" + assignmentId);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button("Run checks").click();
+    await expect(button("Start exam")).toBeDisabled();
+    await page.evaluate(() => {
+      const get = navigator.mediaDevices.getUserMedia.bind(
+        navigator.mediaDevices,
       );
-    const reserved = await send({
-      action: "reserve",
-      bytes: png.length,
-      contentType: "image/png",
+      navigator.mediaDevices.getUserMedia = async (options) => {
+        const stream = await get(options);
+        Object.assign(window, { examTracks: stream.getTracks() });
+        return stream;
+      };
     });
-    await expect(reserved).toBeOK();
-    const {
-      data: { id, url },
-    } = await reserved.json();
-    if (new URL(url).origin !== "http://127.0.0.1:4199")
-      throw Error("Expected test storage");
-    await expect(
-      await page.request.put(url, {
-        headers: { "Content-Type": "image/png" },
-        data: png,
-      }),
-    ).toBeOK();
-    await expect(await send({ action: "submit", assetId: id })).toBeOK();
+    await page.getByLabel(/I agree to periodic camera stills/).check();
+    await button("Start exam").click();
+    const tracks = () =>
+      page.evaluate(() =>
+        (
+          window as Window & { examTracks?: MediaStreamTrack[] }
+        ).examTracks?.map((t) => [t.kind, t.readyState]),
+      );
+    await expect(page.getByText(/Camera on · Stills every/)).toBeVisible({
+      timeout: 22000,
+    });
+    expect(await tracks()).toEqual([["video", "live"]]);
+    await expect(page.getByText("Last still sent for validation.")).toBeVisible(
+      { timeout: 25000 },
+    );
+    await page.screenshot({ path: screenshot });
+    const snapshots = () =>
+      db.browserSignal.count({
+        where: { organizationId, kind: "snapshot", attempt: { assignmentId } },
+      });
+    await expect.poll(snapshots, { timeout: 20000 }).toBe(1);
+    await expect.poll(snapshots, { timeout: 45000 }).toBe(2);
+    await page.evaluate(() => {
+      const track = (window as Window & { examTracks?: MediaStreamTrack[] })
+        .examTracks?.[0];
+      track?.stop();
+      track?.dispatchEvent(new Event("ended"));
+    });
+    await expect(page.getByText(/Camera interrupted/)).toBeVisible();
+    await button("Reconnect camera").click();
+    await expect(page.getByText(/Camera on · Stills every/)).toBeVisible();
+    expect(await tracks()).toEqual([["video", "live"]]);
+    await button("Exit exam").click();
+    await button("Exit without submitting").click();
+    await expect.poll(tracks).toEqual([["video", "ended"]]);
     await expect
       .poll(
-        async () =>
-          (await db.privateAsset.findUniqueOrThrow({ where: { id } })).state,
+        () =>
+          db.browserSignal.count({
+            where: {
+              organizationId,
+              kind: "cameraInterrupted",
+              attempt: { assignmentId },
+            },
+          }),
         { timeout: 30000 },
       )
-      .toBe("ready");
+      .toBe(1);
     return end.toISOString();
   } finally {
     await deps.close();

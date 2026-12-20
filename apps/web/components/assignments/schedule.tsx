@@ -240,7 +240,7 @@ function ScheduleForm(
           Version {props.number} · {props.duration} min ·{" "}
           {monitored
             ? webcamCheck
-              ? "Webcam readiness"
+              ? "Webcam-assisted"
               : "Browser proctoring"
             : "Standard security"}
         </p>
@@ -345,14 +345,13 @@ function ScheduleForm(
                       <>
                         <label>
                           <input type="checkbox" {...register("webcam")} />{" "}
-                          Webcam readiness test
+                          Webcam-assisted exam
                         </label>
                         {webcamCheck && (
                           <p className="text-muted-foreground">
-                            Development only. Camera checks stay on the
-                            learner’s device. Webcam exams are unavailable. Only
-                            learners with an approved browser-only alternative
-                            can start.
+                            Development only. Learners confirm periodic private
+                            stills before entry. You can approve a browser-only
+                            alternative before their first attempt.
                           </p>
                         )}
                       </>

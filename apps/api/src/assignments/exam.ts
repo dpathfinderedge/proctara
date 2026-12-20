@@ -69,7 +69,7 @@ export async function exam(
   const scope = { organizationId, membershipId, assignmentId };
   await tx.$queryRaw`SELECT id FROM "ExamAttempt" WHERE "organizationId"=${organizationId}
  AND "assignmentId"=${assignmentId} AND "membershipId"=${membershipId} AND "finishedAt" IS NULL FOR UPDATE`;
-  const info = await instructions(tx, actor, assignmentId);
+  const info = await instructions(tx, actor, assignmentId, env);
   const recorded = async (id: string) =>
     receipt(
       await tx.examAttempt.findUniqueOrThrow({
@@ -92,11 +92,17 @@ export async function exam(
     return recorded(row.id);
   }
   if (info.window !== "available") throw denied();
-  if (info.security === "webcam")
-    conflict(
-      "Webcam delivery is unavailable. Ask your instructor for a browser-only alternative.",
-    );
-  const monitored = info.security === "browser";
+  const webcam = info.security === "webcam";
+  if (webcam && (!info.capturePolicy || (row && !row.evidenceEnabled)))
+    conflict("Webcam entry is unavailable. Refresh your instructions.");
+  const monitored = info.security === "browser" || webcam;
+  if (input.action === "start" || input.action === "resume") {
+    if (
+      JSON.stringify(input.confirmedCapture) !==
+      JSON.stringify(info.capturePolicy)
+    )
+      conflict("Review and confirm the current camera policy before entering.");
+  }
   if (monitored && (input.action === "start" || input.action === "resume")) {
     if (
       !info.browserControls.length ||
@@ -109,6 +115,8 @@ export async function exam(
         where: { id: organizationId },
         select: { plan: true },
       });
+      if (webcam && !org.plan.capabilities.includes("webcamProctoring"))
+        conflict("Webcam proctoring is unavailable. Contact your instructor.");
       if (!canMonitor(org.plan))
         conflict(
           "Browser proctoring is unavailable. Contact your instructor for an alternative.",
@@ -140,7 +148,7 @@ export async function exam(
   const items = questions.parse(version.questions);
   const settings = draftSettings.parse(version.settings);
   if (!row) {
-    if (items.some((q) => q.image || q.type === "file"))
+    if (webcam || items.some((q) => q.image || q.type === "file"))
       storage(mediaEnv(env)).close();
     const layout = order(items.length, settings.shuffleQuestions).map(
       (index) => {
@@ -169,6 +177,13 @@ export async function exam(
         ...owner,
         number: input.number,
         startedAt,
+        ...(info.capturePolicy
+          ? {
+              evidenceEnabled: true,
+              captureIntervalSeconds: info.capturePolicy.intervalSeconds,
+              retentionHours: info.capturePolicy.retentionHours,
+            }
+          : {}),
         lastContactAt: monitored ? startedAt : null,
         durationEnd,
         deadline,

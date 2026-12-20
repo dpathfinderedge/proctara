@@ -198,7 +198,12 @@ export const learnerAssignments = z.strictObject({
   items: z.array(learnerAssignment),
   next: z.uuid().nullable(),
 });
+const capturePolicy = z.strictObject({
+  intervalSeconds: z.int().min(30).max(600),
+  retentionHours: z.int().min(1).max(168),
+});
 export const learnerInstructions = learnerAssignment.extend({
+  capturePolicy: capturePolicy.optional(),
   cameraAlternative: cameraAlternative.optional(),
   instructions: z.string(),
   assessmentInstructions: z.string(),
@@ -237,6 +242,7 @@ export const examCommand = z.discriminatedUnion("action", [
   z.strictObject({
     ...control,
     confirmedControls: browserControls.optional(),
+    confirmedCapture: capturePolicy.optional(),
     action: z.enum(["start", "resume", "read", "submit"]),
   }),
   z.strictObject({
@@ -269,7 +275,7 @@ export const browserReport = z.strictObject({
   expectedUserId: control.expectedUserId,
   clientId: control.clientId,
   attemptId: z.uuid(),
-  kind: z.enum(["hidden", "blur", "fullscreenExit"]),
+  kind: z.enum(["hidden", "blur", "fullscreenExit", "cameraInterrupted"]),
 });
 export const reportResult = z.strictObject({ recorded: z.boolean() });
 export const examState = z.strictObject({
@@ -339,6 +345,7 @@ export const signalHistory = z.strictObject({
   next: z.uuid().nullable(),
 });
 export const signalKind = z.enum([
+  "cameraInterrupted",
   "blur",
   "hidden",
   "fullscreenExit",

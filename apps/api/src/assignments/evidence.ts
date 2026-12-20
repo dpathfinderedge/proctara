@@ -37,11 +37,11 @@ export async function submitEvidence(
       deadline: { gt: new Date() },
       recipient: {
         removedAt: null,
-        cameraAlternative: null,
+        OR: [{ cameraAlternative: null }, { cameraAlternative: "declined" }],
         assignment: { security: "webcam", closedAt: null, cancelledAt: null },
       },
     },
-    select: { id: true },
+    select: { id: true, captureIntervalSeconds: true, retentionHours: true },
   });
   if (!active) throw denied();
   const scope = {
@@ -53,7 +53,12 @@ export async function submitEvidence(
   if (input.action === "reserve") {
     if (
       await tx.privateAsset.findFirst({
-        where: { ...scope, createdAt: { gt: new Date(Date.now() - 30000) } },
+        where: {
+          ...scope,
+          createdAt: {
+            gt: new Date(Date.now() - active.captureIntervalSeconds * 1000),
+          },
+        },
         select: { id: true },
       })
     )
@@ -80,9 +85,7 @@ export async function submitEvidence(
       where: { id: row.id, state: "pending" },
       data: {
         state: "scanning",
-        expiresAt: new Date(
-          +row.createdAt + env.EVIDENCE_RETENTION_HOURS * 3600000,
-        ),
+        expiresAt: new Date(+row.createdAt + active.retentionHours * 3600000),
       },
     });
     await audit(
@@ -114,7 +117,7 @@ export async function evidenceAccess(
       attempt: {
         evidenceEnabled: true,
         recipient: {
-          cameraAlternative: null,
+          OR: [{ cameraAlternative: null }, { cameraAlternative: "declined" }],
           assignment: { security: "webcam" },
         },
       },

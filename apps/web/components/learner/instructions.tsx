@@ -1,7 +1,8 @@
+import { ExamCamera } from "./camera";
 import { CameraReadiness } from "./camera-readiness";
 import { Exam, Receipt, send, type Session } from "./exam";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -71,6 +72,20 @@ function ExamEntry({
   organizationId,
   leaveContext,
 }: Scope & { id: string; leaveContext: () => void }) {
+  const departed = useRef(false);
+  const [camera] = useState(() => new ExamCamera());
+  useEffect(() => {
+    departed.current = false;
+    function stop() {
+      departed.current = true;
+      camera.stop();
+    }
+    window.addEventListener("pagehide", stop);
+    return () => {
+      window.removeEventListener("pagehide", stop);
+      stop();
+    };
+  }, [camera]);
   const [session, enter] = useState<Session | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -96,7 +111,13 @@ function ExamEntry({
       ),
   });
   const item = query.data;
-  const [ack, confirmRules] = useState(false);
+  const [acknowledged, confirmRules] = useState("");
+  const policy = JSON.stringify([
+    item?.security,
+    item?.browserControls,
+    item?.capturePolicy,
+  ]);
+  const ack = acknowledged === policy;
   const fullscreen = item?.browserControls.includes("fullscreen") ?? false;
   const webcam = item?.security === "webcam";
   const monitored = item?.security === "browser" || webcam;
@@ -116,7 +137,8 @@ function ExamEntry({
         onAccessLost={leaveContext}
         onExit={() => {
           setCheck(null);
-          confirmRules(false);
+          camera.stop();
+          confirmRules("");
           if (fullscreen && document.fullscreenElement)
             void document.exitFullscreen().catch(() => {});
           enter(null);
@@ -125,7 +147,12 @@ function ExamEntry({
       />
     );
   async function begin() {
-    if (!item || webcam || (monitored && !ack) || browserCheck(fullscreen)) {
+    if (
+      !item ||
+      (webcam && !item.capturePolicy) ||
+      (monitored && !ack) ||
+      browserCheck(fullscreen)
+    ) {
       setCheck(null);
       return;
     }
@@ -142,9 +169,16 @@ function ExamEntry({
           );
         }
       }
+      if (webcam) {
+        if (departed.current) return;
+        await camera.open();
+        if (document.hidden || !camera.available())
+          throw Error("Return to this tab and check your camera.");
+      }
       const clientId = crypto.randomUUID();
       const result = await send(organizationId, id, {
         expectedUserId: userId,
+        ...(item.capturePolicy ? { confirmedCapture: item.capturePolicy } : {}),
         ...(monitored ? { confirmedControls: item.browserControls } : {}),
         action: item.current ? "resume" : "start",
         number: item.current ? item.used : item.used + 1,
@@ -153,13 +187,20 @@ function ExamEntry({
       });
       if (result.state === "active") {
         admitted = true;
-        enter({ clientId, item, result, userId });
+        enter({
+          clientId,
+          item,
+          result,
+          userId,
+          ...(webcam ? { camera } : {}),
+        });
       } else await query.refetch();
     } catch (e) {
       if (e instanceof AccessError) return leaveContext();
       setError(e instanceof Error ? e.message : "Could not connect.");
       await query.refetch();
     } finally {
+      if (!admitted) camera.stop();
       if (!admitted && fullscreen && document.fullscreenElement)
         void document.exitFullscreen().catch(() => {});
       setPending(false);
@@ -267,7 +308,7 @@ function ExamEntry({
                 <h3 className={toolsRow}>
                   <ShieldCheck size={18} className="text-primary" />
                   {webcam
-                    ? "Webcam readiness"
+                    ? "Webcam-assisted exam"
                     : monitored
                       ? "Browser proctoring"
                       : "Standard security"}
@@ -307,10 +348,20 @@ function ExamEntry({
                     </ul>
                     {webcam ? (
                       <p>
-                        Webcam-assisted exams would collect periodic still
-                        images for private instructor review. This readiness
-                        test collects no evidence. Browser rules apply to an
-                        approved alternative.
+                        {item.capturePolicy ? (
+                          <>
+                            Starting or resuming opens your camera. A still is
+                            taken shortly after entry and then every{" "}
+                            {item.capturePolicy.intervalSeconds} seconds for
+                            private review by your instructor. Images expire
+                            after {item.capturePolicy.retentionHours} hours.
+                            Camera interruptions are reported. No audio, video
+                            recording or screen capture. Exit or submit to stop
+                            the camera.
+                          </>
+                        ) : (
+                          "Webcam entry is unavailable. Check your alternative request or contact your instructor."
+                        )}
                       </p>
                     ) : (
                       <p>
@@ -342,83 +393,98 @@ function ExamEntry({
                 </p>
               ) : !item.current && item.used >= item.attemptLimit ? (
                 <p>No attempts remaining.</p>
-              ) : webcam ? (
-                <CameraReadiness
-                  id={id}
-                  userId={userId}
-                  organizationId={organizationId}
-                  status={item.cameraAlternative}
-                />
               ) : (
                 <>
-                  <p className="text-sm">
-                    Check your connection, account access and browser support.
-                    This will not start the timer or use an attempt.
-                  </p>
-                  <Button
-                    variant="primary"
-                    onClick={run}
-                    disabled={query.isFetching}
-                  >
-                    {query.isFetching
-                      ? "Checking access…"
-                      : check
-                        ? "Check again"
-                        : "Run checks"}
-                  </Button>
-                  {check &&
-                    (check.error ? (
-                      <p role="alert" className="text-sm text-destructive">
-                        {check.error}
+                  {" "}
+                  {webcam && !pending && (
+                    <CameraReadiness
+                      started={item.used > 0}
+                      id={id}
+                      userId={userId}
+                      organizationId={organizationId}
+                      status={item.cameraAlternative}
+                    />
+                  )}{" "}
+                  {(!webcam || item.capturePolicy) && (
+                    <>
+                      <p className="text-sm">
+                        Check your connection, account access and browser
+                        support. This will not start the timer or use an
+                        attempt.
                       </p>
-                    ) : (
-                      <div
-                        role="status"
-                        className="grid gap-2 rounded-xl border border-border p-4 text-sm"
+                      <Button
+                        variant="primary"
+                        onClick={run}
+                        disabled={query.isFetching}
                       >
-                        <strong className={toolsRow}>
-                          <CircleCheck size={17} className="text-primary" />
-                          Checks passed
-                        </strong>
-                        Connection, access and browser verified.
-                        <span className="text-xs text-muted-foreground">
-                          Checked {date(check.time)}
-                        </span>
-                      </div>
-                    ))}
-                  <p className="border-t border-border pt-4 text-sm text-muted-foreground">
-                    {item.window === "upcoming"
-                      ? "This assessment opens " + date(item.startsAt) + "."
-                      : item.current
-                        ? "Resume here to take control from any other window. Your timer continues until " +
-                          date(item.current.deadline) +
-                          "."
-                        : "Starting uses one attempt. Your timer continues even if you leave."}
-                  </p>
-                  {monitored && item.window === "available" && (
-                    <label className="flex items-start gap-3 text-sm">
-                      <input
-                        type="checkbox"
-                        className="mt-1"
-                        checked={ack}
-                        onChange={(e) => confirmRules(e.target.checked)}
-                      />
-                      I understand the browser rules and monitoring described
-                      here.
-                    </label>
-                  )}
-                  {check && !check.error && item.window === "available" && (
-                    <Button
-                      variant="primary"
-                      disabled={
-                        pending || query.isFetching || (monitored && !ack)
-                      }
-                      onClick={begin}
-                    >
-                      {item.current ? "Resume exam" : "Start exam"}
-                    </Button>
-                  )}
-                  {error && <p role="alert">{error}</p>}
+                        {query.isFetching
+                          ? "Checking access…"
+                          : check
+                            ? "Check again"
+                            : "Run checks"}
+                      </Button>
+                      {check &&
+                        (check.error ? (
+                          <p role="alert" className="text-sm text-destructive">
+                            {check.error}
+                          </p>
+                        ) : (
+                          <div
+                            role="status"
+                            className="grid gap-2 rounded-xl border border-border p-4 text-sm"
+                          >
+                            <strong className={toolsRow}>
+                              <CircleCheck size={17} className="text-primary" />
+                              Checks passed
+                            </strong>
+                            Connection, access and browser verified.
+                            <span className="text-xs text-muted-foreground">
+                              Checked {date(check.time)}
+                            </span>
+                          </div>
+                        ))}
+                      <p className="border-t border-border pt-4 text-sm text-muted-foreground">
+                        {item.window === "upcoming"
+                          ? "This assessment opens " + date(item.startsAt) + "."
+                          : item.current
+                            ? "Resume here to take control from any other window. Your timer continues until " +
+                              date(item.current.deadline) +
+                              "."
+                            : "Starting uses one attempt. Your timer continues even if you leave."}
+                      </p>
+                      {monitored && item.window === "available" && (
+                        <label className="flex items-start gap-3 text-sm">
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            checked={ack}
+                            onChange={(e) =>
+                              confirmRules(e.target.checked ? policy : "")
+                            }
+                          />
+                          I understand the browser rules and monitoring
+                          described here.
+                          {webcam && " I agree to periodic camera stills."}
+                        </label>
+                      )}
+                      {check && !check.error && item.window === "available" && (
+                        <Button
+                          variant="primary"
+                          disabled={
+                            pending || query.isFetching || (monitored && !ack)
+                          }
+                          onClick={begin}
+                        >
+                          {pending && webcam
+                            ? "Opening camera…"
+                            : item.current
+                              ? "Resume exam"
+                              : "Start exam"}
+                        </Button>
+                      )}
+                      {error && <p role="alert">{error}</p>}
+                    </>
+                  )}{" "}
                 </>
               )}
             </Card>

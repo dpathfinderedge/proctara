@@ -7,11 +7,7 @@ import {
 import { randomUUID, createHmac } from "node:crypto";
 import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
-import {
-  enableMonitoring,
-  trackProgress,
-  submitTestStill,
-} from "./live-access";
+import { enableMonitoring, trackProgress, checkWebcam } from "./live-access";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
 async function submitAuth(page: Page, action: "sign-in" | "sign-up") {
   const name = action === "sign-in" ? "Sign in" : "Create account";
@@ -728,7 +724,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.getByLabel("Browser proctoring").check();
       await invited.getByLabel(/Block copy/).check();
       await invited.getByLabel(/Require fullscreen/).check();
-      await invited.getByLabel("Webcam readiness test").check();
+      await invited.getByLabel("Webcam-assisted exam").check();
       await invited.getByLabel("Starts", { exact: true }).fill(date(-1));
       await invited.getByLabel("Deadline", { exact: true }).fill(date(4));
       await invited.getByRole("checkbox", { name: /Alex Morgan/ }).check();
@@ -1268,7 +1264,12 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       if (await retryReceipt.isVisible()) await retryReceipt.click();
       await expect(room.getByText("Submission received")).toBeVisible();
       await student.unroute(attemptsPath);
-      const stillEnd = await submitTestStill(student, png);
+      const webcamPage = await studentContext.newPage();
+      const stillEnd = await checkWebcam(
+        webcamPage,
+        info.outputPath("camera-active.png"),
+      );
+      await webcamPage.close();
       expect(
         await verificationLink(
           request,
