@@ -171,6 +171,7 @@ export function Exam({
   const [busy, setBusy] = useState("");
   const [error, report] = useState("");
   const [confirm, review] = useState(false);
+  const [awaitingReceipt, setAwaitingReceipt] = useState(false);
   const [left, tick] = useState(seconds(r));
   const [offline, disconnected] = useState(false);
   const lock = useRef(false);
@@ -223,7 +224,12 @@ export function Exam({
     position = r.position,
   ) {
     if (lock.current || finished) return;
-    if (action === "submit") initial.camera?.stop();
+    if (action === "submit" && initial.camera) {
+      // A lost response may hide a committed submission. Only an active
+      // response can make reconnecting the camera available again.
+      setAwaitingReceipt(true);
+      initial.camera.stop();
+    }
     lock.current = true;
     if (action === "save") setSaveUnconfirmed(true);
     setBusy(typeof action === "string" ? action : action.action);
@@ -296,6 +302,7 @@ export function Exam({
       }
       update(next);
       setSaveUnconfirmed(false);
+      setAwaitingReceipt(false);
       tick(seconds(next));
       report("");
     } catch (e) {
@@ -323,12 +330,17 @@ export function Exam({
     if (finished) return;
     const start = performance.now();
     let checkedExpiry = false;
-    const timer = setInterval(() => {
+    function reconcileClock() {
       const remaining = Math.max(
         0,
         seconds(r) - Math.floor((performance.now() - start) / 1000),
       );
+      if (!remaining) initial.camera?.stop();
       tick(remaining);
+      return remaining;
+    }
+    const timer = setInterval(() => {
+      const remaining = reconcileClock();
       if (
         remaining
           ? remaining %
@@ -344,7 +356,10 @@ export function Exam({
       disconnected(!navigator.onLine);
       // A suspended tab can miss a deadline, extension or finalization.
       // Refresh authority first. Autosave will pick up an eligible draft.
-      if (!document.hidden) sync(true);
+      if (!document.hidden) {
+        reconcileClock();
+        sync(true);
+      }
     }
     window.addEventListener("online", reconnect);
     window.addEventListener("offline", reconnect);
@@ -355,7 +370,7 @@ export function Exam({
       window.removeEventListener("offline", reconnect);
       document.removeEventListener("visibilitychange", reconnect);
     };
-  }, [r, finished]);
+  }, [r, finished, initial.camera]);
   return (
     <dialog
       ref={dialog}
@@ -383,7 +398,7 @@ export function Exam({
           camera={initial.camera}
           session={initial}
           organizationId={organizationId}
-          expired={left <= 0}
+          suspended={left <= 0 || awaitingReceipt}
           interval={item.capturePolicy.intervalSeconds}
         />
       )}
