@@ -171,7 +171,10 @@ export async function processAssets(db: PrismaClient, env: Environment) {
                                 : {
                                     evidenceEnabled: true,
                                     recipient: {
-                                      cameraAlternative: null,
+                                      OR: [
+                                        { cameraAlternative: null },
+                                        { cameraAlternative: "declined" },
+                                      ],
                                       assignment: { security: "webcam" },
                                     },
                                   }),

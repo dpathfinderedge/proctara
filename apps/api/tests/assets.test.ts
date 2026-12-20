@@ -533,11 +533,6 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       await db.examAttempt.findUnique({ where: { id: start.id } }),
     ).toMatchObject({ answers: { "0": [documentId] } });
 
-    // Only this fixture opts in. Normal exam admission cannot enable collection.
-    await db.plan.update({
-      where: { id: plan.id },
-      data: { capabilities: ["browserProctoring", "webcamProctoring"] },
-    });
     const camera = await db.assignment.create({
       data: {
         ...assignment,
@@ -554,20 +549,59 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
         membershipId: member.id,
       },
     });
-    const attempt = await db.examAttempt.create({
-      data: {
-        organizationId,
-        assignmentId: camera.id,
-        membershipId: member.id,
-        number: 1,
-        startedAt: new Date(),
-        durationEnd: camera.endsAt,
-        deadline: camera.endsAt,
-        clientId: control.clientId,
-        sessionId: learner.id,
-        sequence: [{ index: 0, options: [] }],
-        lastContactAt: new Date(),
-      },
+    const cameraControl = { ...control, confirmedControls: ["focus" as const] };
+    const policy = {
+      intervalSeconds: env.WEBCAM_INTERVAL_SECONDS,
+      retentionHours: env.EVIDENCE_RETENTION_HOURS,
+    };
+    const admit = (
+      confirmedCapture?: typeof policy,
+      settings = env,
+      action: "start" | "resume" = "start",
+    ) =>
+      db.$transaction((tx) =>
+        exam(
+          tx,
+          learner,
+          camera.id,
+          {
+            ...cameraControl,
+            action,
+            ...(confirmedCapture ? { confirmedCapture } : {}),
+          },
+          settings,
+        ),
+      );
+    await expect(admit(policy)).rejects.toMatchObject({
+      code: "EXAM_CONFLICT",
+    });
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { capabilities: ["browserProctoring", "webcamProctoring"] },
+    });
+    await expect(admit()).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    await expect(
+      admit({ ...policy, retentionHours: policy.retentionHours + 1 }),
+    ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    expect(
+      await db.examAttempt.count({ where: { assignmentId: camera.id } }),
+    ).toBe(0);
+    const attempt = await admit(policy);
+    expect(attempt.state).toBe("active");
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { capabilities: [] },
+    });
+    await expect(
+      admit(
+        policy,
+        { ...env, WEBCAM_INTERVAL_SECONDS: 120, EVIDENCE_RETENTION_HOURS: 12 },
+        "resume",
+      ),
+    ).resolves.toMatchObject({ id: attempt.id, state: "active" });
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { capabilities: ["browserProctoring", "webcamProctoring"] },
     });
     const scope = {
       attemptId: attempt.id,
@@ -586,11 +620,7 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     ) =>
       db.$transaction((tx) => submitEvidence(tx, actor, env, camera.id, input));
     const denied = { code: "ACCESS_DENIED" };
-    await expect(send(requestStill)).rejects.toMatchObject(denied);
-    await db.examAttempt.update({
-      where: { id: attempt.id },
-      data: { evidenceEnabled: true },
-    });
+
     await expect(
       send({ ...requestStill, clientId: randomUUID() }),
     ).rejects.toMatchObject(denied);
@@ -669,6 +699,23 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
         where: { targetId: signal, action: "evidence.expired" },
       }),
     ).toBe(1);
+    const current = await db.examAttempt.findUniqueOrThrow({
+      where: { id: attempt.id },
+    });
+    const takeover = {
+      ...cameraControl,
+      action: "resume" as const,
+      clientId: randomUUID(),
+      revision: current.revision,
+      confirmedCapture: policy,
+    };
+    await db.$transaction((tx) => exam(tx, learner, camera.id, takeover, env));
+    await expect(
+      db.$transaction((tx) =>
+        exam(tx, learner, camera.id, { ...control, action: "read" }, env),
+      ),
+    ).rejects.toMatchObject(denied);
+    await expect(send(requestStill)).rejects.toMatchObject(denied);
   } finally {
     await deps.close();
   }

@@ -1,3 +1,5 @@
+import type { ExamCamera } from "./camera";
+import { CameraMonitor } from "./camera-monitor";
 import { BrowserMonitor } from "./browser-monitor";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
@@ -30,6 +32,7 @@ import { date } from "../assignments/shared";
 type Result = z.infer<typeof examResponse>;
 type Active = Extract<Result, { state: "active" }>;
 export type Session = {
+  camera?: ExamCamera;
   userId: string;
   clientId: string;
   item: z.infer<typeof learnerInstructions>;
@@ -220,6 +223,7 @@ export function Exam({
     position = r.position,
   ) {
     if (lock.current || finished) return;
+    if (action === "submit") initial.camera?.stop();
     lock.current = true;
     if (action === "save") setSaveUnconfirmed(true);
     setBusy(typeof action === "string" ? action : action.action);
@@ -277,6 +281,7 @@ export function Exam({
           ...action,
         });
       if (next.state === "submitted") {
+        initial.camera?.stop();
         if (
           item.browserControls.includes("fullscreen") &&
           document.fullscreenElement
@@ -294,7 +299,10 @@ export function Exam({
       tick(seconds(next));
       report("");
     } catch (e) {
-      if (e instanceof AccessError) return onAccessLost();
+      if (e instanceof AccessError) {
+        initial.camera?.stop();
+        return onAccessLost();
+      }
       report(e instanceof Error ? e.message : "Connection failed.");
     } finally {
       upload.current = null;
@@ -361,12 +369,22 @@ export function Exam({
       }}
       className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-auto bg-background text-foreground"
     >
-      {!finished && item.security === "browser" && (
+      {!finished && item.security !== "standard" && (
         <BrowserMonitor
           session={initial}
           organizationId={organizationId}
           blocked={outsideFullscreen}
           setBlocked={setBlocked}
+        />
+      )}
+      {!finished && initial.camera && item.capturePolicy && (
+        <CameraMonitor
+          onAccessLost={onAccessLost}
+          camera={initial.camera}
+          session={initial}
+          organizationId={organizationId}
+          expired={left <= 0}
+          interval={item.capturePolicy.intervalSeconds}
         />
       )}
       <header className="border-b border-border bg-card">

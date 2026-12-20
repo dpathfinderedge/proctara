@@ -55,7 +55,7 @@ export function Summary({
             {row.attemptLimit} {row.attemptLimit === 1 ? "attempt" : "attempts"}{" "}
             · {row.navigation === "free" ? "Free navigation" : "Forward only"} ·
             {row.security === "webcam"
-              ? "Webcam readiness · " + row.browserControls.join(", ")
+              ? "Webcam-assisted · " + row.browserControls.join(", ")
               : row.security === "browser"
                 ? "Browser proctoring · " + row.browserControls.join(", ")
                 : "Standard security"}

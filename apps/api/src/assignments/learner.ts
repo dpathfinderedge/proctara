@@ -1,3 +1,4 @@
+import type { Environment } from "../config.js";
 import type { z } from "zod";
 import {
   draftSettings,
@@ -31,6 +32,8 @@ const selection = {
       id: true,
       number: true,
       revision: true,
+      captureIntervalSeconds: true,
+      retentionHours: true,
       deadline: true,
       finishedAt: true,
       gradingRequiredAt: true,
@@ -108,7 +111,12 @@ function overview(row: Summary, now: Date) {
           : "available",
   });
 }
-export async function instructions(tx: Tx, actor: Actor, id: string) {
+export async function instructions(
+  tx: Tx,
+  actor: Actor,
+  id: string,
+  env?: Environment,
+) {
   let row = await recipient(tx, actor, id);
   const now = new Date();
   const latestAttempt = row.attempts[0];
@@ -129,6 +137,26 @@ export async function instructions(tx: Tx, actor: Actor, id: string) {
   const { instructions, navigation, security, version } = row.assignment;
   return learnerInstructions.parse({
     ...overview(row, now),
+    ...(security === "webcam" &&
+    row.cameraAlternative !== "approved" &&
+    row.cameraAlternative !== "requested" &&
+    env &&
+    ["development", "test"].includes(env.APP_ENV)
+      ? {
+          capturePolicy:
+            latestAttempt &&
+            !latestAttempt.finishedAt &&
+            latestAttempt.deadline > now
+              ? {
+                  intervalSeconds: latestAttempt.captureIntervalSeconds,
+                  retentionHours: latestAttempt.retentionHours,
+                }
+              : {
+                  intervalSeconds: env.WEBCAM_INTERVAL_SECONDS,
+                  retentionHours: env.EVIDENCE_RETENTION_HOURS,
+                },
+        }
+      : {}),
     instructions,
     navigation,
     security:

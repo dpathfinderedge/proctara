@@ -46,6 +46,7 @@ export async function reportBrowser(
       organizationId,
       membershipId,
       assignmentId,
+      ...(input.kind === "cameraInterrupted" ? { evidenceEnabled: true } : {}),
       clientId: input.clientId,
       sessionId: actor.id,
       finishedAt: null,
@@ -53,12 +54,19 @@ export async function reportBrowser(
       recipient: {
         removedAt: null,
         assignment: {
-          security: { in: ["browser", "webcam"] },
+          security:
+            input.kind === "cameraInterrupted"
+              ? "webcam"
+              : { in: ["browser", "webcam"] },
           closedAt: null,
           cancelledAt: null,
-          browserControls: {
-            has: input.kind === "fullscreenExit" ? "fullscreen" : "focus",
-          },
+          ...(input.kind === "cameraInterrupted"
+            ? {}
+            : {
+                browserControls: {
+                  has: input.kind === "fullscreenExit" ? "fullscreen" : "focus",
+                },
+              }),
         },
       },
     },

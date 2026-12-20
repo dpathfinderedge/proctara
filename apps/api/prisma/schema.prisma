@@ -406,6 +406,8 @@ model MailDelivery {
 }
 
 model ExamAttempt {
+  captureIntervalSeconds Int @default(60)
+  retentionHours Int @default(24)
   evidenceEnabled Boolean @default(false)
   signals BrowserSignal[]
   lastContactAt DateTime?

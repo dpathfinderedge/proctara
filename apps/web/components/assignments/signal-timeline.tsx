@@ -19,6 +19,7 @@ type Props = Scope & { assignmentId: string; membershipId: string };
 type Signal = z.infer<typeof signalTimeline>["items"][number];
 type Review = z.infer<typeof signalReview>;
 export const kinds = {
+  cameraInterrupted: "Camera interrupted",
   blur: "Window lost focus",
   hidden: "Tab hidden",
   fullscreenExit: "Left fullscreen",
