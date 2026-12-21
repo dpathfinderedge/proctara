@@ -1,3 +1,4 @@
+import { concurrentExams } from "./concurrent-exams.js";
 import { duringRefresh } from "./monitoring-overlap.js";
 import { monitor, liveAssignments } from "../src/assignments/service.js";
 import {
@@ -1712,6 +1713,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       runExam({ ...resume, action: "submit", revision: 1 }),
     ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    await concurrentExams(db, second.actor, open.id);
     await duringRefresh(db, second.actor, open.id, learner.id, "save", () =>
       Promise.all([runExam(saveAnswer), runExam(saveAnswer)]),
     );
