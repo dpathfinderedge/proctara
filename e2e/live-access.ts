@@ -112,13 +112,17 @@ export async function trackProgress(page: Page) {
           location.href,
         );
         url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+        // All commands go to 4100 through Next. Observe from a different process.
+        url.port = "4101";
         const socket = new WebSocket(url);
-        const result = { status: "opening" };
+        const result = { status: "opening", updates: 0, unexpected: false };
         socket.onmessage = ({ data }) => {
           if (typeof data !== "string") return;
           if (data.startsWith("0")) socket.send(frame);
           if (data === "2") socket.send("3");
           if (data.startsWith("40")) result.status = "connected";
+          if (data === '42["progress:changed"]') result.updates++;
+          else if (data.startsWith("42")) result.unexpected = true;
           if (data === "41") result.status = "revoked";
           if (data.startsWith("44")) {
             result.status = "denied";
@@ -129,9 +133,17 @@ export async function trackProgress(page: Page) {
       }, handshake);
       const status = () => state.evaluate((s) => s.status);
       await expect.poll(status).toBe(allowed ? "connected" : "denied");
-      return async () => {
-        await expect.poll(status, { timeout: 8000 }).toBe("revoked");
-        await state.dispose();
+      return {
+        async revoked() {
+          await expect.poll(status, { timeout: 8000 }).toBe("revoked");
+          await state.dispose();
+        },
+        async changed() {
+          await expect
+            .poll(() => state.evaluate((s) => s.updates))
+            .toBeGreaterThan(0);
+          expect(await state.evaluate((s) => s.unexpected)).toBe(false);
+        },
       };
     },
   };

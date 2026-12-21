@@ -8,7 +8,9 @@ The active assignment roster uses Socket.IO over WebSocket at `/api/live` on the
 
 Each connection watches one assignment. Better Auth supplies the session and the API checks the selected organization, instructor membership and ownership before joining, before each notification and every 15 seconds while idle. The server sends only `progress:changed`. Clients fetch the authorized roster again on connection, reconnect and each notification.
 
-Notifications cover committed exam commands on the same API instance. The existing 30-second REST refresh and manual refresh also cover worker expiry, other instances and unavailable WebSockets. Validate upgrade forwarding in staging before enabling live monitoring there.
+API instances share committed progress changes, notice read updates and session or membership revocations over Redis Pub/Sub. Allow publish and subscribe on `proctara:<APP_ENV>:live:v1` and budget one extra Redis connection per API instance. Messages contain a process nonce, action and hashed room reference. Each receiving API rechecks authorization before sending a refresh hint. Revocations disconnect matching sockets immediately on receipt.
+
+Redis delivery is best effort. The 30-second REST refresh and manual refresh cover missed updates, worker expiry and unavailable WebSockets. Sockets recheck access every 15 seconds. Validate upgrade forwarding and cross-instance delivery in staging before enabling live monitoring there.
 
 ## Instructor assessment drafts
 
@@ -56,7 +58,7 @@ Visit http://localhost:3000 and use http://localhost:58025 to open local verific
 
 `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test` and `pnpm build` run from the root. `pnpm db:generate` regenerates the ignored Prisma client. The first migration establishes migration history without creating domain tables. Use `pnpm --filter @proctara/api db:migrate --name <change>` only against a disposable development database. Review and commit the SQL. Apply reviewed migrations with `pnpm db:deploy`. For this baseline an application rollback needs no database change. Forward-fix later migrations after reviewing their impact.
 
-CI provisions isolated PostgreSQL and Redis, checks a real queue job and runs Playwright against an API connected to those services. To reproduce locally, start a separate Compose project with `PG_HOST_PORT=55433`, `REDIS_HOST_PORT=56380` and `docker compose -p proctara-test up --wait -d`. In your shell set `APP_ENV=test`, `DATABASE_URL` and `REDIS_URL` to those isolated ports using the Compose credentials, plus `WEB_ORIGIN=http://localhost:3000` and `API_ORIGIN=http://127.0.0.1:4100` before building. Run `pnpm db:deploy`, `pnpm build`, `pnpm test:services`, `pnpm exec playwright install chromium` and start `pnpm --filter @proctara/api start:worker` in another terminal using the same test environment. Then run `pnpm test:e2e`. The harness starts its own API and built web server on ports 4100 and 3100. Stop the test project with `docker compose -p proctara-test stop`.
+CI provisions isolated PostgreSQL and Redis, checks a real queue job and runs Playwright against an API connected to those services. To reproduce locally, start a separate Compose project with `PG_HOST_PORT=55433`, `REDIS_HOST_PORT=56380` and `docker compose -p proctara-test up --wait -d`. In your shell set `APP_ENV=test`, `DATABASE_URL` and `REDIS_URL` to those isolated ports using the Compose credentials, plus `WEB_ORIGIN=http://localhost:3000` and `API_ORIGIN=http://127.0.0.1:4100` before building. Run `pnpm db:deploy`, `pnpm build`, `pnpm test:services`, `pnpm exec playwright install chromium` and start `pnpm --filter @proctara/api start:worker` in another terminal using the same test environment. Then run `pnpm test:e2e`. The harness starts two API processes on ports 4100 and 4101 and the built web server on port 3100. Stop the test project with `docker compose -p proctara-test stop`.
 
 ## Identity and tenant onboarding
 

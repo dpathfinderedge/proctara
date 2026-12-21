@@ -1,3 +1,6 @@
+import type { Redis } from "ioredis";
+import type { Environment } from "../config.js";
+import { liveRelay, liveRoom } from "./live-relay.js";
 import { Server } from "socket.io";
 import { fromNodeHeaders } from "better-auth/node";
 import { z } from "zod";
@@ -85,6 +88,8 @@ export function liveProgress(
   db: PrismaClient,
   auth: ReturnType<typeof createIdentity>,
   origin: string,
+  redis: Redis,
+  environment: Environment["APP_ENV"],
 ) {
   const io = new Server({
     path: "/api/live",
@@ -96,6 +101,25 @@ export function liveProgress(
   });
   const pending = new Map<string, NodeJS.Timeout>();
   const checks = new Map<string, () => void>();
+  const relay = liveRelay(redis, environment, (action, channel) => {
+    if (action === "revoke") {
+      io.in(channel).disconnectSockets(true);
+      return;
+    }
+    function refresh() {
+      for (const id of io.sockets.adapter.rooms.get(channel) ?? [])
+        checks.get(id)?.();
+    }
+    if (action === "notice") return refresh();
+    if (pending.has(channel) || !io.sockets.adapter.rooms.has(channel)) return;
+    pending.set(
+      channel,
+      setTimeout(() => {
+        pending.delete(channel);
+        refresh();
+      }, 750),
+    );
+  });
   io.use(async (socket, next) => {
     try {
       const input = handshake.parse(socket.handshake.auth);
@@ -118,11 +142,13 @@ export function liveProgress(
       const { channel, membershipId } = initial;
       let version = initial.version;
       if (socket.conn.readyState !== "open") return;
-      await socket.join([
-        channel,
-        "session:" + session.session.id,
-        ...(membershipId ? ["member:" + membershipId] : []),
-      ]);
+      await socket.join(
+        [
+          channel,
+          "session:" + session.session.id,
+          ...(membershipId ? ["member:" + membershipId] : []),
+        ].map(liveRoom),
+      );
       let checking = false;
       let dirty = false;
       async function check(changed: boolean) {
@@ -166,29 +192,19 @@ export function liveProgress(
   return {
     io,
     revokeSession(id: string) {
-      io.in("session:" + id).disconnectSockets(true);
+      relay.send("revoke", "session:" + id);
     },
     revokeMember(id: string) {
-      io.in("member:" + id).disconnectSockets(true);
+      relay.send("revoke", "member:" + id);
     },
     noticesChanged(userId: string) {
-      for (const id of io.sockets.adapter.rooms.get(noticeRoom(userId)) ?? [])
-        checks.get(id)?.();
+      relay.send("notice", noticeRoom(userId));
     },
     changed(organizationId: string, id: string) {
-      const channel = room(organizationId, id);
-      if (pending.has(channel) || !io.sockets.adapter.rooms.has(channel))
-        return;
-      pending.set(
-        channel,
-        setTimeout(() => {
-          pending.delete(channel);
-          for (const socketId of io.sockets.adapter.rooms.get(channel) ?? [])
-            checks.get(socketId)?.();
-        }, 750),
-      );
+      relay.send("progress", room(organizationId, id));
     },
     async close() {
+      relay.close();
       for (const timer of pending.values()) clearTimeout(timer);
       await io.close();
     },
