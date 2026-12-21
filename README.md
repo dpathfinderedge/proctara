@@ -204,6 +204,17 @@ Apply migration `20261219000400_camera_readiness` before updating API and web to
 
 ### Private evidence in development and test
 
+To run the live check, use the development `.env` with a direct Neon development connection, the private development R2 bucket and local ClamAV at `127.0.0.1`. Confirm the branch ID and bucket independently in the provider consoles. In PowerShell from the repository root, replace the placeholders below and wait for ClamAV to report healthy.
+
+```powershell
+docker compose up -d --wait --no-deps clamav
+$env:VERIFY_NEON_BRANCH = "<development branch ID>"
+$env:VERIFY_R2_BUCKET = "<private development bucket name>"
+pnpm --filter @proctara/api verify:evidence
+```
+
+The command checks the branch ID and expected bucket, creates a synthetic exam in a transaction, uploads a generated JPEG and calls the worker’s single-asset reconciliation function directly. It checks access, dimensions and accounting, advances the fixture expiry, verifies deletion and rolls back the transaction. Cleanup also runs on failure. If cleanup fails, use the reported synthetic asset ID to inspect only its `quarantine/` and `validated/` keys. This check bypasses queue scheduling and does not measure elapsed retention or staging capacity.
+
 Migration `20261219000500_private_evidence` links validated images to the same attempt as their timeline event. Apply with `pnpm db:deploy`, regenerate Prisma and update API, worker and web together. The migration validates constraints and builds indexes on existing tables. Schedule for a quiet window on large datasets. Keep the updated cleanup worker running if disabling access. Forward-fix the schema to preserve review history.
 
 Only confirmed webcam attempts enable collection. Neither the local readiness check nor a browser-only alternative uploads images. Tests use simulated Chromium video and loopback storage. Commercial capture and retention policies remain pending.
