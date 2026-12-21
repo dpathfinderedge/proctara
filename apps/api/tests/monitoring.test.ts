@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { expect, test } from "vitest";
+import { sessionQuery } from "../src/assignments/monitoring.js";
 import { monitor } from "../src/assignments/service.js";
 import { readEnvironment } from "../src/config.js";
 import { principal, type Tx } from "../src/identity/tenancy.js";
@@ -168,6 +169,22 @@ test("monitoring keeps counts and filters stable across a large roster", async (
       .$transaction(
         async (tx) => {
           const { actor, assignmentId, learners } = await seed(tx);
+          if (!actor.activeOrganizationId) throw Error("Missing workspace");
+          const sql = sessionQuery(
+            actor.activeOrganizationId,
+            assignmentId,
+            new Date(),
+            {},
+            20,
+          );
+          const plan = await tx.$queryRaw<
+            { "QUERY PLAN": string }[]
+          >`EXPLAIN (ANALYZE, TIMING OFF) ${sql}`;
+          for (const row of plan) {
+            const line = row["QUERY PLAN"];
+            if (line.includes("actual rows") || line.includes("Execution Time"))
+              console.log("Roster SQL", line);
+          }
           const times: number[] = [];
           for (const filter of [
             "all",

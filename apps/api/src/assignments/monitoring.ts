@@ -1,3 +1,4 @@
+import { Prisma } from "../generated/prisma/client.js";
 import { z } from "zod";
 import { monitorCounts, type monitorQuery } from "@proctara/contracts";
 import type { Tx } from "../identity/tenancy.js";
@@ -25,36 +26,54 @@ export async function sessionIndex(
   { after, filter = "all" }: z.infer<typeof monitorQuery>,
   limit: number,
 ) {
-  const rows = await tx.$queryRaw`
-WITH latest AS (
- SELECT DISTINCT ON ("membershipId") "membershipId",id,deadline,"finishedAt","lastContactAt"
- FROM "ExamAttempt"
- WHERE "organizationId"=${organizationId} AND "assignmentId"=${assignmentId}
- ORDER BY "membershipId",number DESC
-), signals AS (
- SELECT s.id,s."attemptId",s.kind
- FROM latest a JOIN "BrowserSignal" s ON s."attemptId"=a.id
- WHERE s."organizationId"=${organizationId}
-), reviews AS (
- SELECT DISTINCT ON (v."signalId") v."signalId",v.decision
- FROM "SignalReview" v JOIN signals s ON s.id=v."signalId"
- WHERE v."organizationId"=${organizationId}
- ORDER BY v."signalId",v.revision DESC
-), flagged AS (
- SELECT DISTINCT s."attemptId"
- FROM signals s LEFT JOIN reviews v ON v."signalId"=s.id
- WHERE v.decision='followUp' OR (v.decision IS NULL AND s.kind <> 'snapshot')
-), sessions AS (
+  const rows = await tx.$queryRaw(
+    sessionQuery(
+      organizationId,
+      assignmentId,
+      now,
+      { ...(after ? { after } : {}), filter },
+      limit,
+    ),
+  );
+  const [{ page, ...counts }] = result.parse(rows);
+  return { page, counts };
+}
+
+export function sessionQuery(
+  organizationId: string,
+  assignmentId: string,
+  now: Date,
+  { after, filter = "all" }: z.infer<typeof monitorQuery>,
+  limit: number,
+) {
+  return Prisma.sql`
+WITH sessions AS (
  SELECT r."membershipId" AS id,
  CASE WHEN a.id IS NULL THEN 'waiting'
       WHEN a."finishedAt" IS NOT NULL THEN 'submitted'
       WHEN a.deadline <= ${now} THEN 'finalizing'
       ELSE 'active' END AS state,
  COALESCE(a."finishedAt" IS NULL AND a.deadline > ${now} AND a."lastContactAt" < ${new Date(+now - 45000)}, false) AS uncertain,
- f."attemptId" IS NOT NULL AS flagged
+ EXISTS (
+   SELECT 1 FROM "BrowserSignal" s
+   LEFT JOIN LATERAL (
+     SELECT decision FROM "SignalReview"
+     WHERE "organizationId"=r."organizationId" AND "signalId"=s.id
+     ORDER BY revision DESC LIMIT 1
+   ) review ON true
+   WHERE s."organizationId"=r."organizationId" AND s."attemptId"=a.id
+   AND (s.kind <> 'snapshot' OR s.id IN (
+     SELECT "signalId" FROM "SignalReview"
+     WHERE "organizationId"=${organizationId} AND decision='followUp'
+   ))
+   AND (review.decision='followUp' OR (review.decision IS NULL AND s.kind <> 'snapshot'))
+ ) AS flagged
  FROM "AssignmentRecipient" r
- LEFT JOIN latest a ON a."membershipId"=r."membershipId"
- LEFT JOIN flagged f ON f."attemptId"=a.id
+ LEFT JOIN LATERAL (
+   SELECT id,deadline,"finishedAt","lastContactAt" FROM "ExamAttempt"
+   WHERE "organizationId"=r."organizationId" AND "assignmentId"=r."assignmentId" AND "membershipId"=r."membershipId"
+   ORDER BY number DESC LIMIT 1
+ ) a ON true
  WHERE r."organizationId"=${organizationId} AND r."assignmentId"=${assignmentId} AND r."removedAt" IS NULL
 ), selected AS (
  SELECT id,flagged AS "needsReview",uncertain FROM sessions
@@ -71,6 +90,4 @@ SELECT count(*)::int AS "all",
  count(*) FILTER (WHERE flagged)::int AS flagged,
  COALESCE((SELECT jsonb_agg(selected ORDER BY id) FROM selected),'[]'::jsonb) AS page
  FROM sessions`;
-  const [{ page, ...counts }] = result.parse(rows);
-  return { page, counts };
 }
