@@ -1,3 +1,4 @@
+import { Prisma } from "../generated/prisma/client.js";
 import { z } from "zod";
 import { monitorCounts, type monitorQuery } from "@proctara/contracts";
 import type { Tx } from "../identity/tenancy.js";
@@ -22,10 +23,24 @@ export async function sessionIndex(
   organizationId: string,
   assignmentId: string,
   now: Date,
+  query: z.infer<typeof monitorQuery>,
+  limit: number,
+) {
+  const rows = await tx.$queryRaw(
+    sessionQuery(organizationId, assignmentId, now, query, limit),
+  );
+  const [{ page, ...counts }] = result.parse(rows);
+  return { page, counts };
+}
+
+export function sessionQuery(
+  organizationId: string,
+  assignmentId: string,
+  now: Date,
   { after, filter = "all" }: z.infer<typeof monitorQuery>,
   limit: number,
 ) {
-  const rows = await tx.$queryRaw`
+  return Prisma.sql`
 WITH sessions AS (
  SELECT r."membershipId" AS id,
  CASE WHEN a.id IS NULL THEN 'waiting'
@@ -65,6 +80,4 @@ SELECT count(*)::int AS "all",
  count(*) FILTER (WHERE flagged)::int AS flagged,
  COALESCE((SELECT jsonb_agg(selected ORDER BY id) FROM selected),'[]'::jsonb) AS page
  FROM sessions`;
-  const [{ page, ...counts }] = result.parse(rows);
-  return { page, counts };
 }

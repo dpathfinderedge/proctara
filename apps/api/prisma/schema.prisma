@@ -452,6 +452,7 @@ model BrowserSignal {
   kind String
   recordedAt DateTime @default(now())
   @@index([attemptId,recordedAt])
+  @@index([organizationId,attemptId])
 }
 
 model SignalReview {
