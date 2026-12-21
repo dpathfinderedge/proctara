@@ -11,14 +11,14 @@ export function CameraMonitor({
   onAccessLost,
   session,
   organizationId,
-  expired,
+  suspended,
   interval,
 }: {
   camera: ExamCamera;
   onAccessLost: () => void;
   session: Session;
   organizationId: string;
-  expired: boolean;
+  suspended: boolean;
   interval: number;
 }) {
   const revoke = useEffectEvent(onAccessLost);
@@ -27,7 +27,7 @@ export function CameraMonitor({
   const [opening, wait] = useState(false);
   const [notice, report] = useState("");
   useEffect(() => {
-    if (expired) {
+    if (suspended) {
       camera.stop();
       return;
     }
@@ -133,7 +133,7 @@ export function CameraMonitor({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [camera, session, organizationId, generation, expired, interval]);
+  }, [camera, session, organizationId, generation, suspended, interval]);
   async function reconnect() {
     wait(true);
     try {
@@ -147,7 +147,7 @@ export function CameraMonitor({
       wait(false);
     }
   }
-  if (expired) return null;
+  if (suspended) return null;
   return (
     <div className="sticky top-0 z-10 border-b border-border bg-card px-5 py-2 text-sm shadow-sm">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-1">

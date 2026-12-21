@@ -1264,12 +1264,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       if (await retryReceipt.isVisible()) await retryReceipt.click();
       await expect(room.getByText("Submission received")).toBeVisible();
       await student.unroute(attemptsPath);
-      const webcamPage = await studentContext.newPage();
-      const stillEnd = await checkWebcam(
-        webcamPage,
-        info.outputPath("camera-active.png"),
-      );
-      await webcamPage.close();
+
       expect(
         await verificationLink(
           request,
@@ -1286,6 +1281,13 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           .getByRole("region", { name: "Notifications" })
           .getByText(/Exam submission received/),
       ).toBeVisible({ timeout: 21000 });
+      const webcamPage = await studentContext.newPage();
+      const stillEnd = await checkWebcam(
+        webcamPage,
+        info.outputPath("camera-active.png"),
+        png,
+      );
+      await webcamPage.close();
       await account
         .getByRole("button", { name: "Sign out", exact: true })
         .click();
@@ -1320,7 +1322,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         name: "View private still",
         exact: true,
       });
-      await expect(stills).toHaveCount(2);
+      await expect(stills.nth(1)).toBeVisible();
       await invited.getByLabel("Appearance").selectOption("dark");
       await stills.first().click();
       const still = invited.getByRole("img", {

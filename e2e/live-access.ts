@@ -132,7 +132,7 @@ export async function trackProgress(page: Page) {
 }
 
 // Chromium uses a simulated video device. Only the schedule is seeded.
-export async function checkWebcam(page: Page, screenshot: string) {
+export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
   const deps = services(isolatedEnvironment());
   const db = deps.db;
   try {
@@ -155,6 +155,7 @@ export async function checkWebcam(page: Page, screenshot: string) {
       data: {
         ...recipient.assignment,
         browserControls: ["focus"],
+        attemptLimit: 2,
         id: assignmentId,
         reviewHash: randomUUID(),
         startsAt: new Date(Date.now() - 60000),
@@ -176,16 +177,18 @@ export async function checkWebcam(page: Page, screenshot: string) {
       page.getByRole("button", { name, exact: true });
     await button("Run checks").click();
     await expect(button("Start exam")).toBeDisabled();
-    await page.evaluate(() => {
-      const get = navigator.mediaDevices.getUserMedia.bind(
-        navigator.mediaDevices,
-      );
-      navigator.mediaDevices.getUserMedia = async (options) => {
-        const stream = await get(options);
-        Object.assign(window, { examTracks: stream.getTracks() });
-        return stream;
-      };
-    });
+    const watchCamera = () =>
+      page.evaluate(() => {
+        const get = navigator.mediaDevices.getUserMedia.bind(
+          navigator.mediaDevices,
+        );
+        navigator.mediaDevices.getUserMedia = async (options) => {
+          const stream = await get(options);
+          Object.assign(window, { examTracks: stream.getTracks() });
+          return stream;
+        };
+      });
+    await watchCamera();
     await page.getByLabel(/I agree to periodic camera stills/).check();
     await button("Start exam").click();
     const tracks = () =>
@@ -234,8 +237,122 @@ export async function checkWebcam(page: Page, screenshot: string) {
         { timeout: 30000 },
       )
       .toBe(1);
+    await button("Run checks").click();
+    await page.getByLabel(/I agree to periodic camera stills/).check();
+    await button("Resume exam").click();
+    await expect.poll(tracks).toEqual([["video", "live"]]);
+    await submitWithCamera(page, png);
+    await expect.poll(tracks).toEqual([["video", "ended"]]);
+
+    await button("Return to instructions").click();
+    await button("Run checks").click();
+    await watchCamera();
+    await page.getByLabel(/I agree to periodic camera stills/).check();
+    await button("Start exam").click();
+    await expect(page.getByText(/Camera on · Stills every/)).toBeVisible();
+    expect(await tracks()).toEqual([["video", "live"]]);
+
+    // Shorten only this isolated attempt. Resume from a background tab
+    // to pick up the authoritative deadline, then withhold the receipt.
+    const where = {
+      assignmentId_membershipId_number: {
+        assignmentId,
+        membershipId,
+        number: 2,
+      },
+    };
+    await db.examAttempt.update({
+      where,
+      data: { deadline: new Date(Date.now() + 6500) },
+    });
+    const attempts = "**/assignments/mine/" + assignmentId + "/attempts";
+    const refresh = () =>
+      page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+    await refresh();
+    const room = page.getByRole("dialog", { name: "Assessment" });
+    await expect(room.getByRole("timer")).toHaveText(/00:00:0[1-7]/);
+    await page.route(attempts, (route) => route.abort("internetdisconnected"));
+    await expect.poll(tracks, { timeout: 12000 }).toEqual([["video", "ended"]]);
+    await expect(room.getByText("Submission received")).toHaveCount(0);
+    await page.unroute(attempts);
+    await refresh();
+    await expect(room.getByText(/Time expired/)).toBeVisible({
+      timeout: 12000,
+    });
+    expect((await db.examAttempt.findUniqueOrThrow({ where })).outcome).toBe(
+      "expired",
+    );
     return end.toISOString();
   } finally {
     await deps.close();
   }
+}
+
+async function submitWithCamera(page: Page, png: Buffer) {
+  const room = page.getByRole("dialog", { name: "Assessment" });
+  const click = (name: string) =>
+    room.getByRole("button", { name, exact: true }).click();
+  // The published assessment shuffles the three questions.
+  for (let number = 1; number <= 3; number++) {
+    await expect(
+      room.getByText("Question " + number + " of 3", { exact: true }),
+    ).toBeVisible();
+    const picker = room.locator('input[type="file"]');
+    if (await picker.count()) {
+      await picker.setInputFiles({
+        name: "plan.png",
+        mimeType: "image/png",
+        buffer: png,
+      });
+      await expect(room.getByText(/Scan passed/)).toBeVisible({
+        timeout: 30000,
+      });
+      await click("Attach file");
+    } else if (await room.getByLabel("Your answer").count()) {
+      await room.getByLabel("Your answer").fill("Assembly point");
+    } else {
+      await room.getByLabel("Evacuation plan").check();
+      await room.getByLabel("Exit map").check();
+    }
+    await expect(room.getByText("Answer saved")).toBeVisible();
+    await click(number === 3 ? "Submit exam" : "Next question");
+  }
+  const attempts = "**/assignments/mine/*/attempts";
+  let release: () => void = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(attempts, async (route) => {
+    if (route.request().postDataJSON().action !== "submit")
+      return route.continue();
+    const response = await route.fetch();
+    await waiting;
+    await route.fulfill({ response });
+  });
+  try {
+    const sent = page.waitForRequest(
+      (request) =>
+        request.url().endsWith("/attempts") &&
+        request.postDataJSON().action === "submit",
+    );
+    await click("Confirm submission");
+    await sent;
+    await expect(room.getByText("Submission received")).toHaveCount(0);
+    await expect(
+      room.getByRole("button", { name: "Reconnect camera" }),
+    ).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () =>
+          (window as Window & { examTracks?: MediaStreamTrack[] })
+            .examTracks?.[0]?.readyState,
+      ),
+    ).toBe("ended");
+  } finally {
+    release();
+  }
+
+  await expect(room.getByText("Submission received")).toBeVisible();
 }
