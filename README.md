@@ -16,6 +16,10 @@ Migration `20261221000100_monitoring_signals` adds a concurrent PostgreSQL index
 
 With the isolated test services configured below, run `pnpm --filter @proctara/api exec vitest run tests/monitoring.test.ts` to measure roster reads. The test rolls back 1,000 synthetic recipients, 800 attempts, 16,000 snapshot records, 400 alerts and 400 review decisions. It reports service time in milliseconds across 24 sequential reads in one PostgreSQL transaction. Compare runs under similar conditions. These timings exclude HTTP, concurrent writes, image uploads and browser rendering.
 
+Monitoring lists, roster pages, alerts, signal timelines, review history and socket access checks use a repeatable-read PostgreSQL snapshot. A response reflects committed data at the start of that read. The next refresh sees subsequent commits. Exam commands and instructor mutations retain their existing organization locks.
+
+Run `pnpm --filter @proctara/api exec vitest run tests/drafts.test.ts` with the isolated test services to check concurrent monitoring. A 1,000-recipient roster with one active learner stays open while duplicate saves and submissions commit on separate connections. The reported milliseconds cover the overlapping roster read and both commands together. Capacity testing with many simultaneously active exams remains a separate staging check.
+
 ## Instructor assessment drafts
 
 Run `pnpm db:deploy` before starting this version. Migration `20261212000100_assessment_drafts` adds an assessment draft table and a nullable active assessment limit on plans. Existing plans have no configured limit. The tenant and instructor membership form a composite foreign key. Keep both additions if rolling back the app and preserve ownership checks before allowing role changes or removals.

@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import type { createIdentity } from "../identity/auth.js";
 import { principal, readWorkspace, type Tx } from "../identity/tenancy.js";
-import { author } from "../assessments/drafts.js";
+import { readAuthor } from "../assessments/drafts.js";
 import { denied } from "../identity/errors.js";
 import { canMonitor } from "../identity/entitlements.js";
 
@@ -67,7 +67,7 @@ export async function progressRoom(
     actor.activeOrganizationId !== input.organizationId
   )
     throw denied();
-  const { scope, org } = await author(tx, actor);
+  const { scope, org } = await readAuthor(tx, actor);
   if (!canMonitor(org.plan)) throw denied();
   const assignment = await tx.assignment.findFirst({
     where: {
@@ -130,13 +130,15 @@ export function liveProgress(
       });
       if (!session) throw denied();
       const verify = () =>
-        db.$transaction(async (tx) =>
-          "feed" in input
-            ? noticeSubscription(tx, session.session.id, input)
-            : {
-                ...(await progressRoom(tx, session.session.id, input)),
-                version: null,
-              },
+        db.$transaction(
+          async (tx) =>
+            "feed" in input
+              ? noticeSubscription(tx, session.session.id, input)
+              : {
+                  ...(await progressRoom(tx, session.session.id, input)),
+                  version: null,
+                },
+          { isolationLevel: "RepeatableRead" },
         );
       const initial = await verify();
       const { channel, membershipId } = initial;

@@ -107,6 +107,7 @@ export function identityRoutes(
     method: "get" | "post" | "patch" | "delete",
     path: string,
     operation: Operation,
+    isolationLevel?: "RepeatableRead",
   ) {
     const assessment =
       path.startsWith("/assignments") ||
@@ -122,26 +123,29 @@ export function identityRoutes(
           "SIGN_IN_REQUIRED",
           "Sign in to continue.",
         );
-      const result = await db.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "Session" WHERE id=${session.session.id} FOR UPDATE`;
-        const actor = await principal(tx, session.session.id);
-        if (
-          (assessment ||
-            path.startsWith("/invitations") ||
-            path.startsWith("/organization/") ||
-            path.startsWith("/cohorts") ||
-            path.startsWith("/assets") ||
-            path.startsWith("/members") ||
-            (path === "/workspace" && method === "patch")) &&
-          req.header("X-Proctara-Workspace") !== actor.activeOrganizationId
-        )
-          throw new IdentityError(
-            409,
-            "CONTEXT_CHANGED",
-            "Reload to confirm the active workspace.",
-          );
-        return operation(tx, actor, req);
-      });
+      const result = await db.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "Session" WHERE id=${session.session.id} FOR UPDATE`;
+          const actor = await principal(tx, session.session.id);
+          if (
+            (assessment ||
+              path.startsWith("/invitations") ||
+              path.startsWith("/organization/") ||
+              path.startsWith("/cohorts") ||
+              path.startsWith("/assets") ||
+              path.startsWith("/members") ||
+              (path === "/workspace" && method === "patch")) &&
+            req.header("X-Proctara-Workspace") !== actor.activeOrganizationId
+          )
+            throw new IdentityError(
+              409,
+              "CONTEXT_CHANGED",
+              "Reload to confirm the active workspace.",
+            );
+          return operation(tx, actor, req);
+        },
+        isolationLevel ? { isolationLevel } : undefined,
+      );
       // Signal only committed commands. Progress refreshes never participate in saves.
       if (
         (method === "post" &&

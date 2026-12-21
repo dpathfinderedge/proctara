@@ -5,7 +5,13 @@ import type {
   draftQuery,
   duplicateDraftInput,
 } from "@proctara/contracts";
-import { audit, workspace, type Actor, type Tx } from "../identity/tenancy.js";
+import {
+  audit,
+  readWorkspace,
+  workspace,
+  type Actor,
+  type Tx,
+} from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
 
 import { questionSheet, fileLimits, questionEdit } from "./questions.js";
@@ -43,7 +49,17 @@ const fields = {
 } as const;
 
 export async function author(tx: Tx, actor: Actor) {
-  const member = await workspace(tx, actor, actor.activeOrganizationId);
+  return instructor(await workspace(tx, actor, actor.activeOrganizationId));
+}
+
+// For monitoring reads made in one repeatable-read snapshot. Mutations
+// must still use author() to serialize membership and ownership changes.
+export async function readAuthor(tx: Tx, actor: Actor) {
+  if (!actor.activeOrganizationId) throw denied();
+  return instructor(await readWorkspace(tx, actor, actor.activeOrganizationId));
+}
+
+function instructor(member: Awaited<ReturnType<typeof readWorkspace>>) {
   if (member.role !== "instructor" || member.removedAt) throw denied();
   return {
     scope: { organizationId: member.organizationId, ownerId: member.id },

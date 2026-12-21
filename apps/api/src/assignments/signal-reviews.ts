@@ -7,7 +7,7 @@ import {
   type historyQuery,
   type reviewSignalInput,
 } from "@proctara/contracts";
-import { author } from "../assessments/drafts.js";
+import { author, readAuthor } from "../assessments/drafts.js";
 import { audit, type Actor, type Tx } from "../identity/tenancy.js";
 import { canMonitor } from "../identity/entitlements.js";
 import { denied, IdentityError } from "../identity/errors.js";
@@ -32,7 +32,19 @@ function present(row: {
   return signalReview.parse({ ...row, createdAt: row.createdAt.toISOString() });
 }
 export async function signalAccess(tx: Tx, actor: Actor, assignmentId: string) {
-  const { scope, org } = await author(tx, actor);
+  return signalScope(await author(tx, actor), assignmentId);
+}
+export async function readSignalAccess(
+  tx: Tx,
+  actor: Actor,
+  assignmentId: string,
+) {
+  return signalScope(await readAuthor(tx, actor), assignmentId);
+}
+function signalScope(
+  { scope, org }: Awaited<ReturnType<typeof author>>,
+  assignmentId: string,
+) {
   const { organizationId } = scope;
   const assignment = {
     id: assignmentId,
@@ -57,7 +69,7 @@ export async function timeline(
   id: string,
   { membershipId, after }: z.infer<typeof signalQuery>,
 ) {
-  const { scope, where, assignment } = await signalAccess(tx, actor, id);
+  const { scope, where, assignment } = await readSignalAccess(tx, actor, id);
   const recipient = await tx.assignmentRecipient.findFirst({
     where: {
       organizationId: scope.organizationId,
@@ -113,7 +125,7 @@ export async function history(
   id: string,
   { signalId, after }: z.infer<typeof historyQuery>,
 ) {
-  const { where, scope } = await signalAccess(tx, actor, id);
+  const { where, scope } = await readSignalAccess(tx, actor, id);
   if (
     !(await tx.browserSignal.findFirst({
       where: { ...where, id: signalId },
