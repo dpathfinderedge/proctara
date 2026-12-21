@@ -7,7 +7,7 @@ import {
   ChevronDown,
   Radio,
   RefreshCw,
-  ShieldCheck,
+  Flag,
   Users,
   Clock3,
 } from "lucide-react";
@@ -259,7 +259,7 @@ function Sessions(scope: Scope & { assignmentId: string }) {
               page(null);
             }}
             className={cn(
-              "flex min-w-0 flex-col items-start justify-between gap-2 rounded-xl border p-3 text-left text-xs font-medium transition-colors sm:p-4",
+              "flex min-w-0 flex-col items-start justify-between gap-2 rounded-xl border p-3 text-left text-xs font-medium sm:p-4",
               filter === value
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-border bg-card text-muted-foreground hover:border-primary/60",
@@ -341,7 +341,7 @@ function Learner({
   return (
     <div className="border-t border-border">
       <button
-        className="grid w-full grid-cols-[1fr_auto] items-center gap-3 px-5 py-4 text-left text-sm hover:bg-muted/50 md:grid-cols-[minmax(0,1.5fr)_1fr_1fr_auto]"
+        className="grid w-full grid-cols-[1fr_auto] items-center gap-3 px-5 py-4 text-left text-sm hover:bg-muted/50 focus-visible:-outline-offset-2 md:grid-cols-[minmax(0,1.5fr)_1fr_1fr_auto]"
         aria-expanded={open}
         onClick={() => expand(!open)}
       >
@@ -364,13 +364,13 @@ function Learner({
           {item.uncertain && <strong>Connection uncertain</strong>}
           {item.needsReview && (
             <strong className="flex items-center gap-1 text-primary">
-              <ShieldCheck size={14} />
+              <Flag aria-hidden size={14} />
               Needs review
             </strong>
           )}
           {a?.monitoring && (
             <span className="text-muted-foreground">
-              Last contact {date(a.monitoring.lastContactAt)}
+              Last contact {stamp(a.monitoring.lastContactAt)}
             </span>
           )}
         </span>
@@ -387,10 +387,10 @@ function Learner({
         <div
           role="region"
           aria-label={"Session for " + item.name}
-          className="px-5 pb-5 text-sm"
+          className="px-5 pt-2 pb-5 text-sm"
         >
           {item.cameraAlternative === "approved" && (
-            <p className="text-xs font-medium">
+            <p className="mb-3 inline-flex items-center rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium">
               Browser-only alternative approved
             </p>
           )}

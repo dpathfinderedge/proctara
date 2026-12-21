@@ -1141,8 +1141,13 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
+      await dashboard.evaluate(() => window.scrollTo(0, 0));
       await dashboard.screenshot({
         path: info.outputPath("monitoring-mobile.png"),
+      });
+      await dashboard.screenshot({
+        path: info.outputPath("monitoring-roster.png"),
+        fullPage: true,
       });
       await dashboard.close();
       await click("Monitoring alerts");
