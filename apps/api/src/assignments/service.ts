@@ -17,7 +17,7 @@ import {
   type scheduleRequest,
   type assignmentQuery,
 } from "@proctara/contracts";
-import { author } from "../assessments/drafts.js";
+import { author, readAuthor } from "../assessments/drafts.js";
 import { eligible } from "../identity/cohorts.js";
 import { audit, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
@@ -265,7 +265,7 @@ export async function schedule(
   return present(await read(tx, context, id));
 }
 export async function liveAssignments(tx: Tx, actor: Actor, { after }: Query) {
-  const context = await author(tx, actor);
+  const context = await readAuthor(tx, actor);
   if (!canMonitor(context.org.plan))
     return { enabled: false, items: [], next: null };
   const now = new Date();
@@ -426,7 +426,7 @@ export async function monitor(
   id: string,
   query: z.infer<typeof monitorQuery>,
 ) {
-  const context = await author(tx, actor);
+  const context = await readAuthor(tx, actor);
   if (!canMonitor(context.org.plan)) throw denied();
   const assignment = present(await read(tx, context, id));
   const now = new Date();

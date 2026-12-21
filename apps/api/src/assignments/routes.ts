@@ -45,8 +45,12 @@ import { exam } from "./exam.js";
 import { reportBrowser } from "./browser.js";
 import type { Environment } from "../config.js";
 export function registerAssignments(route: Register, env: Environment) {
+  // Keep authorization, counts and page contents on the same snapshot,
+  // without taking the organization lock that serializes exam commands.
+  const monitoringGet = (path: string, read: Parameters<Register>[2]) =>
+    route("get", path, read, "RepeatableRead");
   const development = env.APP_ENV === "development" || env.APP_ENV === "test";
-  route("get", "/assignments/:id/alerts", (tx, a, r) =>
+  monitoringGet("/assignments/:id/alerts", (tx, a, r) =>
     alerts(tx, a, z.uuid().parse(r.params.id), alertQuery.parse(r.query)),
   );
   route("post", "/assignments/:id/alerts/read", (tx, a, r) =>
@@ -91,10 +95,10 @@ export function registerAssignments(route: Register, env: Environment) {
       evidenceRequest.parse(r.body).signalId,
     ),
   );
-  route("get", "/assignments/:id/signals", (tx, a, r) =>
+  monitoringGet("/assignments/:id/signals", (tx, a, r) =>
     timeline(tx, a, z.uuid().parse(r.params.id), signalQuery.parse(r.query)),
   );
-  route("get", "/assignments/:id/signal-reviews", (tx, a, r) =>
+  monitoringGet("/assignments/:id/signal-reviews", (tx, a, r) =>
     history(tx, a, z.uuid().parse(r.params.id), historyQuery.parse(r.query)),
   );
   route("post", "/assignments/:id/signal-reviews", (tx, a, r) =>
@@ -117,10 +121,10 @@ export function registerAssignments(route: Register, env: Environment) {
   route("post", "/assignments/mine/:id/attempts", (tx, a, r) =>
     exam(tx, a, z.uuid().parse(r.params.id), examCommand.parse(r.body), env),
   );
-  route("get", "/assignments/live", (tx, a, r) =>
+  monitoringGet("/assignments/live", (tx, a, r) =>
     liveAssignments(tx, a, assignmentQuery.parse(r.query)),
   );
-  route("get", "/assignments/:id/monitoring", (tx, a, r) =>
+  monitoringGet("/assignments/:id/monitoring", (tx, a, r) =>
     monitor(tx, a, z.uuid().parse(r.params.id), monitorQuery.parse(r.query)),
   );
   route("get", "/assignments/mine", (tx, a, r) =>

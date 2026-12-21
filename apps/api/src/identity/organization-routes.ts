@@ -30,6 +30,7 @@ export type Register = (
   method: "get" | "post" | "patch" | "delete",
   path: string,
   operation: (tx: Tx, actor: Actor, request: Request) => Promise<unknown>,
+  isolationLevel?: "RepeatableRead",
 ) => void;
 export function registerOrganizationRoutes(route: Register) {
   route("get", "/organization/settings", (tx, a) => readSettings(tx, a));

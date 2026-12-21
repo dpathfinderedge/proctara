@@ -1,3 +1,4 @@
+import { duringRefresh } from "./monitoring-overlap.js";
 import { monitor, liveAssignments } from "../src/assignments/service.js";
 import {
   cameraDecision,
@@ -1711,7 +1712,9 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       runExam({ ...resume, action: "submit", revision: 1 }),
     ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
-    await Promise.all([runExam(saveAnswer), runExam(saveAnswer)]);
+    await duringRefresh(db, second.actor, open.id, learner.id, "save", () =>
+      Promise.all([runExam(saveAnswer), runExam(saveAnswer)]),
+    );
     expect(await snapshot()).toMatchObject({
       answered: 1,
       state: "inProgress",
@@ -1735,7 +1738,14 @@ test("drafts serialize quota, ownership and stale edits across membership change
       receiptDueAt: null,
     });
     expect(await dispatchReceipt(db, env, a.id)).toBe(false);
-    const receipts = await Promise.all([runExam(submit), runExam(submit)]);
+    const receipts = await duringRefresh(
+      db,
+      second.actor,
+      open.id,
+      learner.id,
+      "submit",
+      () => Promise.all([runExam(submit), runExam(submit)]),
+    );
     expect(receipts[0]).toEqual(receipts[1]);
     expect(receipts[0]).toMatchObject({ outcome: "manual", id: a.id });
     expect(await snapshot()).toMatchObject({

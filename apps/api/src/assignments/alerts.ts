@@ -2,7 +2,7 @@ import type { z } from "zod";
 import { alertPage, type alertQuery } from "@proctara/contracts";
 import type { Actor, Tx } from "../identity/tenancy.js";
 import { denied } from "../identity/errors.js";
-import { signalAccess } from "./signal-reviews.js";
+import { readSignalAccess, signalAccess } from "./signal-reviews.js";
 
 const size = 8;
 export async function alerts(
@@ -11,7 +11,7 @@ export async function alerts(
   id: string,
   { after, kind, unread }: z.infer<typeof alertQuery>,
 ) {
-  const { assignment, where } = await signalAccess(tx, actor, id);
+  const { assignment, where } = await readSignalAccess(tx, actor, id);
   if (
     !(await tx.assignment.findFirst({
       where: assignment,
