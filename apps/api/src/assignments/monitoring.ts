@@ -23,17 +23,11 @@ export async function sessionIndex(
   organizationId: string,
   assignmentId: string,
   now: Date,
-  { after, filter = "all" }: z.infer<typeof monitorQuery>,
+  query: z.infer<typeof monitorQuery>,
   limit: number,
 ) {
   const rows = await tx.$queryRaw(
-    sessionQuery(
-      organizationId,
-      assignmentId,
-      now,
-      { ...(after ? { after } : {}), filter },
-      limit,
-    ),
+    sessionQuery(organizationId, assignmentId, now, query, limit),
   );
   const [{ page, ...counts }] = result.parse(rows);
   return { page, counts };
@@ -62,10 +56,6 @@ WITH sessions AS (
      ORDER BY revision DESC LIMIT 1
    ) review ON true
    WHERE s."organizationId"=r."organizationId" AND s."attemptId"=a.id
-   AND (s.kind <> 'snapshot' OR s.id IN (
-     SELECT "signalId" FROM "SignalReview"
-     WHERE "organizationId"=${organizationId} AND decision='followUp'
-   ))
    AND (review.decision='followUp' OR (review.decision IS NULL AND s.kind <> 'snapshot'))
  ) AS flagged
  FROM "AssignmentRecipient" r
