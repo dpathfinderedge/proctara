@@ -8,11 +8,11 @@ import { progressRoom } from "../src/assignments/live.js";
 
 // The exam integration fixture already has two recipients. Commit only the
 // extra waiting learners so independent PostgreSQL connections can see them.
-async function withWaitingRoster<T>(
+export async function withWaitingRoster<T>(
   db: PrismaClient,
   organizationId: string,
   assignmentId: string,
-  run: () => Promise<T>,
+  run: (ids: string[]) => Promise<T>,
 ) {
   const ids = Array.from({ length: 998 }, () => randomUUID());
   await db.$transaction(async (tx) => {
@@ -41,7 +41,7 @@ async function withWaitingRoster<T>(
     });
   });
   try {
-    return await run();
+    return await run(ids);
   } finally {
     await db.$transaction(async (tx) => {
       await tx.assignmentRecipient.deleteMany({

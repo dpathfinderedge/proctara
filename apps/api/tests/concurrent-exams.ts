@@ -1,0 +1,192 @@
+import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
+import { expect } from "vitest";
+import type { PrismaClient } from "../src/generated/prisma/client.js";
+import { principal, type Actor } from "../src/identity/tenancy.js";
+import { monitor } from "../src/assignments/service.js";
+import { exam } from "../src/assignments/exam.js";
+import { withWaitingRoster } from "./monitoring-overlap.js";
+
+// Drain pending transactions even when one fails, before removing any fixture.
+async function all<T>(tasks: Promise<T>[]) {
+  const results = await Promise.allSettled(tasks);
+  return results.map((result) => {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+  });
+}
+
+export async function concurrentExams(
+  db: PrismaClient,
+  teacher: Actor,
+  assignmentId: string,
+) {
+  const organizationId = teacher.activeOrganizationId;
+  if (!organizationId) throw Error("Missing instructor workspace");
+  await withWaitingRoster(db, organizationId, assignmentId, async (ids) => {
+    const learners = ids.slice(0, 16).map((id, index) => ({
+      id,
+      sessionId: randomUUID(),
+      clientId: randomUUID(),
+      answer: [index % 2],
+    }));
+    const where = {
+      organizationId,
+      assignmentId,
+      membershipId: { in: learners.map((l) => l.id) },
+    };
+    await db.session.createMany({
+      data: learners.map((l) => ({
+        id: l.sessionId,
+        userId: l.id,
+        activeOrganizationId: organizationId,
+        token: randomUUID(),
+        expiresAt: new Date(Date.now() + 3600000),
+      })),
+    });
+    const run = (
+      l: (typeof learners)[number],
+      action: "start" | "save" | "submit",
+    ) =>
+      db.$transaction(async (tx) => {
+        const actor = await principal(tx, l.sessionId);
+        const scope = { clientId: l.clientId, expectedUserId: l.id, number: 1 };
+        if (action === "save")
+          return exam(tx, actor, assignmentId, {
+            ...scope,
+            action,
+            revision: 0,
+            position: 0,
+            answer: l.answer,
+          });
+        if (action === "submit")
+          return exam(tx, actor, assignmentId, {
+            ...scope,
+            action,
+            revision: 1,
+          });
+        return exam(tx, actor, assignmentId, { ...scope, action, revision: 0 });
+      });
+    try {
+      for (const action of ["start", "save", "submit"] as const) {
+        const start = performance.now();
+        const responses = await db.$transaction(
+          async (tx) => {
+            const read = () =>
+              monitor(tx, teacher, assignmentId, { filter: "active" });
+            const before = await read();
+            // One existing attempt belongs to the enclosing exam fixture.
+            expect(before.counts.active).toBe(action === "start" ? 1 : 17);
+            const results = await all(learners.map((l) => run(l, action)));
+            const after = await read();
+            expect(after.counts).toEqual(before.counts);
+            expect(after.items).toEqual(before.items);
+            return results;
+          },
+          { isolationLevel: "RepeatableRead" },
+        );
+        console.log(
+          "Concurrent exams ms",
+          action,
+          Math.round(performance.now() - start),
+        );
+        expect(new Set(responses.map((row) => row.id)).size).toBe(
+          learners.length,
+        );
+        if (action === "save") {
+          // A held learner transaction must exclude instructor closure and
+          // same-recipient commands, while another learner can still proceed.
+          const [first, second] = learners;
+          if (!first || !second) throw Error("Missing learners");
+          await db.$transaction(async (tx) => {
+            await exam(tx, await principal(tx, first.sessionId), assignmentId, {
+              action: "save",
+              expectedUserId: first.id,
+              clientId: first.clientId,
+              number: 1,
+              revision: 0,
+              position: 0,
+              answer: first.answer,
+            });
+            expect(
+              await db.$queryRaw`SELECT id FROM "Organization"
+              WHERE id=${organizationId} FOR UPDATE SKIP LOCKED`,
+            ).toEqual([]);
+            expect(
+              await db.$queryRaw`SELECT "membershipId" FROM "AssignmentRecipient"
+              WHERE "organizationId"=${organizationId} AND "assignmentId"=${assignmentId}
+                AND "membershipId"=${first.id} FOR UPDATE SKIP LOCKED`,
+            ).toEqual([]);
+            await expect(run(second, "save")).resolves.toMatchObject({
+              answer: second.answer,
+              revision: 1,
+            });
+          });
+        }
+        const board = await db.$transaction(
+          (tx) =>
+            monitor(tx, teacher, assignmentId, {
+              filter: action === "submit" ? "submitted" : "active",
+            }),
+          { isolationLevel: "RepeatableRead" },
+        );
+        expect(board.counts).toMatchObject({
+          all: 1000,
+          waiting: 983,
+          active: action === "submit" ? 1 : 17,
+          submitted: action === "submit" ? 16 : 0,
+        });
+        for (const [index, learner] of learners.entries()) {
+          const item = board.items.find((row) => row.id === learner.id);
+          expect(item?.attempt?.answered).toBe(action === "start" ? 0 : 1);
+          if (action === "save")
+            expect(responses[index]).toMatchObject({
+              answer: learner.answer,
+              revision: 1,
+            });
+          if (action === "submit")
+            expect(responses[index]).toMatchObject({ outcome: "manual" });
+        }
+      }
+      const receipts = await all(learners.map((l) => run(l, "submit")));
+      const attempts = await db.examAttempt.findMany({ where });
+      expect(attempts).toHaveLength(learners.length);
+      const audits = await db.auditEvent.findMany({
+        where: {
+          organizationId,
+          action: "attempt.submitted",
+          targetId: { in: attempts.map((a) => a.id) },
+        },
+      });
+      expect(audits).toHaveLength(learners.length);
+      for (const [index, l] of learners.entries()) {
+        const id = receipts[index]?.id;
+        expect(attempts.find((row) => row.id === id)).toMatchObject({
+          membershipId: l.id,
+          sessionId: l.sessionId,
+          answers: { "0": l.answer },
+          outcome: "manual",
+          gradingRequiredAt: expect.any(Date),
+          receiptDueAt: expect.any(Date),
+        });
+        expect(audits.find((row) => row.targetId === id)?.actorId).toBe(l.id);
+      }
+    } finally {
+      await db.$transaction(async (tx) => {
+        const attempts = await tx.examAttempt.findMany({
+          where,
+          select: { id: true },
+        });
+        await tx.auditEvent.deleteMany({
+          where: {
+            organizationId,
+            targetId: { in: attempts.map((a) => a.id) },
+            actorId: { in: learners.map((l) => l.id) },
+            action: { in: ["attempt.started", "attempt.submitted"] },
+          },
+        });
+        await tx.examAttempt.deleteMany({ where });
+      });
+    }
+  });
+}
