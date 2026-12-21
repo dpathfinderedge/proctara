@@ -93,6 +93,36 @@ export async function concurrentExams(
         expect(new Set(responses.map((row) => row.id)).size).toBe(
           learners.length,
         );
+        if (action === "save") {
+          // A held learner transaction must exclude instructor closure and
+          // same-recipient commands, while another learner can still proceed.
+          const [first, second] = learners;
+          if (!first || !second) throw Error("Missing learners");
+          await db.$transaction(async (tx) => {
+            await exam(tx, await principal(tx, first.sessionId), assignmentId, {
+              action: "save",
+              expectedUserId: first.id,
+              clientId: first.clientId,
+              number: 1,
+              revision: 0,
+              position: 0,
+              answer: first.answer,
+            });
+            expect(
+              await db.$queryRaw`SELECT id FROM "Organization"
+              WHERE id=${organizationId} FOR UPDATE SKIP LOCKED`,
+            ).toEqual([]);
+            expect(
+              await db.$queryRaw`SELECT "membershipId" FROM "AssignmentRecipient"
+              WHERE "organizationId"=${organizationId} AND "assignmentId"=${assignmentId}
+                AND "membershipId"=${first.id} FOR UPDATE SKIP LOCKED`,
+            ).toEqual([]);
+            await expect(run(second, "save")).resolves.toMatchObject({
+              answer: second.answer,
+              revision: 1,
+            });
+          });
+        }
         const board = await db.$transaction(
           (tx) =>
             monitor(tx, teacher, assignmentId, {

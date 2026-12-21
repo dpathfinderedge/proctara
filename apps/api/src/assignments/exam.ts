@@ -15,7 +15,7 @@ import {
 import { fileLimits, publicationQuestions } from "../assessments/questions.js";
 import { audit, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
-import { instructions, learnerScope, receipt } from "./learner.js";
+import { examContext, receipt } from "./learner.js";
 
 const questions = publicationQuestions(fileLimits);
 const sequence = z.array(
@@ -61,15 +61,17 @@ export async function exam(
   input: Command,
   env?: Environment,
 ) {
-  // Workspace lock orders eligibility changes, admissions, saves and instructor closure.
-  const { organizationId, membershipId } = await learnerScope(tx, actor);
   // A tab can outlive a change of account. Never resolve its attempt number
   // against a different learner, even when both were assigned this exam.
   if (input.expectedUserId !== actor.user.id) throw denied();
+  const { organizationId, membershipId, info } = await examContext(
+    tx,
+    actor,
+    assignmentId,
+    "file" in input || "assetId" in input ? "storage" : "attempt",
+    env,
+  );
   const scope = { organizationId, membershipId, assignmentId };
-  await tx.$queryRaw`SELECT id FROM "ExamAttempt" WHERE "organizationId"=${organizationId}
- AND "assignmentId"=${assignmentId} AND "membershipId"=${membershipId} AND "finishedAt" IS NULL FOR UPDATE`;
-  const info = await instructions(tx, actor, assignmentId, env);
   const recorded = async (id: string) =>
     receipt(
       await tx.examAttempt.findUniqueOrThrow({

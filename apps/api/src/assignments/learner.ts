@@ -7,13 +7,21 @@ import {
   learnerInstructions,
   type myAssignmentsQuery,
 } from "@proctara/contracts";
-import { workspace, type Actor, type Tx } from "../identity/tenancy.js";
+import {
+  readWorkspace,
+  workspace,
+  type Actor,
+  type Tx,
+} from "../identity/tenancy.js";
 import { denied } from "../identity/errors.js";
 import { finalize } from "./finalization.js";
 import { latest, timing } from "./service.js";
 
 export async function learnerScope(tx: Tx, actor: Actor) {
-  const member = await workspace(tx, actor, actor.activeOrganizationId);
+  return learner(await workspace(tx, actor, actor.activeOrganizationId));
+}
+
+function learner(member: Awaited<ReturnType<typeof readWorkspace>>) {
   if (member.role !== "learner" || member.removedAt) throw denied();
   return {
     organizationId: member.organizationId,
@@ -52,8 +60,8 @@ const selection = {
     },
   },
 } as const;
-async function recipient(tx: Tx, actor: Actor, id: string) {
-  const scope = await learnerScope(tx, actor);
+type LearnerScope = ReturnType<typeof learner>;
+async function recipient(tx: Tx, scope: LearnerScope, id: string) {
   const row = await tx.assignmentRecipient.findFirst({
     where: { ...scope, assignmentId: id },
     select: {
@@ -117,7 +125,50 @@ export async function instructions(
   id: string,
   env?: Environment,
 ) {
-  let row = await recipient(tx, actor, id);
+  return scopedInstructions(tx, await learnerScope(tx, actor), id, env);
+}
+
+export async function examContext(
+  tx: Tx,
+  actor: Actor,
+  assignmentId: string,
+  access: "attempt" | "storage",
+  env?: Environment,
+) {
+  const organizationId = actor.activeOrganizationId;
+  if (!organizationId) throw denied();
+  // Keep eligibility and instructor closure ordered with commands, but allow
+  // different learners to work together. Storage reservations need the
+  // exclusive quota lock up front to avoid concurrent lock upgrades.
+  if (access === "attempt")
+    await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR SHARE`;
+  const scope =
+    access === "storage"
+      ? await learnerScope(tx, actor)
+      : learner(await readWorkspace(tx, actor, organizationId));
+  const { membershipId } = scope;
+  // The recipient exists even before the first attempt. Lock it first so
+  // simultaneous starts cannot both observe an empty attempt history.
+  await tx.$queryRaw`SELECT "membershipId" FROM "AssignmentRecipient"
+    WHERE "organizationId"=${organizationId} AND "assignmentId"=${assignmentId}
+    AND "membershipId"=${membershipId} AND "removedAt" IS NULL FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM "ExamAttempt" WHERE "organizationId"=${organizationId}
+    AND "assignmentId"=${assignmentId} AND "membershipId"=${membershipId}
+    AND "finishedAt" IS NULL FOR UPDATE`;
+  return {
+    organizationId,
+    membershipId,
+    info: await scopedInstructions(tx, scope, assignmentId, env),
+  };
+}
+
+async function scopedInstructions(
+  tx: Tx,
+  scope: LearnerScope,
+  id: string,
+  env?: Environment,
+) {
+  let row = await recipient(tx, scope, id);
   const now = new Date();
   const latestAttempt = row.attempts[0];
   // A delayed worker must never result in a speculative receipt.
@@ -132,7 +183,7 @@ export async function instructions(
       { kind: "expired", membershipId, organizationId, assignmentId: id },
       now,
     );
-    row = await recipient(tx, actor, id);
+    row = await recipient(tx, scope, id);
   }
   const { instructions, navigation, security, version } = row.assignment;
   return learnerInstructions.parse({
