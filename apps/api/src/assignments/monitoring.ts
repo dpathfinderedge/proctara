@@ -26,29 +26,35 @@ export async function sessionIndex(
   limit: number,
 ) {
   const rows = await tx.$queryRaw`
-WITH sessions AS (
+WITH latest AS (
+ SELECT DISTINCT ON ("membershipId") "membershipId",id,deadline,"finishedAt","lastContactAt"
+ FROM "ExamAttempt"
+ WHERE "organizationId"=${organizationId} AND "assignmentId"=${assignmentId}
+ ORDER BY "membershipId",number DESC
+), signals AS (
+ SELECT s.id,s."attemptId",s.kind
+ FROM latest a JOIN "BrowserSignal" s ON s."attemptId"=a.id
+ WHERE s."organizationId"=${organizationId}
+), reviews AS (
+ SELECT DISTINCT ON (v."signalId") v."signalId",v.decision
+ FROM "SignalReview" v JOIN signals s ON s.id=v."signalId"
+ WHERE v."organizationId"=${organizationId}
+ ORDER BY v."signalId",v.revision DESC
+), flagged AS (
+ SELECT DISTINCT s."attemptId"
+ FROM signals s LEFT JOIN reviews v ON v."signalId"=s.id
+ WHERE v.decision='followUp' OR (v.decision IS NULL AND s.kind <> 'snapshot')
+), sessions AS (
  SELECT r."membershipId" AS id,
  CASE WHEN a.id IS NULL THEN 'waiting'
       WHEN a."finishedAt" IS NOT NULL THEN 'submitted'
       WHEN a.deadline <= ${now} THEN 'finalizing'
       ELSE 'active' END AS state,
  COALESCE(a."finishedAt" IS NULL AND a.deadline > ${now} AND a."lastContactAt" < ${new Date(+now - 45000)}, false) AS uncertain,
- EXISTS (
-   SELECT 1 FROM "BrowserSignal" s
-   LEFT JOIN LATERAL (
-     SELECT decision FROM "SignalReview"
-     WHERE "organizationId"=r."organizationId" AND "signalId"=s.id
-     ORDER BY revision DESC LIMIT 1
-   ) review ON true
-   WHERE s."organizationId"=r."organizationId" AND s."attemptId"=a.id
-   AND (review.decision='followUp' OR (review.decision IS NULL AND s.kind <> 'snapshot'))
- ) AS flagged
+ f."attemptId" IS NOT NULL AS flagged
  FROM "AssignmentRecipient" r
- LEFT JOIN LATERAL (
-   SELECT id,deadline,"finishedAt","lastContactAt" FROM "ExamAttempt"
-   WHERE "organizationId"=r."organizationId" AND "assignmentId"=r."assignmentId" AND "membershipId"=r."membershipId"
-   ORDER BY number DESC LIMIT 1
- ) a ON true
+ LEFT JOIN latest a ON a."membershipId"=r."membershipId"
+ LEFT JOIN flagged f ON f."attemptId"=a.id
  WHERE r."organizationId"=${organizationId} AND r."assignmentId"=${assignmentId} AND r."removedAt" IS NULL
 ), selected AS (
  SELECT id,flagged AS "needsReview",uncertain FROM sessions

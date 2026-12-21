@@ -227,6 +227,51 @@ test("monitoring keeps counts and filters stable across a large roster", async (
               max: times.at(-1),
             }),
           );
+          // A reviewed snapshot can require follow-up. A later attempt must
+          // not inherit the earlier attempt's flag.
+          const prior = await tx.examAttempt.findFirstOrThrow({
+            where: { assignmentId, outcome: "manual" },
+            orderBy: { membershipId: "asc" },
+            select: {
+              id: true,
+              organizationId: true,
+              membershipId: true,
+              deadline: true,
+            },
+          });
+          const snapshot = await tx.browserSignal.findFirstOrThrow({
+            where: { attemptId: prior.id, kind: "snapshot" },
+            select: { id: true },
+          });
+          await tx.signalReview.create({
+            data: {
+              organizationId: prior.organizationId,
+              signalId: snapshot.id,
+              reviewerId: actor.user.id,
+              decision: "followUp",
+              note: "Fixture",
+              revision: 1,
+            },
+          });
+          const flagged = () =>
+            monitor(tx, actor, assignmentId, { filter: "flagged" });
+          expect((await flagged()).counts.flagged).toBe(201);
+          await tx.examAttempt.create({
+            data: {
+              organizationId: prior.organizationId,
+              membershipId: prior.membershipId,
+              assignmentId,
+              number: 2,
+              startedAt: new Date(),
+              deadline: prior.deadline,
+              durationEnd: prior.deadline,
+              sessionId: randomUUID(),
+              clientId: randomUUID(),
+              sequence: [randomUUID()],
+              evidenceEnabled: true,
+            },
+          });
+          expect((await flagged()).counts.flagged).toBe(200);
           throw rollback;
         },
         { timeout: 30000 },
