@@ -3,6 +3,8 @@ import type { Environment } from "../config.js";
 import { workspace, audit, type Tx, type Actor } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
 import { storage } from "./storage.js";
+// Covers the 60-second evidence PUT grant and allows in-flight uploads to settle.
+export const evidenceUploadWindowMs = 300000;
 const image = z.strictObject({
   contentType: z.enum(["image/png", "image/jpeg"]),
   bytes: z
@@ -130,7 +132,8 @@ export async function reserveAsset(
         ownerId: a.user.id,
         organizationId: m.organizationId,
         expiresAt: new Date(
-          Date.now() + (input.purpose === "evidence" ? 300000 : 3600000),
+          Date.now() +
+            (input.purpose === "evidence" ? evidenceUploadWindowMs : 3600000),
         ),
       },
     });
