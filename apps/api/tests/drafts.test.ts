@@ -1,3 +1,4 @@
+import { monitor, liveAssignments } from "../src/assignments/service.js";
 import {
   cameraDecision,
   cameraRequest,
@@ -1096,16 +1097,40 @@ test("drafts serialize quota, ownership and stale edits across membership change
         },
       });
     await expect(watch()).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    const board = (
+      id: string,
+      query: Parameters<typeof monitor>[3] = {},
+      actor: Parameters<typeof monitor>[1] = second.actor,
+    ) => db.$transaction((tx) => monitor(tx, actor, id, query));
+    const liveList = () =>
+      db.$transaction((tx) => liveAssignments(tx, second.actor, {}));
+    await expect(liveList()).resolves.toEqual({
+      enabled: false,
+      items: [],
+      next: null,
+    });
+    await expect(board(open.id)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
     await monitoring(true);
+    expect((await liveList()).items.some((row) => row.id === open.id)).toBe(
+      true,
+    );
     await expect(watch()).resolves.toEqual({
       channel: "progress:" + org.id + ":" + open.id,
       membershipId: second.id,
     });
     for (const actor of [first.actor, learner.actor, admin]) {
+      await expect(board(open.id, {}, actor)).rejects.toMatchObject({
+        code: "ACCESS_DENIED",
+      });
       await expect(watch(actor)).rejects.toMatchObject({
         code: "ACCESS_DENIED",
       });
     }
+    await expect(
+      board(open.id, {}, { ...second.actor, activeOrganizationId: foreign.id }),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     await expect(watch(second.actor, foreign.id)).rejects.toMatchObject({
       code: "ACCESS_DENIED",
     });
@@ -1219,6 +1244,40 @@ test("drafts serialize quota, ownership and stale edits across membership change
     ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     await expect(report(signal)).resolves.toEqual({ recorded: true });
     await expect(report(signal)).resolves.toEqual({ recorded: false });
+    const flaggedSessions = await board(reviewDelivery.id, {
+      filter: "flagged",
+    });
+    expect(flaggedSessions.items.map((item) => item.id)).toEqual([learner.id]);
+    expect(flaggedSessions.counts).toMatchObject({
+      active: 1,
+      flagged: 1,
+      uncertain: 0,
+      submitted: 0,
+    });
+    expect(flaggedSessions.items[0]?.attempt).not.toHaveProperty("answers");
+    expect(flaggedSessions.items[0]?.attempt).not.toHaveProperty("sessionId");
+    expect(
+      (await board(reviewDelivery.id, { filter: "flagged", after: learner.id }))
+        .items,
+    ).toEqual([]);
+    expect(
+      (await board(reviewDelivery.id, { filter: "waiting" })).items.some(
+        (row) => row.id === otherLearner.id,
+      ),
+    ).toBe(true);
+    await db.examAttempt.update({
+      where: { id: monitored.id },
+      data: { lastContactAt: new Date(Date.now() - 46000) },
+    });
+    expect(
+      (await board(reviewDelivery.id, { filter: "uncertain" })).items.map(
+        (item) => item.id,
+      ),
+    ).toEqual([learner.id]);
+    await db.examAttempt.update({
+      where: { id: monitored.id },
+      data: { lastContactAt: new Date() },
+    });
     expect(monitored).toMatchObject({
       flagged: [],
       missingRequired: [0],
@@ -1475,6 +1534,14 @@ test("drafts serialize quota, ownership and stale edits across membership change
       state: "submitted",
       outcome: "closed",
     });
+    expect(
+      (await board(reviewDelivery.id, { filter: "submitted" })).items.some(
+        (row) => row.id === learner.id,
+      ),
+    ).toBe(true);
+    expect(
+      (await liveList()).items.some((row) => row.id === reviewDelivery.id),
+    ).toBe(false);
     const cameraDelivery = {
       ...reviewDelivery,
       security: "webcam" as const,

@@ -135,6 +135,36 @@ export const assignmentDetail = roster.extend({
   assignment: assignmentRow,
   items: z.array(assignmentRecipient),
 });
+export const monitorFilter = z.enum([
+  "all",
+  "active",
+  "waiting",
+  "submitted",
+  "uncertain",
+  "flagged",
+]);
+export const monitorQuery = assignmentQuery.extend({
+  filter: monitorFilter.optional(),
+});
+export const monitoringPage = assignmentPage.extend({ enabled: z.boolean() });
+const count = z.int().nonnegative();
+export const monitorCounts = z.strictObject({
+  all: count,
+  active: count,
+  uncertain: count,
+  submitted: count,
+  waiting: count,
+  flagged: count,
+});
+export const monitoringDetail = assignmentDetail.extend({
+  counts: monitorCounts,
+  items: z.array(
+    assignmentRecipient.extend({
+      needsReview: z.boolean(),
+      uncertain: z.boolean(),
+    }),
+  ),
+});
 export const stopRequest = z.strictObject({
   action: z.enum(["cancel", "close"]),
 });

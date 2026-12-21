@@ -1094,6 +1094,11 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         fullPage: true,
       });
       await expect(invited.getByText("3 of 3 answered")).toHaveCount(0);
+      const dashboard = await invited.context().newPage();
+      await dashboard.goto("/workspace/monitoring");
+      await expect(
+        dashboard.getByText(/Live monitoring is unavailable on this plan/),
+      ).toBeVisible();
       restoreMonitoring = await enableMonitoring(invited);
       await click("Refresh progress");
       await expect(invited.getByText("Attempt 1 · In progress")).toBeVisible();
@@ -1102,6 +1107,49 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       });
       await expect(invited.getByText("3 of 3 answered")).toBeVisible();
       await expect(invited.getByText(/Browser activity · [1-9]/)).toBeVisible();
+      await dashboard.reload();
+      await dashboard
+        .getByRole("button", { name: /Induction review.*Webcam/i })
+        .first()
+        .click();
+      await expect(dashboard.getByText("Live updates connected")).toBeVisible();
+      const filters = dashboard.getByRole("group", {
+        name: "Filter learner sessions",
+      });
+      await filters.getByRole("button", { name: /Not started/ }).click();
+      await expect(dashboard.getByText(/No learners match/)).toBeVisible();
+      await filters.getByRole("button", { name: /Needs review/ }).click();
+      const learnerRow = dashboard.getByRole("button", {
+        name: /Alex Morgan.*3 of 3 answered/,
+      });
+      await learnerRow.press("Enter");
+      const session = dashboard.getByRole("region", {
+        name: "Session for Alex Morgan",
+      });
+      await expect(session.getByText("Attempt 1 · In progress")).toBeVisible();
+      await dashboard.getByLabel("Appearance").selectOption("light");
+      await dashboard.screenshot({
+        path: info.outputPath("monitoring.png"),
+        fullPage: true,
+      });
+      await session.getByRole("button", { name: "Signal timeline" }).click();
+      await expect(session.getByText("Attempt signals")).toBeVisible();
+      await dashboard.setViewportSize({ width: 390, height: 844 });
+      await dashboard.getByLabel("Appearance").selectOption("dark");
+      expect(
+        await dashboard.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await dashboard.evaluate(() => window.scrollTo(0, 0));
+      await dashboard.screenshot({
+        path: info.outputPath("monitoring-mobile.png"),
+      });
+      await dashboard.screenshot({
+        path: info.outputPath("monitoring-roster.png"),
+        fullPage: true,
+      });
+      await dashboard.close();
       await click("Monitoring alerts");
       const alerts = invited.getByRole("region", { name: "Monitoring alerts" });
       await alerts.getByLabel("Alert type").selectOption("fullscreenExit");

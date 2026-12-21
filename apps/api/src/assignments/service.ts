@@ -1,3 +1,5 @@
+import { sessionIndex } from "./monitoring.js";
+import { monitoringDetail, type monitorQuery } from "@proctara/contracts";
 import { finalize } from "./finalization.js";
 import { canMonitor } from "../identity/entitlements.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -262,6 +264,30 @@ export async function schedule(
   await audit(tx, actor.user.id, organizationId, "assignment.scheduled", id);
   return present(await read(tx, context, id));
 }
+export async function liveAssignments(tx: Tx, actor: Actor, { after }: Query) {
+  const context = await author(tx, actor);
+  if (!canMonitor(context.org.plan))
+    return { enabled: false, items: [], next: null };
+  const now = new Date();
+  const rows = await tx.assignment.findMany({
+    where: {
+      ...owned(context),
+      startsAt: { lte: now },
+      closedAt: null,
+      cancelledAt: null,
+      OR: [{ endsAt: { gt: now } }, { extendedUntil: { gt: now } }],
+      ...(after ? { id: { gt: after } } : {}),
+    },
+    include: fields,
+    take: size + 1,
+    orderBy: { id: "asc" },
+  });
+  return {
+    enabled: true,
+    items: rows.slice(0, size).map(present),
+    next: rows.length > size ? rows[size - 1]?.id : null,
+  };
+}
 export async function list(tx: Tx, actor: Actor, { after }: Query) {
   const context = await author(tx, actor);
   const rows = await tx.assignment.findMany({
@@ -390,12 +416,56 @@ export async function detail(
 ) {
   const context = await author(tx, actor);
   const assignment = present(await read(tx, context, id));
+  return rosterPage(tx, context, assignment, {
+    ...(after ? { gt: after } : {}),
+  });
+}
+export async function monitor(
+  tx: Tx,
+  actor: Actor,
+  id: string,
+  query: z.infer<typeof monitorQuery>,
+) {
+  const context = await author(tx, actor);
+  if (!canMonitor(context.org.plan)) throw denied();
+  const assignment = present(await read(tx, context, id));
+  const now = new Date();
+  const { counts, page } = await sessionIndex(
+    tx,
+    context.scope.organizationId,
+    id,
+    now,
+    query,
+    size,
+  );
+  const flags = new Map(page.map((item) => [item.id, item]));
+  const data = await rosterPage(
+    tx,
+    context,
+    assignment,
+    { in: page.map((item) => item.id) },
+    now,
+  );
+  return monitoringDetail.parse({
+    ...data,
+    counts,
+    items: data.items.map((item) => ({ ...item, ...flags.get(item.id) })),
+  });
+}
+async function rosterPage(
+  tx: Tx,
+  context: Context,
+  assignment: ReturnType<typeof present>,
+  membershipId: Prisma.StringFilter,
+  now = new Date(),
+) {
+  const id = assignment.id;
   const rows = await tx.assignmentRecipient.findMany({
     where: {
       organizationId: context.scope.organizationId,
       assignmentId: id,
       removedAt: null,
-      ...(after ? { membershipId: { gt: after } } : {}),
+      membershipId,
     },
     select: {
       cameraAlternative: true,
@@ -452,7 +522,6 @@ export async function detail(
       WHERE "attemptId"=a.id AND "organizationId"=${context.scope.organizationId}
     ) stats`
     : [];
-  const now = new Date();
   const snapshots = new Map(
     attempts.map((a) => [
       a.membershipId,

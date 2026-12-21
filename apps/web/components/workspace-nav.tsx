@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef } from "react";
 import {
+  Activity,
   CalendarDays,
   LibraryBig,
   LayoutGrid,
@@ -54,6 +55,7 @@ function linksFor(info: WorkspaceInfo) {
     items.push(
       ["Assessments", "/workspace/assessments", ClipboardList],
       ["Assignments", "/workspace/assignments", CalendarDays],
+      ["Live monitoring", "/workspace/monitoring", Activity],
       ["Question bank", "/workspace/question-bank", LibraryBig],
     );
   if (info.role === "learner")

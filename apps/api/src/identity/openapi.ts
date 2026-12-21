@@ -13,6 +13,9 @@ import {
   decideAlternative,
   noticeCount,
   noticePage,
+  monitorFilter,
+  monitoringDetail,
+  monitoringPage,
   signalKind,
   alertRead,
   alertPage,
@@ -181,6 +184,18 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "Record a configured browser indicator or camera interruption for the current learner session. Duplicate events within five seconds are coalesced.",
     reportResult,
     browserReport,
+  ],
+  [
+    "assignments/live",
+    "get",
+    "List currently open assignments owned by the instructor when live monitoring is included",
+    monitoringPage,
+  ],
+  [
+    "assignments/{id}/monitoring",
+    "get",
+    "Filter latest learner sessions and show whole-assignment counts. Review and connection filters overlap attempt states.",
+    monitoringDetail,
   ],
   ["assignments", "get", "List own assignments", assignmentPage],
   [
@@ -520,6 +535,12 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path === "assignments/{id}/monitoring")
+    parameters.push({
+      name: "filter",
+      in: "query",
+      schema: z.toJSONSchema(monitorFilter),
+    });
   if (path === "notices")
     parameters.push({
       name: "unread",
@@ -564,7 +585,9 @@ for (const [path, method, summary, output, input] of routes) {
       schema: { type: "string", enum: ["available", "upcoming", "past"] },
     });
   if (
-    (path === "assignments" ||
+    (path === "assignments/live" ||
+      path === "assignments/{id}/monitoring" ||
+      path === "assignments" ||
       path === "assignments/mine" ||
       path === "assignments/{id}") &&
     method === "get"
