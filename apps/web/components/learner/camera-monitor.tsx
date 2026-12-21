@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { Camera, CameraOff } from "lucide-react";
 import { evidenceUpload } from "@proctara/contracts";
-import { AccessError, apiRequest } from "@/lib/identity";
+import { AccessError, RetryAfterError, apiRequest } from "@/lib/identity";
 import { Button } from "@/components/ui/button";
 import type { ExamCamera } from "./camera";
 import type { Session } from "./exam";
@@ -64,6 +64,7 @@ export function CameraMonitor({
     }
     async function capture() {
       if (life.aborted || stream.aborted) return;
+      let nextSeconds = interval;
       try {
         if (!camera.available()) return interrupt();
         if (document.hidden || !navigator.onLine) {
@@ -110,6 +111,16 @@ export function CameraMonitor({
         report("Last still sent for validation.");
       } catch (error) {
         if (life.aborted || stream.aborted) return;
+        if (
+          error instanceof RetryAfterError &&
+          error.code === "EVIDENCE_INTERVAL" &&
+          error.seconds <= interval
+        ) {
+          // Discard this frame. A fresh capture rechecks visibility and camera access.
+          nextSeconds = error.seconds;
+          report("Waiting for the next scheduled still.");
+          return;
+        }
         if (error instanceof AccessError) {
           camera.stop();
           revoke();
@@ -120,7 +131,7 @@ export function CameraMonitor({
         );
       } finally {
         if (!life.aborted && !stream.aborted)
-          timer = setTimeout(capture, interval * 1000);
+          timer = setTimeout(capture, nextSeconds * 1000);
       }
     }
     stream.addEventListener("abort", stopped, { signal: life });

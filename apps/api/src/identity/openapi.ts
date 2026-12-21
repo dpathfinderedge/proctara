@@ -703,6 +703,18 @@ for (const [path, method, summary, output, input] of routes) {
         description: "Success",
         content: json(z.object({ data: output })),
       },
+      ...(path === "assignments/mine/{id}/evidence"
+        ? {
+            429: {
+              description:
+                "An early reservation returns EVIDENCE_INTERVAL with the remaining wait in seconds.",
+              headers: {
+                "Retry-After": { schema: { type: "integer", minimum: 1 } },
+              },
+              content: json(errorResponse),
+            },
+          }
+        : {}),
       default: {
         description: "Application error",
         content: json(errorResponse),

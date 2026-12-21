@@ -1,4 +1,10 @@
-import { expect, type Page } from "@playwright/test";
+import { performance } from "node:perf_hooks";
+import {
+  expect,
+  type Page,
+  type Request,
+  type Response,
+} from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { services } from "../apps/api/src/services";
 import { readEnvironment } from "../apps/api/src/config";
@@ -131,6 +137,41 @@ export async function trackProgress(page: Page) {
   };
 }
 
+// Record only stage names, relative timings and status codes. Never log
+// request bodies, camera frames, signed URLs, headers or user identifiers.
+function observeStills(page: Page) {
+  const started = performance.now();
+  const events: string[] = [];
+  function record(stage: string) {
+    events.push(Math.round(performance.now() - started) + "ms " + stage);
+  }
+  function stage(request: Request) {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/evidence") && request.method() === "POST")
+      return request.postDataJSON().action === "reserve" ? "reserve" : "submit";
+    if (path.startsWith("/exam-test/quarantine/") && request.method() === "PUT")
+      return "upload";
+  }
+  function response(reply: Response) {
+    const step = stage(reply.request());
+    if (step) record(step + " " + reply.status());
+  }
+  function failed(request: Request) {
+    const step = stage(request);
+    if (step) record(step + " failed");
+  }
+  page.on("response", response);
+  page.on("requestfailed", failed);
+  return {
+    record,
+    finish() {
+      page.off("response", response);
+      page.off("requestfailed", failed);
+      console.log("Webcam pipeline:", events.join(", "));
+    },
+  };
+}
+
 // Chromium uses a simulated video device. Only the schedule is seeded.
 export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
   const deps = services(isolatedEnvironment());
@@ -190,37 +231,96 @@ export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
       });
     await watchCamera();
     await page.getByLabel(/I agree to periodic camera stills/).check();
-    await button("Start exam").click();
+    const trace = observeStills(page);
     const tracks = () =>
       page.evaluate(() =>
         (
           window as Window & { examTracks?: MediaStreamTrack[] }
         ).examTracks?.map((t) => [t.kind, t.readyState]),
       );
-    await expect(page.getByText(/Camera on · Stills every/)).toBeVisible({
-      timeout: 22000,
-    });
-    expect(await tracks()).toEqual([["video", "live"]]);
-    await expect(page.getByText("Last still sent for validation.")).toBeVisible(
-      { timeout: 25000 },
-    );
-    await page.screenshot({ path: screenshot });
-    const snapshots = () =>
-      db.browserSignal.count({
-        where: { organizationId, kind: "snapshot", attempt: { assignmentId } },
+    try {
+      await button("Start exam").click();
+      await expect(page.getByText(/Camera on · Stills every/)).toBeVisible({
+        timeout: 22000,
       });
-    await expect.poll(snapshots, { timeout: 20000 }).toBe(1);
-    await expect.poll(snapshots, { timeout: 45000 }).toBe(2);
-    await page.evaluate(() => {
-      const track = (window as Window & { examTracks?: MediaStreamTrack[] })
-        .examTracks?.[0];
-      track?.stop();
-      track?.dispatchEvent(new Event("ended"));
-    });
-    await expect(page.getByText(/Camera interrupted/)).toBeVisible();
-    await button("Reconnect camera").click();
-    await expect(page.getByText(/Camera on · Stills every/)).toBeVisible();
-    expect(await tracks()).toEqual([["video", "live"]]);
+      expect(await tracks()).toEqual([["video", "live"]]);
+      await expect(
+        page.getByText("Last still sent for validation."),
+      ).toBeVisible({ timeout: 25000 });
+      await page.screenshot({ path: screenshot });
+      const snapshots = () =>
+        db.browserSignal.count({
+          where: {
+            organizationId,
+            kind: "snapshot",
+            attempt: { assignmentId },
+          },
+        });
+      for (const count of [1, 2, 3]) {
+        await expect
+          .poll(snapshots, { timeout: count === 1 ? 20000 : 45000 })
+          .toBe(count);
+        trace.record("validated " + count);
+        if (count === 2) {
+          // Reconnect during the enforced interval to exercise real throttling.
+          await page.evaluate(() => {
+            const track = (
+              window as Window & { examTracks?: MediaStreamTrack[] }
+            ).examTracks?.[0];
+            track?.stop();
+            track?.dispatchEvent(new Event("ended"));
+          });
+          await expect(page.getByText(/Camera interrupted/)).toBeVisible();
+          const early = page.waitForResponse(
+            (reply) =>
+              reply.url().endsWith("/evidence") && reply.status() === 429,
+            { timeout: 15000 },
+          );
+          await button("Reconnect camera").click();
+          await expect(
+            page.getByText(/Camera on · Stills every/),
+          ).toBeVisible();
+          expect(await tracks()).toEqual([["video", "live"]]);
+
+          const response = await early;
+          expect((await response.json()).error.code).toBe("EVIDENCE_INTERVAL");
+          const delay = Number(await response.headerValue("retry-after"));
+          expect(Number.isInteger(delay)).toBe(true);
+          expect(delay).toBeGreaterThan(0);
+          expect(delay).toBeLessThanOrEqual(30);
+          await expect(
+            page.getByText("Waiting for the next scheduled still."),
+          ).toBeVisible();
+          await page.waitForResponse(
+            (reply) => reply.url().endsWith("/evidence") && reply.ok(),
+            { timeout: (delay + 3) * 1000 },
+          );
+        }
+      }
+    } catch (error) {
+      const rows = await db.privateAsset.findMany({
+        where: {
+          organizationId,
+          purpose: "evidence",
+          attempt: { assignmentId },
+        },
+        orderBy: { createdAt: "asc" },
+        select: { state: true },
+        take: 5,
+      });
+      const state = await page.evaluate(() => ({
+        hidden: document.hidden,
+        online: navigator.onLine,
+        tracks: (
+          window as Window & { examTracks?: MediaStreamTrack[] }
+        ).examTracks?.map((t) => [t.readyState, t.muted]),
+      }));
+      trace.record(JSON.stringify({ rows, state }));
+      throw error;
+    } finally {
+      trace.finish();
+    }
+
     await button("Exit exam").click();
     await button("Exit without submitting").click();
     await expect.poll(tracks).toEqual([["video", "ended"]]);
