@@ -223,7 +223,18 @@ function ReviewPanel({
       edit(null);
       pin(null);
       show(false);
-      await client.invalidateQueries({ queryKey: key(p) });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: key(p) }),
+        client.invalidateQueries({
+          queryKey: [
+            "assignments",
+            p.organizationId,
+            p.userId,
+            p.assignmentId,
+            "monitor",
+          ],
+        }),
+      ]);
     },
   });
   return (

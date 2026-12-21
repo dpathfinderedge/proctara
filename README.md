@@ -201,3 +201,11 @@ Only confirmed webcam attempts enable collection. Neither the local readiness ch
 The active learner session may reserve a private upload once per configured capture interval on an enabled attempt. Reservations count 1 MiB against storage and expire after five minutes. The signed PUT lasts 60 seconds. Submit before the exam deadline. The worker scans JPEG or PNG files with ClamAV and re-encodes them as PNG within 640 × 480 pixels. Storage accounting then uses the validated size.
 
 In Signal timeline, the responsible instructor can request an audited view lasting at most 30 seconds. Treat the link as a bearer credential until expiry. Images are excluded from alerts. Set `EVIDENCE_RETENTION_HOURS` to 1–168 hours (development default 24). Retention runs from reservation, with the expiry fixed on submission. Expired images immediately lose access. The worker removes both objects and releases storage, preserving the timeline event, notes and audit history. Monitor cleanup failures and worker downtime as they can delay physical deletion.
+
+### Instructor live monitoring
+
+In **Live monitoring**, choose one of your currently open assignments. Live access requires browser proctoring on the organization plan. The assignment list includes extended deadlines. Standard exams show progress without browser or camera signals.
+
+Counts cover the latest attempt for every current recipient across all pages. The connection and review filters overlap the attempt states. A gap of more than 45 seconds since the last contact during an active monitored attempt makes its connection uncertain. Needs review includes an unreviewed signal or a latest review marked for follow-up. An ordinary private still alone does not trigger it. Reading an alert does not resolve a review. No indicator changes a grade.
+
+Expand a learner to check timing, progress and the signal timeline. The timeline includes eligible earlier attempts and preserves the existing instructor-only evidence controls. Socket.IO changes trigger fresh API reads, with a 15-second dashboard refresh and a timestamp for the last observation. Check Assignments for closed exams.

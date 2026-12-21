@@ -15,6 +15,7 @@ import { alerts, markAlertRead } from "./alerts.js";
 import { alertQuery, alertRead } from "@proctara/contracts";
 import { z } from "zod";
 import {
+  monitorQuery,
   myAssignmentsQuery,
   examCommand,
   browserReport,
@@ -28,6 +29,8 @@ import {
 } from "@proctara/contracts";
 import type { Register } from "../identity/organization-routes.js";
 import {
+  monitor,
+  liveAssignments,
   accommodate,
   defaults,
   review,
@@ -113,6 +116,12 @@ export function registerAssignments(route: Register, env: Environment) {
   );
   route("post", "/assignments/mine/:id/attempts", (tx, a, r) =>
     exam(tx, a, z.uuid().parse(r.params.id), examCommand.parse(r.body), env),
+  );
+  route("get", "/assignments/live", (tx, a, r) =>
+    liveAssignments(tx, a, assignmentQuery.parse(r.query)),
+  );
+  route("get", "/assignments/:id/monitoring", (tx, a, r) =>
+    monitor(tx, a, z.uuid().parse(r.params.id), monitorQuery.parse(r.query)),
   );
   route("get", "/assignments/mine", (tx, a, r) =>
     mine(tx, a, myAssignmentsQuery.parse(r.query)),
