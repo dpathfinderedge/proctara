@@ -1,4 +1,10 @@
-import { expect, type Page } from "@playwright/test";
+import { performance } from "node:perf_hooks";
+import {
+  expect,
+  type Page,
+  type Request,
+  type Response,
+} from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { services } from "../apps/api/src/services";
 import { readEnvironment } from "../apps/api/src/config";
@@ -131,6 +137,41 @@ export async function trackProgress(page: Page) {
   };
 }
 
+// Record only stage names, relative timings and status codes. Never log
+// request bodies, camera frames, signed URLs, headers or user identifiers.
+function observeStills(page: Page) {
+  const started = performance.now();
+  const events: string[] = [];
+  function record(stage: string) {
+    events.push(Math.round(performance.now() - started) + "ms " + stage);
+  }
+  function stage(request: Request) {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/evidence") && request.method() === "POST")
+      return request.postDataJSON().action === "reserve" ? "reserve" : "submit";
+    if (path.startsWith("/exam-test/quarantine/") && request.method() === "PUT")
+      return "upload";
+  }
+  function response(reply: Response) {
+    const step = stage(reply.request());
+    if (step) record(step + " " + reply.status());
+  }
+  function failed(request: Request) {
+    const step = stage(request);
+    if (step) record(step + " failed");
+  }
+  page.on("response", response);
+  page.on("requestfailed", failed);
+  return {
+    record,
+    finish() {
+      page.off("response", response);
+      page.off("requestfailed", failed);
+      console.log("Webcam pipeline:", events.join(", "));
+    },
+  };
+}
+
 // Chromium uses a simulated video device. Only the schedule is seeded.
 export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
   const deps = services(isolatedEnvironment());
@@ -190,6 +231,7 @@ export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
       });
     await watchCamera();
     await page.getByLabel(/I agree to periodic camera stills/).check();
+    const trace = observeStills(page);
     await button("Start exam").click();
     const tracks = () =>
       page.evaluate(() =>
@@ -209,8 +251,37 @@ export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
       db.browserSignal.count({
         where: { organizationId, kind: "snapshot", attempt: { assignmentId } },
       });
-    await expect.poll(snapshots, { timeout: 20000 }).toBe(1);
-    await expect.poll(snapshots, { timeout: 45000 }).toBe(2);
+    try {
+      for (const count of [1, 2, 3]) {
+        await expect
+          .poll(snapshots, { timeout: count === 1 ? 20000 : 45000 })
+          .toBe(count);
+        trace.record("validated " + count);
+      }
+    } catch (error) {
+      const rows = await db.privateAsset.findMany({
+        where: {
+          organizationId,
+          purpose: "evidence",
+          attempt: { assignmentId },
+        },
+        orderBy: { createdAt: "asc" },
+        select: { state: true },
+        take: 5,
+      });
+      const state = await page.evaluate(() => ({
+        hidden: document.hidden,
+        online: navigator.onLine,
+        tracks: (
+          window as Window & { examTracks?: MediaStreamTrack[] }
+        ).examTracks?.map((t) => [t.readyState, t.muted]),
+      }));
+      trace.record(JSON.stringify({ rows, state }));
+      throw error;
+    } finally {
+      trace.finish();
+    }
+
     await page.evaluate(() => {
       const track = (window as Window & { examTracks?: MediaStreamTrack[] })
         .examTracks?.[0];
