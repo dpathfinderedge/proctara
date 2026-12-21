@@ -9,6 +9,15 @@ export function announceContextChange() {
   channel.close();
 }
 export class AccessError extends Error {}
+export class RetryAfterError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly seconds: number,
+  ) {
+    super(message);
+  }
+}
 export async function command<T>(
   path: string,
   method = "GET",
@@ -43,6 +52,11 @@ export async function apiRequest<T>(
         : "Request failed.";
     if (response.status === 401 || response.status === 403)
       throw new AccessError(message);
+    if (response.status === 429 && typeof result.error?.code === "string") {
+      const delay = response.headers.get("Retry-After");
+      if (delay && /^[1-9][0-9]{0,5}$/.test(delay))
+        throw new RetryAfterError(message, result.error.code, Number(delay));
+    }
     throw new Error(message);
   }
   return result.data;

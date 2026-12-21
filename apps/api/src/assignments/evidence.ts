@@ -51,21 +51,19 @@ export async function submitEvidence(
     purpose: "evidence",
   };
   if (input.action === "reserve") {
-    if (
-      await tx.privateAsset.findFirst({
-        where: {
-          ...scope,
-          createdAt: {
-            gt: new Date(Date.now() - active.captureIntervalSeconds * 1000),
-          },
-        },
-        select: { id: true },
-      })
-    )
+    const interval = active.captureIntervalSeconds * 1000;
+    const now = Date.now();
+    const recent = await tx.privateAsset.findFirst({
+      where: { ...scope, createdAt: { gt: new Date(now - interval) } },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+    if (recent)
       throw new IdentityError(
         429,
         "EVIDENCE_INTERVAL",
         "Wait before submitting another image.",
+        Math.ceil((recent.createdAt.getTime() + interval - now) / 1000),
       );
     return reserveAsset(tx, actor, env, member, {
       purpose: "evidence",

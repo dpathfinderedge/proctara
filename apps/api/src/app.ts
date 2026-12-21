@@ -65,6 +65,8 @@ export function createApp(
       return;
     }
     if (error instanceof IdentityError) {
+      if (error.retryAfterSeconds !== undefined)
+        res.set("Retry-After", String(error.retryAfterSeconds));
       res
         .status(error.status)
         .json({ error: { code: error.code, message: error.message } });

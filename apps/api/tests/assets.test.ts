@@ -629,7 +629,9 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     ).rejects.toMatchObject(denied);
     const upload = await send(requestStill);
     await expect(send(requestStill)).rejects.toMatchObject({
+      status: 429,
       code: "EVIDENCE_INTERVAL",
+      retryAfterSeconds: expect.any(Number),
     });
     const where = { id: upload.id };
     objects.set(assetKey(upload.id), image);

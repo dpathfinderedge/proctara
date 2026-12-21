@@ -232,31 +232,70 @@ export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
     await watchCamera();
     await page.getByLabel(/I agree to periodic camera stills/).check();
     const trace = observeStills(page);
-    await button("Start exam").click();
     const tracks = () =>
       page.evaluate(() =>
         (
           window as Window & { examTracks?: MediaStreamTrack[] }
         ).examTracks?.map((t) => [t.kind, t.readyState]),
       );
-    await expect(page.getByText(/Camera on · Stills every/)).toBeVisible({
-      timeout: 22000,
-    });
-    expect(await tracks()).toEqual([["video", "live"]]);
-    await expect(page.getByText("Last still sent for validation.")).toBeVisible(
-      { timeout: 25000 },
-    );
-    await page.screenshot({ path: screenshot });
-    const snapshots = () =>
-      db.browserSignal.count({
-        where: { organizationId, kind: "snapshot", attempt: { assignmentId } },
-      });
     try {
+      await button("Start exam").click();
+      await expect(page.getByText(/Camera on · Stills every/)).toBeVisible({
+        timeout: 22000,
+      });
+      expect(await tracks()).toEqual([["video", "live"]]);
+      await expect(
+        page.getByText("Last still sent for validation."),
+      ).toBeVisible({ timeout: 25000 });
+      await page.screenshot({ path: screenshot });
+      const snapshots = () =>
+        db.browserSignal.count({
+          where: {
+            organizationId,
+            kind: "snapshot",
+            attempt: { assignmentId },
+          },
+        });
       for (const count of [1, 2, 3]) {
         await expect
           .poll(snapshots, { timeout: count === 1 ? 20000 : 45000 })
           .toBe(count);
         trace.record("validated " + count);
+        if (count === 2) {
+          // Reconnect during the enforced interval to exercise real throttling.
+          await page.evaluate(() => {
+            const track = (
+              window as Window & { examTracks?: MediaStreamTrack[] }
+            ).examTracks?.[0];
+            track?.stop();
+            track?.dispatchEvent(new Event("ended"));
+          });
+          await expect(page.getByText(/Camera interrupted/)).toBeVisible();
+          const early = page.waitForResponse(
+            (reply) =>
+              reply.url().endsWith("/evidence") && reply.status() === 429,
+            { timeout: 15000 },
+          );
+          await button("Reconnect camera").click();
+          await expect(
+            page.getByText(/Camera on · Stills every/),
+          ).toBeVisible();
+          expect(await tracks()).toEqual([["video", "live"]]);
+
+          const response = await early;
+          expect((await response.json()).error.code).toBe("EVIDENCE_INTERVAL");
+          const delay = Number(await response.headerValue("retry-after"));
+          expect(Number.isInteger(delay)).toBe(true);
+          expect(delay).toBeGreaterThan(0);
+          expect(delay).toBeLessThanOrEqual(30);
+          await expect(
+            page.getByText("Waiting for the next scheduled still."),
+          ).toBeVisible();
+          await page.waitForResponse(
+            (reply) => reply.url().endsWith("/evidence") && reply.ok(),
+            { timeout: (delay + 3) * 1000 },
+          );
+        }
       }
     } catch (error) {
       const rows = await db.privateAsset.findMany({
@@ -282,16 +321,6 @@ export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
       trace.finish();
     }
 
-    await page.evaluate(() => {
-      const track = (window as Window & { examTracks?: MediaStreamTrack[] })
-        .examTracks?.[0];
-      track?.stop();
-      track?.dispatchEvent(new Event("ended"));
-    });
-    await expect(page.getByText(/Camera interrupted/)).toBeVisible();
-    await button("Reconnect camera").click();
-    await expect(page.getByText(/Camera on · Stills every/)).toBeVisible();
-    expect(await tracks()).toEqual([["video", "live"]]);
     await button("Exit exam").click();
     await button("Exit without submitting").click();
     await expect.poll(tracks).toEqual([["video", "ended"]]);
