@@ -9,7 +9,13 @@ import { liveProgress } from "./assignments/live.js";
 const env = readEnvironment();
 const dependencies = services(env);
 const auth = createIdentity(dependencies.db, env);
-const live = liveProgress(dependencies.db, auth, env.WEB_ORIGIN);
+const live = liveProgress(
+  dependencies.db,
+  auth,
+  env.WEB_ORIGIN,
+  dependencies.redis,
+  env.APP_ENV,
+);
 const app = createApp(
   env.WEB_ORIGIN,
   dependencies.ready,

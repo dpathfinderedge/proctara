@@ -1294,10 +1294,15 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         .poll(() => receiptFrames.some((frame) => frame.startsWith("40{")))
         .toBe(true);
       receiptFrames.length = 0;
+      const remoteTab = await context.newPage();
+      await remoteTab.goto("/workspace");
+      const remote = await progress.watch(remoteTab);
       changes.length = 0;
       await press("Confirm submission");
       await expect.poll(() => lost).toBe(true);
       await expect.poll(() => changes).toContain('42["progress:changed"]');
+      await remote.changed();
+      await remoteTab.close();
       expect(changes.every((frame) => frame === '42["progress:changed"]')).toBe(
         true,
       );
@@ -1493,7 +1498,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(
         invited.getByRole("heading", { name: "Independent Training" }),
       ).toBeVisible();
-      await switched();
+      await switched.revoked();
       await progress.watch(observer, false);
       await invited
         .getByLabel("Organization", { exact: true })
@@ -1528,7 +1533,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           .getByRole("button", { name: "Confirm change" })
           .click();
         if (name === "Suspend member") {
-          await suspended();
+          await suspended.revoked();
           await progress.watch(observer, false);
         } else {
           await expect(
@@ -1546,7 +1551,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(
         page.getByText("Learner · Active", { exact: true }),
       ).toBeVisible();
-      await demoted();
+      await demoted.revoked();
       await progress.watch(observer, false);
       await observer.close();
       await page
