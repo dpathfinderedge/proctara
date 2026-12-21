@@ -1,3 +1,4 @@
+import { concurrentEvidence } from "./concurrent-evidence.js";
 import { submitEvidence, evidenceAccess } from "../src/assignments/evidence.js";
 import { timeline } from "../src/assignments/signal-reviews.js";
 import { exam } from "../src/assignments/exam.js";
@@ -23,6 +24,8 @@ import {
 } from "../src/assessments/drafts.js";
 import { currentAssets, assetInput } from "../src/files/assets.js";
 import { processAssets } from "../src/files/worker.js";
+const onWrite = vi.hoisted(() => vi.fn<(key: string) => void>());
+const blockedDeletes = vi.hoisted(() => new Set<string>());
 const objects = vi.hoisted(() => new Map<string, Buffer>());
 vi.mock("../src/files/storage.js", () => ({
   storage: () => ({
@@ -38,8 +41,10 @@ vi.mock("../src/files/storage.js", () => ({
     },
     write: async (key: string, b: Buffer) => {
       objects.set(key, b);
+      onWrite(key);
     },
     remove: async (key: string) => {
+      if (blockedDeletes.has(key)) throw Error("Storage unavailable");
       objects.delete(key);
     },
     close: () => {},
@@ -701,6 +706,37 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
         where: { targetId: signal, action: "evidence.expired" },
       }),
     ).toBe(1);
+    await concurrentEvidence(db, env, a.actor, camera.id, plan.id, {
+      image,
+      objects,
+      blockedDeletes,
+    });
+    // Advance only the test clock while storage accepts the re-encoded still.
+    const late = await send(requestStill);
+    objects.set(assetKey(late.id), image);
+    await send({ ...submit, assetId: late.id });
+    const lateWhere = { id: late.id };
+    const expiresAt = new Date(Date.now() + 30000);
+    await db.privateAsset.update({ where: lateWhere, data: { expiresAt } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      onWrite.mockImplementation((key) => {
+        if (key === assetKey(late.id, true)) vi.setSystemTime(+expiresAt + 1);
+      });
+      await processAssets(db, env);
+      expect(objects.has(assetKey(late.id, true))).toBe(true);
+      expect(
+        await db.privateAsset.findUnique({ where: lateWhere }),
+      ).toMatchObject({ state: "scanning", evidenceSignalId: null });
+      await processAssets(db, env);
+      expect(await db.privateAsset.findUnique({ where: lateWhere })).toBeNull();
+      expect(objects.has(assetKey(late.id))).toBe(false);
+      expect(objects.has(assetKey(late.id, true))).toBe(false);
+    } finally {
+      onWrite.mockReset();
+      vi.useRealTimers();
+    }
+    expect((await list()).items).toMatchObject([{ id: signal }]);
     const current = await db.examAttempt.findUniqueOrThrow({
       where: { id: attempt.id },
     });

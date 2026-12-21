@@ -6,7 +6,7 @@ import type { Environment } from "../config.js";
 import { queueOptions } from "../queue.js";
 import { logger } from "../logger.js";
 import { storage } from "./storage.js";
-import { assetKey } from "./assets.js";
+import { assetKey, evidenceUploadWindowMs } from "./assets.js";
 import { scanImage } from "./scanner.js";
 
 async function cleanImage(
@@ -48,10 +48,17 @@ export async function processAssets(db: PrismaClient, env: Environment) {
   const host = env.CLAMAV_HOST,
     store = storage(env);
   try {
+    const quarantineCutoff = new Date(Date.now() - evidenceUploadWindowMs);
     const rows = await db.privateAsset.findMany({
       where: {
         OR: [
           { state: "scanning" },
+          {
+            state: "ready",
+            purpose: "evidence",
+            quarantineCleaned: false,
+            createdAt: { lte: quarantineCutoff },
+          },
           {
             state: "ready",
             purpose: { in: ["question", "answer", "evidence"] },
@@ -72,19 +79,22 @@ export async function processAssets(db: PrismaClient, env: Environment) {
         ],
       },
       take: 10,
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     for (const candidate of rows) {
       try {
         await db.$transaction(
           async (tx) => {
-            // Scans for answers must not lock all exam saves in this organization.
+            // Let overlapping workers move on to the next independent upload.
             if (
               candidate.purpose === "answer" ||
               candidate.purpose === "evidence"
-            )
-              await tx.$queryRaw`SELECT id FROM "PrivateAsset" WHERE id=${candidate.id} FOR UPDATE`;
-            else
+            ) {
+              const locked = await tx.$queryRaw<
+                { id: string }[]
+              >`SELECT id FROM "PrivateAsset" WHERE id=${candidate.id} FOR UPDATE SKIP LOCKED`;
+              if (!locked.length) return;
+            } else
               await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${candidate.organizationId} FOR UPDATE`;
             const row = await tx.privateAsset.findUnique({
               where: { id: candidate.id },
@@ -122,6 +132,21 @@ export async function processAssets(db: PrismaClient, env: Environment) {
                   },
                 });
               await tx.privateAsset.delete({ where: { id: row.id } });
+              return;
+            }
+            // A signed PUT can be replayed after the initial quarantine delete.
+            // Sweep once more after the grant window, independently of retention.
+            if (
+              row.purpose === "evidence" &&
+              row.state === "ready" &&
+              !row.quarantineCleaned &&
+              row.createdAt <= quarantineCutoff
+            ) {
+              await store.remove(assetKey(row.id));
+              await tx.privateAsset.update({
+                where: { id: row.id },
+                data: { quarantineCleaned: true },
+              });
               return;
             }
             if (row.state !== "scanning") return;
@@ -202,6 +227,10 @@ export async function processAssets(db: PrismaClient, env: Environment) {
               });
             // Validation may finish after submission. Only a still submitted before
             // the deadline can reach the scanning state.
+            // A slow scan may outlive retention. Leave the expired row for
+            // cleanup without publishing a snapshot or granting access.
+            if (row.purpose === "evidence" && row.expiresAt <= new Date())
+              return;
             const signal =
               row.purpose === "evidence" && row.attemptId
                 ? await tx.browserSignal.create({
@@ -234,14 +263,24 @@ export async function processAssets(db: PrismaClient, env: Environment) {
           { timeout: 60000 },
         );
       } catch {
-        // Keep failed uploads private. Transient scanner/storage failures can be retried by a fresh upload.
+        // Failed cleanup must remain due on the next pass. A failed scan
+        // may shorten retention but can never extend it.
         await db.privateAsset.updateMany({
-          where: { id: candidate.id, state: "scanning" },
-          data: { state: "rejected", expiresAt: new Date(Date.now() + 300000) },
+          where: {
+            id: candidate.id,
+            state: "scanning",
+            expiresAt: { gt: new Date() },
+          },
+          data: {
+            state: "rejected",
+            expiresAt: new Date(
+              Math.min(+candidate.expiresAt, Date.now() + 300000),
+            ),
+          },
         });
         logger.warn(
           { assetId: candidate.id },
-          "Private upload validation failed",
+          "Private asset reconciliation failed",
         );
       }
     }
