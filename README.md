@@ -12,6 +12,8 @@ API instances share committed progress changes, notice read updates and session 
 
 Redis delivery is best effort. The 30-second REST refresh and manual refresh cover missed updates, worker expiry and unavailable WebSockets. Sockets recheck access every 15 seconds. Validate upgrade forwarding and cross-instance delivery in staging before enabling live monitoring there.
 
+With the isolated test services configured below, run `pnpm --filter @proctara/api exec vitest run tests/monitoring.test.ts` to measure roster reads. The test rolls back 1,000 synthetic recipients, 800 attempts, 16,000 snapshot records, 400 alerts and 400 review decisions. It reports service time in milliseconds across 24 sequential reads in one PostgreSQL transaction. Compare runs under similar conditions. These timings exclude HTTP, concurrent writes, image uploads and browser rendering.
+
 ## Instructor assessment drafts
 
 Run `pnpm db:deploy` before starting this version. Migration `20261212000100_assessment_drafts` adds an assessment draft table and a nullable active assessment limit on plans. Existing plans have no configured limit. The tenant and instructor membership form a composite foreign key. Keep both additions if rolling back the app and preserve ownership checks before allowing role changes or removals.
