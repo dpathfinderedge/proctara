@@ -1,4 +1,7 @@
 import { performance } from "node:perf_hooks";
+import { setTimeout as delay } from "node:timers/promises";
+import { assetKey } from "../apps/api/src/files/assets";
+import { storage } from "../apps/api/src/files/storage";
 import {
   expect,
   type Page,
@@ -20,6 +23,116 @@ function isolatedEnvironment() {
   )
     throw Error("Expected isolated Playwright database");
   return env;
+}
+export async function checkRetention(page: Page, access: Request) {
+  const env = isolatedEnvironment();
+  const organizationId = await access.headerValue("x-proctara-workspace");
+  const signalId: unknown = access.postDataJSON().signalId;
+  if (!organizationId || typeof signalId !== "string")
+    throw Error("Missing evidence scope");
+  const endpoint = new URL(access.url());
+  const grant = () =>
+    page.request.post(endpoint.pathname, {
+      headers: {
+        Origin: endpoint.origin,
+        "X-Proctara-Workspace": organizationId,
+      },
+      data: { signalId },
+    });
+  const store = storage({
+    ...env,
+    R2_ENDPOINT: "http://127.0.0.1:4199",
+    R2_BUCKET: "exam-test",
+    R2_ACCESS_KEY_ID: "test",
+    R2_SECRET_ACCESS_KEY: "test",
+    CLAMAV_HOST: "127.0.0.1",
+  });
+  const deps = services(env);
+  const { db } = deps;
+  try {
+    const where = {
+      organizationId,
+      evidenceSignalId: signalId,
+      purpose: "evidence",
+      state: "ready",
+    };
+    const asset = await db.privateAsset.findFirstOrThrow({
+      where,
+      select: { id: true, bytes: true },
+    });
+    const usage = async () =>
+      (
+        await db.privateAsset.aggregate({
+          where: { organizationId, sourceId: null },
+          _sum: { bytes: true },
+        })
+      )._sum.bytes ?? 0;
+    const before = await usage();
+    expect(asset.bytes).toBeGreaterThan(0);
+    expect(before).toBeGreaterThan(asset.bytes);
+    const raw = assetKey(asset.id);
+    const clean = assetKey(asset.id, true);
+    const status = async (key: string) => {
+      const response = await fetch(await store.download(key));
+      await response.body?.cancel();
+      return response.status;
+    };
+    // Recreate a late PUT so both deletion paths must actually remove data.
+    expect(await status(raw)).toBe(404);
+    await store.write(raw, await store.read(clean, asset.bytes));
+
+    // Shorten just this fixture's deadline. Only the independent worker can
+    // reclaim it, on the normal five-second BullMQ schedule.
+    const deadline = Date.now() + 14000;
+    await db.privateAsset.update({
+      where: { ...where, id: asset.id },
+      data: { expiresAt: new Date(deadline) },
+    });
+    await delay(6000);
+    expect(await status(raw)).toBe(200);
+    expect(await status(clean)).toBe(200);
+    expect(await usage()).toBe(before);
+    const requested = Date.now();
+    const allowed = await grant();
+    expect(allowed.status()).toBe(200);
+    const seconds = (await allowed.json()).data.seconds;
+    expect(seconds).toBeGreaterThan(0);
+    expect(requested + seconds * 1000).toBeLessThan(deadline);
+    await delay(deadline - Date.now() + 50);
+    expect((await grant()).status()).toBe(403);
+    await expect
+      .poll(
+        () =>
+          db.privateAsset.count({ where: { organizationId, id: asset.id } }),
+        { timeout: 20000 },
+      )
+      .toBe(0);
+    const elapsed = Date.now() - deadline;
+    expect(await status(raw)).toBe(404);
+    expect(await status(clean)).toBe(404);
+    expect(await usage()).toBe(before - asset.bytes);
+    expect(
+      await db.browserSignal.count({ where: { organizationId, id: signalId } }),
+    ).toBe(1);
+    expect(
+      await db.auditEvent.count({
+        where: {
+          organizationId,
+          targetId: signalId,
+          action: "evidence.expired",
+        },
+      }),
+    ).toBe(1);
+    console.log(
+      "Scheduled evidence cleanup observed after ms",
+      elapsed,
+      "bytes released",
+      asset.bytes,
+    );
+  } finally {
+    store.close();
+    await deps.close();
+  }
 }
 export async function enableMonitoring(page: Page) {
   const env = isolatedEnvironment();
