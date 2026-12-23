@@ -160,6 +160,12 @@ In a learner workspace, open My assessments to see available, upcoming and past 
 
 Run checks revalidates access with the API and checks the browser's connection, secure context and file support. Standard security requires no camera or microphone. Checks do not consume attempts. Starting consumes an attempt. Resume from instructions to continue with saved answers while the original timer runs.
 
+### Plan changes during an exam
+
+Each attempt records the organization's storage limit at admission. An active attempt can reserve answer files and webcam evidence up to the higher of that limit and the current plan limit. Both limits apply to total organization usage. This does not reserve a separate pool per learner. Normal file limits, camera intervals, ownership checks and deadlines still apply. Other uploads and new attempts use the current plan. A change of plan never releases stored bytes by itself.
+
+Apply migration `20261223000100_exam_storage_limit` before updating the API. It adds a nullable column and copies the current plan ceiling to unexpired, unfinished attempts. Original limits cannot be reconstructed for earlier admissions. The value -1 represents unlimited storage, and a missing snapshot uses the current limit. The column addition needs a brief table lock and the backfill updates active rows. Schedule during low traffic. During a rolling update, finish upgrading API instances before changing plans and rerun the migration's guarded UPDATE for any admissions by older instances. Keep the column on rollback and forward-fix the API to preserve protection for active attempts.
+
 ### Browser proctoring
 
 Choose Browser proctoring when scheduling and select at least one rule. Learners must acknowledge the rules before starting or resuming. Fullscreen requires a compatible browser. Leaving fullscreen pauses answer entry while the timer continues. Clipboard restrictions apply inside the exam only. Proctara does not collect clipboard content or record audio, video or the screen.

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Environment } from "../config.js";
 import { workspace, audit, type Tx, type Actor } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
+import { unlimitedExamStorage } from "../identity/entitlements.js";
 import { storage } from "./storage.js";
 // Covers the 60-second evidence PUT grant and allows in-flight uploads to settle.
 export const evidenceUploadWindowMs = 300000;
@@ -93,16 +94,35 @@ export async function reserveAsset(
       : input.purpose === "answer" && input.contentType === "application/pdf"
         ? input.bytes
         : 5 * 1024 * 1024;
-  if (
-    m.organization.plan.storageLimitBytes !== null &&
-    BigInt((used._sum.bytes ?? 0) + reservedBytes) >
-      m.organization.plan.storageLimitBytes
-  )
-    throw new IdentityError(
-      409,
-      "STORAGE_LIMIT",
-      "The organization has reached its storage limit.",
-    );
+  const limit = m.organization.plan.storageLimitBytes;
+  const projected = BigInt(used._sum.bytes ?? 0) + BigInt(reservedBytes);
+  if (limit !== null && projected > limit) {
+    // The caller holds the workspace quota lock and has authorized the
+    // attempt. Only its own uploads can use a higher admission ceiling.
+    const attempt =
+      input.purpose === "answer" || input.purpose === "evidence"
+        ? await tx.examAttempt.findFirst({
+            where: {
+              id: input.attemptId,
+              organizationId: m.organizationId,
+              membershipId: m.id,
+              finishedAt: null,
+              deadline: { gt: new Date() },
+            },
+            select: { admissionStorageLimitBytes: true },
+          })
+        : null;
+    const admitted = attempt?.admissionStorageLimitBytes;
+    if (
+      admitted == null ||
+      (admitted !== unlimitedExamStorage && projected > admitted)
+    )
+      throw new IdentityError(
+        409,
+        "STORAGE_LIMIT",
+        "The organization has reached its storage limit.",
+      );
+  }
   const pending = await tx.privateAsset.count({
     where: {
       organizationId: m.organizationId,

@@ -32,6 +32,10 @@ export async function concurrentEvidence(
     (await db.$transaction((tx) => dashboard(tx, admin))).storageUsedBytes;
   const baseline = await usage();
   const reservation = 1024 * 1024;
+  await db.plan.update({
+    where: { id: planId },
+    data: { storageLimitBytes: BigInt(baseline + 3 * reservation) },
+  });
   const clients = await Promise.all(
     Array.from({ length: 4 }, async () => {
       const id = randomUUID(),
@@ -105,10 +109,11 @@ export async function concurrentEvidence(
     }),
   );
 
-  // Four owners race for three reservations. Quota includes unrelated files.
+  // Lower the current quota. Four admitted owners still share exactly three
+  // slots under the original ceiling, including unrelated file usage.
   await db.plan.update({
     where: { id: planId },
-    data: { storageLimitBytes: BigInt(baseline + 3 * reservation) },
+    data: { storageLimitBytes: BigInt(baseline) },
   });
   const results = await Promise.allSettled(
     clients.map(async (client) => ({

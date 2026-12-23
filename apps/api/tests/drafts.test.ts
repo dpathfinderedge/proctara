@@ -1679,7 +1679,44 @@ test("drafts serialize quota, ownership and stale edits across membership change
       browserControls: confirmedControls,
       used: 0,
     });
-    await expect(cameraStart()).resolves.toMatchObject({ state: "active" });
+    const alternative = await cameraStart();
+    if (alternative.state !== "active")
+      throw Error("Expected active alternative");
+    await monitoring(false);
+    const continueExam = (cmd: Parameters<typeof exam>[3]) =>
+      db.$transaction((tx) => exam(tx, learner.actor, cameraDelivery.id, cmd));
+    const resumeAlternative = {
+      ...candidate,
+      confirmedControls,
+      action: "resume" as const,
+    };
+    await expect(continueExam(resumeAlternative)).resolves.toMatchObject({
+      state: "active",
+      id: alternative.id,
+      deadline: alternative.deadline,
+      revision: 1,
+    });
+    await expect(
+      continueExam({
+        ...candidate,
+        action: "save",
+        position: 0,
+        answer: [0],
+        revision: 1,
+      }),
+    ).resolves.toMatchObject({ answer: [0], revision: 2 });
+    const finish = { ...candidate, action: "submit" as const, revision: 2 };
+    const submitted = await continueExam(finish);
+    expect(submitted).toMatchObject({
+      state: "submitted",
+      outcome: "manual",
+      id: alternative.id,
+    });
+    await expect(continueExam(finish)).resolves.toEqual(submitted);
+    await expect(
+      continueExam({ ...candidate, confirmedControls, number: 2 }),
+    ).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
+    await monitoring(true);
     await expect(decideCamera(second.actor, "declined")).rejects.toMatchObject({
       code: "ALTERNATIVE_UNAVAILABLE",
     });

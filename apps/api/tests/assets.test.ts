@@ -356,7 +356,7 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
         versionId: version.id,
         startsAt: new Date(Date.now() - 10000),
         endsAt: new Date(Date.now() + 3600000),
-        attemptLimit: 1,
+        attemptLimit: 2,
         instructions: "",
         security: "standard",
         navigation: "free",
@@ -414,6 +414,18 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
         command({ ...reserve, file: invalid }),
       ).rejects.toMatchObject({ status: 409 });
     }
+    // A downgrade must not strand an admitted learner or extend the old
+    // quota to unrelated uploads. Keep it in force through finalization.
+    const lowerPlan = await db.plan.create({
+      data: { id: randomUUID(), storageLimitBytes: 0n },
+    });
+    await db.organization.update({
+      where: { id: organizationId },
+      data: { planId: lowerPlan.id },
+    });
+    await expect(
+      db.$transaction((tx) => beginAsset(tx, a.actor, env, input)),
+    ).rejects.toMatchObject({ code: "STORAGE_LIMIT" });
     const reserved = await command(reserve);
     if (reserved.state !== "active" || !reserved.upload)
       throw Error("Reservation missing");
@@ -538,6 +550,30 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       await db.examAttempt.findUnique({ where: { id: start.id } }),
     ).toMatchObject({ answers: { "0": [documentId] } });
 
+    // The next attempt starts under the lower plan. An upgrade can then
+    // restore capacity without restarting or replacing that attempt.
+    const next = await command({ ...control, number: 2, action: "start" });
+    expect(next.id).not.toBe(start.id);
+    const nextReserve = { ...reserve, number: 2 };
+    await expect(command(nextReserve)).rejects.toMatchObject({
+      code: "STORAGE_LIMIT",
+    });
+    await db.organization.update({
+      where: { id: organizationId },
+      data: { planId: plan.id },
+    });
+    await db.plan.delete({ where: { id: lowerPlan.id } });
+    const upgraded = await command(nextReserve);
+    if (upgraded.state !== "active" || !upgraded.upload)
+      throw Error("Missing reservation after upgrade");
+    expect(upgraded.id).toBe(next.id);
+    await command({
+      ...control,
+      number: 2,
+      revision: upgraded.revision,
+      action: "discard",
+      assetId: upgraded.upload.id,
+    });
     const camera = await db.assignment.create({
       data: {
         ...assignment,
@@ -582,7 +618,10 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     });
     await db.plan.update({
       where: { id: plan.id },
-      data: { capabilities: ["browserProctoring", "webcamProctoring"] },
+      data: {
+        capabilities: ["browserProctoring", "webcamProctoring"],
+        storageLimitBytes: null,
+      },
     });
     await expect(admit()).rejects.toMatchObject({ code: "EXAM_CONFLICT" });
     await expect(
@@ -595,7 +634,7 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     expect(attempt.state).toBe("active");
     await db.plan.update({
       where: { id: plan.id },
-      data: { capabilities: [] },
+      data: { capabilities: [], storageLimitBytes: 0n },
     });
     await expect(
       admit(
@@ -604,10 +643,6 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
         "resume",
       ),
     ).resolves.toMatchObject({ id: attempt.id, state: "active" });
-    await db.plan.update({
-      where: { id: plan.id },
-      data: { capabilities: ["browserProctoring", "webcamProctoring"] },
-    });
     const scope = {
       attemptId: attempt.id,
       clientId: control.clientId,
@@ -646,6 +681,10 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       db.$transaction((tx) =>
         timeline(tx, teacher, camera.id, { membershipId: member.id }),
       );
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { capabilities: ["browserProctoring", "webcamProctoring"] },
+    });
     expect((await list()).items).toEqual([]);
     await processAssets(db, env);
     const stored = await db.privateAsset.findUniqueOrThrow({ where });
