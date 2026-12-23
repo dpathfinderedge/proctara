@@ -159,6 +159,15 @@ export async function concurrentExams(
         },
       });
       expect(audits).toHaveLength(learners.length);
+      expect(
+        await db.attemptGrade.count({
+          where: {
+            organizationId,
+            attemptId: { in: attempts.map((a) => a.id) },
+            dueAt: { not: null },
+          },
+        }),
+      ).toBe(learners.length);
       for (const [index, l] of learners.entries()) {
         const id = receipts[index]?.id;
         expect(attempts.find((row) => row.id === id)).toMatchObject({
@@ -183,6 +192,12 @@ export async function concurrentExams(
             targetId: { in: attempts.map((a) => a.id) },
             actorId: { in: learners.map((l) => l.id) },
             action: { in: ["attempt.started", "attempt.submitted"] },
+          },
+        });
+        await tx.attemptGrade.deleteMany({
+          where: {
+            organizationId,
+            attemptId: { in: attempts.map((a) => a.id) },
           },
         });
         await tx.examAttempt.deleteMany({ where });
