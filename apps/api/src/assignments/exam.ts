@@ -3,7 +3,7 @@ import { storage } from "../files/storage.js";
 import { imageFor, answerFiles, changeFile, mediaEnv } from "./exam-files.js";
 import { finalize } from "./finalization.js";
 import { recordSignal } from "./browser.js";
-import { canMonitor } from "../identity/entitlements.js";
+import { canMonitor, unlimitedExamStorage } from "../identity/entitlements.js";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
 import {
@@ -64,7 +64,7 @@ export async function exam(
   // A tab can outlive a change of account. Never resolve its attempt number
   // against a different learner, even when both were assigned this exam.
   if (input.expectedUserId !== actor.user.id) throw denied();
-  const { organizationId, membershipId, info } = await examContext(
+  const { organizationId, membershipId, info, plan } = await examContext(
     tx,
     actor,
     assignmentId,
@@ -113,13 +113,9 @@ export async function exam(
     )
       conflict("Review and confirm the browser rules before entering.");
     if (!row) {
-      const org = await tx.organization.findUniqueOrThrow({
-        where: { id: organizationId },
-        select: { plan: true },
-      });
-      if (webcam && !org.plan.capabilities.includes("webcamProctoring"))
+      if (webcam && !plan.capabilities.includes("webcamProctoring"))
         conflict("Webcam proctoring is unavailable. Contact your instructor.");
-      if (!canMonitor(org.plan))
+      if (!canMonitor(plan))
         conflict(
           "Browser proctoring is unavailable. Contact your instructor for an alternative.",
         );
@@ -190,6 +186,8 @@ export async function exam(
             }
           : {}),
         lastContactAt: monitored ? startedAt : null,
+        admissionStorageLimitBytes:
+          plan.storageLimitBytes ?? unlimitedExamStorage,
         durationEnd,
         deadline,
         sequence: layout,

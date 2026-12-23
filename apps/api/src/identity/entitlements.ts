@@ -3,6 +3,10 @@ import { IdentityError } from "./errors.js";
 import type { Tx } from "./tenancy.js";
 import type { Plan } from "../generated/prisma/client.js";
 
+// Plan null means unlimited. An attempt without a snapshot must instead
+// fall back to today's quota, including during a rolling migration.
+export const unlimitedExamStorage = -1n;
+
 export function canMonitor(plan: Pick<Plan, "capabilities">) {
   return plan.capabilities.includes("browserProctoring");
 }

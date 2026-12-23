@@ -142,10 +142,11 @@ export async function examContext(
   // exclusive quota lock up front to avoid concurrent lock upgrades.
   if (access === "attempt")
     await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR SHARE`;
-  const scope =
+  const member =
     access === "storage"
-      ? await learnerScope(tx, actor)
-      : learner(await readWorkspace(tx, actor, organizationId));
+      ? await workspace(tx, actor, organizationId)
+      : await readWorkspace(tx, actor, organizationId);
+  const scope = learner(member);
   const { membershipId } = scope;
   // The recipient exists even before the first attempt. Lock it first so
   // simultaneous starts cannot both observe an empty attempt history.
@@ -158,6 +159,7 @@ export async function examContext(
   return {
     organizationId,
     membershipId,
+    plan: member.organization.plan,
     info: await scopedInstructions(tx, scope, assignmentId, env),
   };
 }

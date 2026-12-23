@@ -406,6 +406,8 @@ model MailDelivery {
 }
 
 model ExamAttempt {
+  /// Null for legacy attempts, -1 for unlimited storage at admission.
+  admissionStorageLimitBytes BigInt?
   captureIntervalSeconds Int @default(60)
   retentionHours Int @default(24)
   evidenceEnabled Boolean @default(false)
