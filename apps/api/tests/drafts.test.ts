@@ -510,6 +510,15 @@ test("drafts serialize quota, ownership and stale edits across membership change
       }),
     );
     const v2 = await publishRevision(4);
+    for (const [id, passingPercent] of [
+      [v1.id, null],
+      [v2.id, 65],
+    ] as const) {
+      const published = await db.$transaction((tx) =>
+        version(tx, second.actor, disposable.id, id),
+      );
+      expect(published.settings.passingPercent).toBe(passingPercent);
+    }
     const review = (
       actor: typeof admin,
       status: "published" | "archived" | "draft" | "all",
@@ -1844,7 +1853,8 @@ test("drafts serialize quota, ownership and stale edits across membership change
         total: "2",
         maximum: "2",
         percentage: "100.00",
-        passed: true,
+        // Version 1 had no pass threshold. Version 2 must not supply one.
+        passed: null,
       },
     });
     expect(
