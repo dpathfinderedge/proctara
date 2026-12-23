@@ -56,6 +56,10 @@ try {
         pending=true; button.disabled=true;stop.hidden=false;result.textContent="Checking video…";
         const trackBefore = camera.track;
         try{
+          setTimeout(() => {
+            const video = camera.video;
+            if (video) console.log("Synthetic playback", video.readyState, video.paused, video.videoWidth, video.error?.code);
+          }, 5000);
           await camera.open();
           const track=camera.track;
           if(trackBefore || !track || track.kind!=="video" || !camera.available())throw Error("No live video");
@@ -72,6 +76,9 @@ try {
     });
   });
   if (!physical) {
+    page.on("console", (event) => {
+      if (event.text().startsWith("Synthetic ")) console.log(event.text());
+    });
     await page.addInitScript(() => {
       // Synthetic input only. Do not fall back to a physical device.
       const devices = {
@@ -83,15 +90,35 @@ try {
           canvas.height = 600;
           const ctx = canvas.getContext("2d");
           if (!ctx) throw Error("Canvas unavailable");
+          // Keep a visible, changing source for engines that capture on paint.
+          canvas.style.width = "160px";
+          document.body.append(canvas);
+          ctx.fillStyle = "#4338ca";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
           const stream = canvas.captureStream(10);
+          let frame = 0;
           const timer = setInterval(() => {
             if (!stream.active) {
+              canvas.remove();
               clearInterval(timer);
               return;
             }
             ctx.fillStyle = "#4338ca";
             ctx.fillRect(0, 0, 800, 600);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect((frame++ * 12) % 760, 100, 40, 40);
           }, 80);
+          setTimeout(() => {
+            if (stream.active) {
+              const track = stream.getVideoTracks()[0];
+              console.log(
+                "Synthetic input",
+                track?.readyState,
+                track?.muted,
+                frame,
+              );
+            }
+          }, 5000);
           return stream;
         },
       };
