@@ -10,7 +10,10 @@ export class ExamCamera {
   stop() {
     this.controller.abort();
     this.track?.stop();
-    if (this.video) this.video.srcObject = null;
+    if (this.video) {
+      this.video.srcObject = null;
+      this.video.remove();
+    }
     this.video = null;
     this.track = null;
   }
@@ -58,6 +61,12 @@ export class ExamCamera {
       this.video = video;
       video.playsInline = true;
       video.muted = true;
+      // Some engines defer stream playback until the element is attached.
+      // The visible camera status belongs to the readiness or exam UI.
+      video.setAttribute("aria-hidden", "true");
+      video.className =
+        "fixed top-0 left-0 size-px pointer-events-none opacity-0";
+      document.body.append(video);
       video.srcObject = stream;
       await Promise.race([ready, video.play()]);
       if (track.muted)

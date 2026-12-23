@@ -38,7 +38,7 @@ try {
           "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'",
       },
       body: `<!doctype html><html lang="en"><meta charset="utf-8"><title>Proctara · Camera check</title>
-      <style>body{font:18px/1.55 system-ui;max-width:34rem;margin:12vh auto;padding:1rem;color:#182139}button{background:#4338ca;color:white;padding:.8rem 1.2rem;border:0;border-radius:.6rem;font:inherit}button:disabled{background:#475569}output{display:block;margin-top:1rem}</style>
+      <style>video{position:fixed;top:0;left:0;pointer-events:none;width:1px;height:1px;opacity:0}body{font:18px/1.55 system-ui;max-width:34rem;margin:12vh auto;padding:1rem;color:#182139}button{background:#4338ca;color:white;padding:.8rem 1.2rem;border:0;border-radius:.6rem;font:inherit}button:disabled{background:#475569}output{display:block;margin-top:1rem}</style>
       <main><strong>Proctara</strong><h1>Local camera check</h1>
       <p>${physical ? "Point your camera at a blank wall. Allow video when prompted. This checks one still in memory, then stops the camera." : "Synthetic video only."}</p>
       <p>No audio, uploads, saved images or account access. Close this window to cancel.</p>
@@ -66,6 +66,7 @@ try {
           const image=await camera.still();
           if(!camera.available() || !image.size || image.type!=="image/jpeg")throw Error("Still unavailable");
           camera.stop();
+          if(document.querySelector('video'))throw Error('Camera element left attached');
           if(track.readyState!=="ended" || camera.available())throw Error("Track did not stop");
           result.textContent="Passed. Video stopped.";
         }catch(error){result.textContent=error.message}
