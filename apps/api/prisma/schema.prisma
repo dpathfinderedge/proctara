@@ -405,7 +405,19 @@ model MailDelivery {
   @@index([availableAt])
 }
 
+model AttemptGrade {
+  attemptId String @id
+  organizationId String
+  attempt ExamAttempt @relation(fields:[organizationId,attemptId],references:[organizationId,id],onDelete:Restrict,onUpdate:Restrict)
+  dueAt DateTime?
+  breakdown Json?
+  finalizedAt DateTime?
+  @@unique([organizationId,attemptId])
+  @@index([dueAt,attemptId])
+}
+
 model ExamAttempt {
+  grade AttemptGrade?
   /// Null for legacy attempts, -1 for unlimited storage at admission.
   admissionStorageLimitBytes BigInt?
   captureIntervalSeconds Int @default(60)

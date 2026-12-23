@@ -1,3 +1,4 @@
+import { scoreAttempt } from "../src/assignments/scoring.js";
 import { expect, test } from "vitest";
 import {
   normalizeGap,
@@ -135,4 +136,92 @@ test("bank CSV validates the downloadable template and gives actionable row numb
       },
     }).success,
   ).toBe(false);
+});
+
+const settings = {
+  title: "Test",
+  instructions: "",
+  durationMinutes: 10,
+  shuffleQuestions: true,
+  shuffleOptions: true,
+  passingPercent: 65,
+};
+test("scores the exact displayed set against shuffled option and question indices", () => {
+  const multi = {
+    ...choice,
+    multiple: true,
+    options: [...choice.options, { id: "c", label: "Third" }],
+    correctIds: ["a", "c"],
+  };
+  const version = { questions: [multi, boolean, gap, choice], settings };
+  const sequence = [
+    { index: 2, options: [] },
+    { index: 0, options: [1, 2, 0] },
+    { index: 3, options: [1, 0] },
+    { index: 1, options: [] },
+  ];
+  const score = (selected: number[]) =>
+    scoreAttempt(version, {
+      sequence,
+      answers: { 0: " new    YORK ", 1: selected, 2: [1], 3: [1] },
+    });
+  expect(score([2, 1])).toMatchObject({
+    total: "4",
+    percentage: "100.00",
+    passed: true,
+  });
+  for (const selected of [[1], [0, 1], [0, 1, 2], []])
+    expect(score(selected).total).toBe("3");
+  expect(() => score([2, 2])).toThrow();
+  expect(() =>
+    scoreAttempt(version, { sequence: sequence.slice(1), answers: {} }),
+  ).toThrow();
+  expect(() =>
+    scoreAttempt(version, { sequence, answers: { 4: [0] } }),
+  ).toThrow();
+});
+test("rounds display only, scores blanks as zero and defers submitted manual work", () => {
+  const version = {
+    questions: [
+      { ...boolean, marks: 0.64999 },
+      { ...written, marks: 0.25001 },
+      { ...file, marks: 0.1 },
+    ],
+    settings,
+  };
+  const sequence = version.questions.map((_, index) => ({
+    index,
+    options: [],
+  }));
+  const score = (answer: string) =>
+    scoreAttempt(version, { sequence, answers: { 0: [1], 1: answer } });
+  expect(score("  ")).toMatchObject({
+    maximum: "1",
+    total: "0.64999",
+    percentage: "65.00",
+    passed: false,
+  });
+  expect(score("Response")).toMatchObject({
+    total: null,
+    percentage: null,
+    passed: null,
+  });
+  expect(scoreAttempt(version, { sequence, answers: {} })).toMatchObject({
+    total: "0",
+    passed: false,
+  });
+});
+test("preserves exact gap settings and distinguishes no pass threshold", () => {
+  const version = {
+    questions: [{ ...gap, ignoreCase: false, normalizeWhitespace: false }],
+    settings: { ...settings, passingPercent: null },
+  };
+  const score = (value: string) =>
+    scoreAttempt(version, {
+      sequence: [{ index: 0, options: [] }],
+      answers: { 0: value },
+    });
+  expect(score("NYC")).toMatchObject({ total: "1", passed: null });
+  expect(score("nyc").total).toBe("0");
+  expect(score(" NYC ").total).toBe("0");
 });

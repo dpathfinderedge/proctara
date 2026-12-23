@@ -1,3 +1,4 @@
+import { gradeSubmission } from "../src/assignments/grading.js";
 import { concurrentExams } from "./concurrent-exams.js";
 import { duringRefresh } from "./monitoring-overlap.js";
 import { monitor, liveAssignments } from "../src/assignments/service.js";
@@ -1803,6 +1804,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
       gradingRequiredAt: null,
       receiptDueAt: null,
     });
+    expect(await gradeSubmission(db, org.id, a.id)).toBe(false);
     expect(await dispatchReceipt(db, env, a.id)).toBe(false);
     const receipts = await duringRefresh(
       db,
@@ -1825,6 +1827,38 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await db.user.update({
       where: { id: userId },
       data: { optionalNotices: false },
+    });
+    expect(await gradeSubmission(db, foreign.id, a.id)).toBe(false);
+    const grade = () => gradeSubmission(db, org.id, a.id);
+    expect((await Promise.all([grade(), grade()])).sort()).toEqual([
+      false,
+      true,
+    ]);
+    expect(await grade()).toBe(false);
+    expect(
+      await db.attemptGrade.findUniqueOrThrow({ where: { attemptId: a.id } }),
+    ).toMatchObject({
+      dueAt: null,
+      finalizedAt: expect.any(Date),
+      breakdown: {
+        total: "2",
+        maximum: "2",
+        percentage: "100.00",
+        passed: true,
+      },
+    });
+    expect(
+      await db.auditEvent.count({
+        where: {
+          organizationId: org.id,
+          targetId: a.id,
+          action: "grade.finalized",
+        },
+      }),
+    ).toBe(1);
+    expect(await runExam(submit)).toEqual({
+      ...receipts[0],
+      grading: "complete",
     });
     const manualMessage = await submissionMessage(db, a.id);
     expect(manualMessage?.text).toContain("You submitted your exam");

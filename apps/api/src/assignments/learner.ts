@@ -45,6 +45,7 @@ const selection = {
       deadline: true,
       finishedAt: true,
       gradingRequiredAt: true,
+      grade: { select: { finalizedAt: true } },
       outcome: true,
     },
   },
@@ -281,12 +282,13 @@ export function receipt(row: {
   number: number;
   finishedAt: Date | null;
   gradingRequiredAt: Date | null;
+  grade: { finalizedAt: Date | null } | null;
   outcome: string | null;
 }) {
   if (!row.finishedAt || !row.gradingRequiredAt)
     throw Error("Submission handoff unavailable");
   return examReceipt.parse({
-    grading: "pending",
+    grading: row.grade?.finalizedAt ? "complete" : "pending",
     release: "unreleased",
     state: "submitted",
     id: row.id,

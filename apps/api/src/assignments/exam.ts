@@ -15,16 +15,10 @@ import {
 import { fileLimits, publicationQuestions } from "../assessments/questions.js";
 import { audit, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
+import { answers, sequence } from "./attempt-data.js";
 import { examContext, receipt } from "./learner.js";
 
 const questions = publicationQuestions(fileLimits);
-const sequence = z.array(
-  z.object({ index: z.int(), options: z.array(z.int()) }),
-);
-const answers = z.record(
-  z.string(),
-  z.union([examAnswer, z.array(z.uuid()).min(1).max(3)]),
-);
 type Answer = z.infer<typeof examAnswer> | string[];
 type Command = z.infer<typeof examCommand>;
 function conflict(
@@ -82,13 +76,14 @@ export async function exam(
           outcome: true,
           finishedAt: true,
           gradingRequiredAt: true,
+          grade: { select: { finalizedAt: true } },
         },
       }),
     );
   let row = await tx.examAttempt.findFirst({
     where: { ...scope, number: input.number },
   });
-  if (row?.finishedAt) return receipt(row);
+  if (row?.finishedAt) return recorded(row.id);
   if (row && row.deadline <= new Date()) {
     await finalize(tx, { kind: "expired", ...scope });
     return recorded(row.id);
