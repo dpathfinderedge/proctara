@@ -12,6 +12,7 @@ import {
   trackProgress,
   checkWebcam,
   checkRetention,
+  checkSignalValidation,
 } from "./live-access";
 const mailOrigin = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
 async function submitAuth(page: Page, action: "sign-in" | "sign-up") {
@@ -851,7 +852,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         (r) => r.url().endsWith("/signals") && r.request().method() === "POST",
       );
       await student.evaluate(() => window.dispatchEvent(new Event("blur")));
-      expect((await reported).ok()).toBe(true);
+      await checkSignalValidation(student, await reported);
       await student.evaluate(() => document.exitFullscreen());
       const answerField = room
         .locator("fieldset input, fieldset textarea")

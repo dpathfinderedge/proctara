@@ -24,6 +24,46 @@ function isolatedEnvironment() {
     throw Error("Expected isolated Playwright database");
   return env;
 }
+export async function checkSignalValidation(page: Page, report: Response) {
+  expect(report.ok()).toBe(true);
+  const request = report.request();
+  const workspace = await request.headerValue("x-proctara-workspace");
+  if (!workspace) throw Error("Missing report workspace");
+  const endpoint = new URL(request.url());
+  const send = (fields: Record<string, string | undefined>) =>
+    page.request.post(endpoint.pathname, {
+      headers: { Origin: endpoint.origin, "X-Proctara-Workspace": workspace },
+      data: { ...request.postDataJSON(), ...fields },
+    });
+
+  // Connection events, evidence and timestamps come from the server.
+  for (const fields of [
+    { kind: "connectionGap" },
+    { kind: "takeover" },
+    { kind: "snapshot" },
+    { recordedAt: new Date().toISOString() },
+    { organizationId: randomUUID() },
+  ]) {
+    const response = await send(fields);
+    expect(response.status()).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { code: "INVALID_INPUT" },
+    });
+  }
+  for (const fields of [
+    { expectedUserId: randomUUID() },
+    { attemptId: randomUUID() },
+    { clientId: randomUUID() },
+    { kind: "cameraInterrupted" },
+  ]) {
+    const response = await send(fields);
+    expect(response.status()).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: { code: "ACCESS_DENIED" },
+    });
+  }
+}
+
 export async function checkRetention(page: Page, access: Request) {
   const env = isolatedEnvironment();
   const organizationId = await access.headerValue("x-proctara-workspace");

@@ -1244,7 +1244,34 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       report({ ...signal, clientId: randomUUID() }),
     ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
-    await expect(report(signal)).resolves.toEqual({ recorded: true });
+    // The same learner in a different session cannot reuse the active tab.
+    await expect(
+      db.$transaction((tx) =>
+        reportBrowser(
+          tx,
+          { ...learner.actor, id: randomUUID() },
+          reviewDelivery.id,
+          signal,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    // This learner is also assigned, but the attempt belongs to someone else.
+    await expect(
+      db.$transaction((tx) =>
+        reportBrowser(tx, otherLearner.actor, reviewDelivery.id, {
+          ...signal,
+          expectedUserId: otherLearner.actor.user.id,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+
+    const scope = { attemptId: monitored.id, kind: signal.kind };
+    expect(await db.browserSignal.count({ where: scope })).toBe(0);
+    const burst = await Promise.all(
+      Array.from({ length: 8 }, () => report(signal)),
+    );
+    expect(burst.filter((result) => result.recorded)).toHaveLength(1);
+    expect(await db.browserSignal.count({ where: scope })).toBe(1);
     await expect(report(signal)).resolves.toEqual({ recorded: false });
     const flaggedSessions = await board(reviewDelivery.id, {
       filter: "flagged",
