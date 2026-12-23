@@ -160,6 +160,14 @@ In a learner workspace, open My assessments to see available, upcoming and past 
 
 Run checks revalidates access with the API and checks the browser's connection, secure context and file support. Standard security requires no camera or microphone. Checks do not consume attempts. Starting consumes an attempt. Resume from instructions to continue with saved answers while the original timer runs.
 
+### Automatic grading
+
+The assignment worker processes up to 50 due submissions per sweep. PostgreSQL queues one private grade per attempt on finalization. Failed transactions leave the grade due and processing errors defer that row for a minute. The worker reads the published version and saved question and option order. Multiple selections require an exact set. Gap answers use the published case and whitespace settings. Blank responses earn zero. Submitted text and files require instructor review before totals are final.
+
+The pass decision compares unrounded points with the published threshold. A missing threshold produces no pass decision. Percentages round half up to two decimal places for display. Learner receipts distinguish pending grading from completed grading awaiting release. This increment keeps all results private. Instructor marking and release workflows remain separate work.
+
+Apply migration `20261223000200_attempt_grading` before the API and worker. It installs a submission trigger and backfills previously submitted attempts after releasing the trigger lock. Allow for the backfill and queue backlog on large databases. Deploy the updated receipt contract and web client before returning the new status. To roll back, stop the new grading worker and keep the table and trigger so submissions remain queued for a forward fix.
+
 ### Plan changes during an exam
 
 Each attempt records the organization's storage limit at admission. An active attempt can reserve answer files and webcam evidence up to the higher of that limit and the current plan limit. Both limits apply to total organization usage. This does not reserve a separate pool per learner. Normal file limits, camera intervals, ownership checks and deadlines still apply. Other uploads and new attempts use the current plan. A change of plan never releases stored bytes by itself.

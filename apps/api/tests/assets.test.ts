@@ -5,6 +5,7 @@ import { exam } from "../src/assignments/exam.js";
 import { validatePdf } from "../src/files/pdf.js";
 import { duplicateDraft } from "../src/assessments/drafts.js";
 import { publish } from "../src/assessments/versions.js";
+import { gradeSubmission } from "../src/assignments/grading.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import sharp from "sharp";
@@ -530,6 +531,21 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     });
     expect(receipt).toMatchObject({ state: "submitted" });
     expect(receipt).not.toHaveProperty("files");
+    expect(await gradeSubmission(db, organizationId, start.id)).toBe(true);
+    expect(
+      await db.attemptGrade.findUniqueOrThrow({
+        where: { attemptId: start.id },
+      }),
+    ).toMatchObject({
+      dueAt: null,
+      finalizedAt: null,
+      breakdown: {
+        items: [{ awarded: null }],
+        total: null,
+        percentage: null,
+        passed: null,
+      },
+    });
     await expect(
       command({
         ...task,

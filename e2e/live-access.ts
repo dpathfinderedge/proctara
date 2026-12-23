@@ -546,9 +546,27 @@ export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
     await expect(room.getByText(/Time expired/)).toBeVisible({
       timeout: 12000,
     });
-    expect((await db.examAttempt.findUniqueOrThrow({ where })).outcome).toBe(
-      "expired",
-    );
+    const expired = await db.examAttempt.findUniqueOrThrow({ where });
+    expect(expired.outcome).toBe("expired");
+    // The independent worker must finalize the blank, expired attempt even
+    // though the browser was disconnected at the deadline.
+    await expect
+      .poll(
+        () =>
+          db.attemptGrade.count({
+            where: {
+              organizationId,
+              attemptId: expired.id,
+              finalizedAt: { not: null },
+            },
+          }),
+        { timeout: 25000 },
+      )
+      .toBe(1);
+    const grade = await db.attemptGrade.findUniqueOrThrow({
+      where: { attemptId: expired.id },
+    });
+    expect(grade.breakdown).toMatchObject({ total: "0", percentage: "0.00" });
     return end.toISOString();
   } finally {
     await deps.close();
