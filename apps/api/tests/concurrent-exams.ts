@@ -24,7 +24,7 @@ export async function concurrentExams(
   const organizationId = teacher.activeOrganizationId;
   if (!organizationId) throw Error("Missing instructor workspace");
   await withWaitingRoster(db, organizationId, assignmentId, async (ids) => {
-    const learners = ids.slice(0, 16).map((id, index) => ({
+    const learners = ids.slice(0, 100).map((id, index) => ({
       id,
       sessionId: randomUUID(),
       clientId: randomUUID(),
@@ -46,7 +46,7 @@ export async function concurrentExams(
     });
     const run = (
       l: (typeof learners)[number],
-      action: "start" | "save" | "submit",
+      action: "start" | "save" | "read" | "submit",
     ) =>
       db.$transaction(async (tx) => {
         const actor = await principal(tx, l.sessionId);
@@ -59,7 +59,7 @@ export async function concurrentExams(
             position: 0,
             answer: l.answer,
           });
-        if (action === "submit")
+        if (action === "submit" || action === "read")
           return exam(tx, actor, assignmentId, {
             ...scope,
             action,
@@ -68,7 +68,7 @@ export async function concurrentExams(
         return exam(tx, actor, assignmentId, { ...scope, action, revision: 0 });
       });
     try {
-      for (const action of ["start", "save", "submit"] as const) {
+      for (const action of ["start", "save", "read", "submit"] as const) {
         const start = performance.now();
         const responses = await db.$transaction(
           async (tx) => {
@@ -76,7 +76,9 @@ export async function concurrentExams(
               monitor(tx, teacher, assignmentId, { filter: "active" });
             const before = await read();
             // One existing attempt belongs to the enclosing exam fixture.
-            expect(before.counts.active).toBe(action === "start" ? 1 : 17);
+            expect(before.counts.active).toBe(
+              action === "start" ? 1 : learners.length + 1,
+            );
             const results = await all(learners.map((l) => run(l, action)));
             const after = await read();
             expect(after.counts).toEqual(before.counts);
@@ -87,6 +89,7 @@ export async function concurrentExams(
         );
         console.log(
           "Concurrent exams ms",
+          learners.length,
           action,
           Math.round(performance.now() - start),
         );
@@ -124,22 +127,39 @@ export async function concurrentExams(
           });
         }
         const board = await db.$transaction(
-          (tx) =>
-            monitor(tx, teacher, assignmentId, {
-              filter: action === "submit" ? "submitted" : "active",
-            }),
+          async (tx) => {
+            const filter = action === "submit" ? "submitted" : "active";
+            const board = await monitor(tx, teacher, assignmentId, { filter });
+            const items = [...board.items];
+            let after = board.next;
+            while (after) {
+              const page = await monitor(tx, teacher, assignmentId, {
+                filter,
+                after,
+              });
+              if (page.next && page.next <= after)
+                throw Error("Roster cursor did not advance");
+              items.push(...page.items);
+              after = page.next;
+            }
+            expect(new Set(items.map((item) => item.id)).size).toBe(
+              board.counts[filter],
+            );
+            expect(items).toHaveLength(board.counts[filter]);
+            return { ...board, items };
+          },
           { isolationLevel: "RepeatableRead" },
         );
         expect(board.counts).toMatchObject({
           all: 1000,
-          waiting: 983,
-          active: action === "submit" ? 1 : 17,
-          submitted: action === "submit" ? 16 : 0,
+          waiting: 999 - learners.length,
+          active: action === "submit" ? 1 : learners.length + 1,
+          submitted: action === "submit" ? learners.length : 0,
         });
         for (const [index, learner] of learners.entries()) {
           const item = board.items.find((row) => row.id === learner.id);
           expect(item?.attempt?.answered).toBe(action === "start" ? 0 : 1);
-          if (action === "save")
+          if (action === "save" || action === "read")
             expect(responses[index]).toMatchObject({
               answer: learner.answer,
               revision: 1,

@@ -202,6 +202,12 @@ The workspace bell shows the signed-in account’s unread count across workspace
 
 The API sends a content-free Socket.IO update after read actions on the same instance. It checks for changes from workers and other instances every 15 seconds. Clients refresh from authenticated REST on connection and use a 30-second fallback. Account messages are separate from private assignment monitoring alerts. This change reuses the existing Notice table and WebSocket endpoint.
 
+### Camera verification
+
+Run `node e2e/camera-check.ts chrome --physical` from the repository root with the pinned Node version and installed Chrome. Substitute `msedge` for installed Edge. Point the camera at a blank wall, select **Check camera** and allow video. The isolated page uses the application's camera code, encodes one JPEG in memory and checks that the video track ends. No audio, saved images, traces or uploads. Close the window to cancel.
+
+Without `--physical` the check uses a synthetic canvas stream twice to exercise reopening. CI runs this check with Playwright Chromium, Firefox and WebKit. A synthetic pass verifies the camera module only. It does not certify native device permissions, mobile suspension or the complete exam workflow.
+
 ### Webcam readiness and browser-only alternatives
 
 Development and test organizations with both browser and webcam proctoring capabilities can select **Webcam-assisted exam** under Browser proctoring. This option is unavailable in staging and production. Admission requires a live video check in the browser, explicit agreement to the current camera policy, browser control confirmation and configured storage. Browser reports are untrusted and cannot prove camera use or misconduct.

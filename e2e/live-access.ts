@@ -397,6 +397,16 @@ export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
     await watchCamera();
     await page.getByLabel(/I agree to periodic camera stills/).check();
     const trace = observeStills(page);
+    const attempts = "**/assignments/mine/" + assignmentId + "/attempts";
+    let missed = 0;
+    // Drop read heartbeats for an entire three-still capture cycle. Keep
+    // the evidence channel live so it cannot mask loss of exam contact.
+    await page.route(attempts, (route) => {
+      if (route.request().postDataJSON().action !== "read")
+        return route.continue();
+      missed++;
+      return route.abort("internetdisconnected");
+    });
     const tracks = () =>
       page.evaluate(() =>
         (
@@ -486,6 +496,32 @@ export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
       trace.finish();
     }
 
+    const current = await db.examAttempt.findFirstOrThrow({
+      where: { organizationId, assignmentId, membershipId, number: 1 },
+      select: { id: true, deadline: true, lastContactAt: true },
+    });
+    if (!current.lastContactAt) throw Error("Missing initial heartbeat");
+    const silence = Date.now() - current.lastContactAt.getTime();
+    expect(silence).toBeGreaterThan(45000);
+    expect(missed).toBeGreaterThanOrEqual(3);
+    await page.unroute(attempts);
+    const recovered = page.waitForResponse(
+      (reply) =>
+        reply.url().endsWith("/" + assignmentId + "/attempts") && reply.ok(),
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    const state = (await (await recovered).json()).data;
+    expect(state).toMatchObject({
+      id: current.id,
+      state: "active",
+      deadline: current.deadline.toISOString(),
+    });
+    expect(
+      await db.browserSignal.count({
+        where: { organizationId, attemptId: current.id, kind: "connectionGap" },
+      }),
+    ).toBe(1);
+    console.log("Heartbeat recovery ms", silence, "missed reads", missed);
     await button("Exit exam").click();
     await button("Exit without submitting").click();
     await expect.poll(tracks).toEqual([["video", "ended"]]);
@@ -530,7 +566,6 @@ export async function checkWebcam(page: Page, screenshot: string, png: Buffer) {
       where,
       data: { deadline: new Date(Date.now() + 6500) },
     });
-    const attempts = "**/assignments/mine/" + assignmentId + "/attempts";
     const refresh = () =>
       page.evaluate(() =>
         document.dispatchEvent(new Event("visibilitychange")),

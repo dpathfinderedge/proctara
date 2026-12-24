@@ -28,8 +28,15 @@ jobs:
       - run: pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build
       - run: sudo apt-get update && sudo apt-get install -y qpdf
       - run: pnpm test:services
-      - run: pnpm exec playwright install --with-deps chromium
-      - env:
+      - id: browsers
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Check camera lifecycle with synthetic video
+        run: |
+          node e2e/camera-check.ts chromium
+          node e2e/camera-check.ts firefox
+          node e2e/camera-check.ts webkit
+      - if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        env:
           R2_ENDPOINT: http://127.0.0.1:4199
           R2_BUCKET: exam-test
           R2_ACCESS_KEY_ID: test
