@@ -1,3 +1,4 @@
+import { reconcileResults } from "./release.js";
 import { reconcileGrades } from "./grading.js";
 import { submissionMessage } from "./submissions.js";
 import { finalize } from "./finalization.js";
@@ -110,6 +111,7 @@ export async function startAssignmentWorker(
       await expireAttempts(db);
       await reconcileReceipts(db, env);
       await reconcileGrades(db);
+      await reconcileResults(db, env);
       const due = await db.assignmentMessage.findMany({
         where: { processedAt: null, dueAt: { lte: new Date() } },
         select: { id: true },

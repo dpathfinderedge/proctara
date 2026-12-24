@@ -2,7 +2,12 @@ import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { ArrowLeft, Download } from "lucide-react";
-import { answerGrant, gradeReview, gradeEdit } from "@proctara/contracts";
+import {
+  published,
+  answerGrant,
+  gradeReview,
+  gradeEdit,
+} from "@proctara/contracts";
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { control, toolsRow } from "@/components/ui/styles";
@@ -45,6 +50,23 @@ export function SubmissionReview({
     onSuccess: async (data) => {
       client.setQueryData(key, data);
       await client.invalidateQueries({ queryKey: base });
+    },
+  });
+  const [confirm, ask] = useState(false);
+  const publish = useMutation({
+    mutationFn: async (revision: number) =>
+      published.parse(
+        await apiRequest(
+          path + "/release",
+          "POST",
+          { revision },
+          organizationId,
+        ),
+      ),
+    onSuccess: async () => {
+      ask(false);
+      save.reset();
+      await review.refetch();
     },
   });
   const download = useMutation({
@@ -90,7 +112,8 @@ export function SubmissionReview({
               <div>
                 <h3 className="font-semibold wrap-anywhere">{data.learner}</h3>
                 <p className="text-xs text-muted-foreground">
-                  Attempt {data.number} · Unreleased
+                  Attempt {data.number} ·{" "}
+                  {data.released ? "Released" : "Unreleased"}
                 </p>
               </div>
               <strong className="tabular-nums">
@@ -110,6 +133,50 @@ export function SubmissionReview({
                         : " · Failed")}
               </strong>
             </div>
+            {data.best && (
+              <p className="text-muted-foreground">
+                Highest finalized score · {data.best.total} /{" "}
+                {data.best.maximum} (attempt {data.best.number})
+              </p>
+            )}
+            {data.released ? (
+              <p role="status">
+                Changes to marks or feedback are visible to the learner and
+                trigger a notification.
+              </p>
+            ) : (
+              data.release === "manual" &&
+              data.total !== null && (
+                <div className={toolsRow}>
+                  {confirm ? (
+                    <>
+                      <p>
+                        Publish this attempt’s marks and feedback to the learner
+                        now?
+                      </p>
+                      <Button
+                        variant="primary"
+                        disabled={publish.isPending}
+                        onClick={() => publish.mutate(data.revision)}
+                      >
+                        Confirm publication
+                      </Button>
+                      <Button
+                        disabled={publish.isPending}
+                        onClick={() => ask(false)}
+                      >
+                        Cancel publication
+                      </Button>
+                    </>
+                  ) : (
+                    <Button disabled={save.isPending} onClick={() => ask(true)}>
+                      Publish result
+                    </Button>
+                  )}
+                  {publish.error && <p role="alert">{publish.error.message}</p>}
+                </div>
+              )
+            )}
             <label className="grid gap-2 font-medium">
               Review section
               <select
@@ -171,11 +238,15 @@ export function SubmissionReview({
               key={position + "-" + data.revision}
               data={data}
               position={position}
-              pending={save.isPending}
+              pending={save.isPending || confirm}
               submit={save.mutate}
             />
             {save.isSuccess && (
-              <p role="status">Grade saved. Results remain private.</p>
+              <p role="status">
+                {data.released
+                  ? "Published result updated."
+                  : "Grade saved. Results remain private."}
+              </p>
             )}
             {save.error && (
               <div role="alert">

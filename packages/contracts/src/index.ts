@@ -12,3 +12,4 @@ export const errorResponse = z.object({
 export * from "./bank.js";
 export * from "./assignments.js";
 export * from "./grading.js";
+export * from "./results.js";

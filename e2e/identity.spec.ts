@@ -1347,14 +1347,6 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         png,
       );
       await webcamPage.close();
-      await account
-        .getByRole("button", { name: "Sign out", exact: true })
-        .click();
-      await expect(
-        student.getByRole("heading", { name: "Check your session" }),
-      ).toBeVisible();
-      await expect(room).toHaveCount(0);
-      await account.close();
 
       await expect(invited.getByText("Attempt 1 · Submitted")).toBeVisible();
       await click("Refresh progress");
@@ -1379,6 +1371,31 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(
         invited.getByText("Grade saved. Results remain private."),
       ).toBeVisible();
+      await click("Publish result");
+      await click("Confirm publication");
+      await expect(
+        invited.getByText(/Changes to marks or feedback/),
+      ).toBeVisible();
+      const resultsTab = await studentContext.newPage();
+      await resultsTab.goto("/workspace/results");
+      await resultsTab
+        .getByRole("button", { name: "View result", exact: true })
+        .first()
+        .click();
+      await expect(resultsTab.getByText("Clear responses")).toBeVisible();
+      await expect(resultsTab.getByText("Initial review")).toHaveCount(0);
+      const download = resultsTab.waitForEvent("download");
+      await resultsTab.getByRole("button", { name: /Download result/ }).click();
+      expect((await download).suggestedFilename()).toMatch(/\.txt$/);
+      await resultsTab.close();
+      await account
+        .getByRole("button", { name: "Sign out", exact: true })
+        .click();
+      await expect(
+        student.getByRole("heading", { name: "Check your session" }),
+      ).toBeVisible();
+      await expect(room).toHaveCount(0);
+      await account.close();
       await click("Back to submissions");
       const reviewSubmissions = submissions("review");
       await queue.getByLabel("Grading status").selectOption("review");

@@ -1,3 +1,4 @@
+import { AssignmentResults } from "./results";
 import { ExamCamera } from "./camera";
 import { CameraReadiness } from "./camera-readiness";
 import { Exam, Receipt, send, type Session } from "./exam";
@@ -387,6 +388,13 @@ function ExamEntry({
                 {past ? "Entry unavailable" : "Readiness checks"}
               </h2>
               {item.receipt && <Receipt value={item.receipt} />}
+              {item.used > 0 && (
+                <AssignmentResults
+                  organizationId={organizationId}
+                  userId={userId}
+                  assignmentId={id}
+                />
+              )}
               {past ? (
                 <p>
                   This assignment is {item.window}. You cannot start an attempt.

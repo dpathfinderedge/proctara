@@ -1,3 +1,4 @@
+import { bestScore } from "./results.js";
 import { z } from "zod";
 const feedback = z
   .string()
@@ -23,6 +24,9 @@ export const gradeChange = z.strictObject({
   awarded: mark,
 });
 export const gradeReview = z.strictObject({
+  best: bestScore.nullable(),
+  released: z.boolean(),
+  release: z.enum(["manual", "immediate", "scheduled"]),
   learner: z.string(),
   number: z.int().positive(),
   revision: z.int().nonnegative(),

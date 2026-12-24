@@ -1,3 +1,5 @@
+import { highest } from "./results.js";
+import { releaseGrade } from "./release.js";
 import { z } from "zod";
 import {
   gradeReview,
@@ -39,13 +41,14 @@ export async function reviewSubmission(
   edit?: z.infer<typeof gradeEdit>,
 ): Promise<z.infer<typeof gradeReview>> {
   const context = await (edit ? author : readAuthor)(tx, actor);
-  const { organizationId } = await read(tx, context, assignmentId);
+  const { organizationId, release } = await read(tx, context, assignmentId);
   const where = { organizationId, attemptId };
   const grade = await tx.attemptGrade.findFirst({
     where: { ...where, attempt: { assignmentId, finishedAt: { not: null } } },
     select: {
       dueAt: true,
       breakdown: true,
+      releasedAt: true,
       finalizedAt: true,
       revisions: {
         orderBy: { revision: "desc" },
@@ -60,6 +63,7 @@ export async function reviewSubmission(
       },
       attempt: {
         select: {
+          membershipId: true,
           answers: true,
           sequence: true,
           number: true,
@@ -133,6 +137,7 @@ export async function reviewSubmission(
       finalizedAt && !grade.finalizedAt ? "grade.finalized" : "grade.updated",
       attemptId,
     );
+    if (finalizedAt) await releaseGrade(tx, where, undefined, true);
     return reviewSubmission(tx, actor, assignmentId, attemptId);
   }
   const questions = publicationQuestions(fileLimits).parse(version.questions);
@@ -204,6 +209,18 @@ export async function reviewSubmission(
   );
   return gradeReview.parse({
     ...summarize(items, passingPercent),
+    best:
+      (
+        await highest(
+          tx,
+          organizationId,
+          attempt.membershipId,
+          [assignmentId],
+          false,
+        )
+      ).get(assignmentId) ?? null,
+    released: !!grade.releasedAt,
+    release,
     learner: learner.name,
     number: attempt.number,
     revision,

@@ -1,5 +1,8 @@
 import { reviewSubmission, grantAnswer } from "./submission-review.js";
 import { gradeEdit, answerAccess } from "@proctara/contracts";
+import { result, results } from "./results.js";
+import { publishResult } from "./release.js";
+import { resultQuery, publishInput } from "@proctara/contracts";
 import { gradingQueue } from "./grading-queue.js";
 import { evidenceAccess, submitEvidence } from "./evidence.js";
 import {
@@ -66,6 +69,18 @@ export function registerAssignments(route: Register, env: Environment) {
       ),
     "RepeatableRead",
   );
+  route(
+    "get",
+    "/assignments/mine/results",
+    (tx, a, r) => results(tx, a, resultQuery.parse(r.query)),
+    "RepeatableRead",
+  );
+  route(
+    "get",
+    "/assignments/mine/results/:id",
+    (tx, a, r) => result(tx, a, z.uuid().parse(r.params.id)),
+    "RepeatableRead",
+  );
   const submission = "/assignments/:id/grading/:attemptId";
   route(
     "get",
@@ -86,6 +101,15 @@ export function registerAssignments(route: Register, env: Environment) {
       z.uuid().parse(r.params.id),
       z.uuid().parse(r.params.attemptId),
       gradeEdit.parse(r.body),
+    ),
+  );
+  route("post", submission + "/release", (tx, a, r) =>
+    publishResult(
+      tx,
+      a,
+      z.uuid().parse(r.params.id),
+      z.uuid().parse(r.params.attemptId),
+      publishInput.parse(r.body).revision,
     ),
   );
   route("post", submission + "/file-access", (tx, a, r) =>

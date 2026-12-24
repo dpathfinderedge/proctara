@@ -67,9 +67,11 @@ export function Receipt({ value }: { value: Exclude<Result, Active> }) {
           : value.outcome === "expired"
             ? "Time expired. Saved answers submitted automatically."
             : "Your instructor closed this assignment. Saved answers submitted automatically."}{" "}
-        {value.grading === "complete"
-          ? "Grading complete. Awaiting result release."
-          : "Grading pending."}
+        {value.release === "released"
+          ? "Your result is available in Results."
+          : value.grading === "complete"
+            ? "Grading complete. Awaiting result release."
+            : "Grading pending."}
       </p>
       <p className="font-mono text-xs wrap-anywhere text-muted-foreground">
         {value.id}

@@ -59,7 +59,10 @@ function linksFor(info: WorkspaceInfo) {
       ["Question bank", "/workspace/question-bank", LibraryBig],
     );
   if (info.role === "learner")
-    items.push(["My assessments", "/workspace/my-assessments", ClipboardList]);
+    items.push(
+      ["My assessments", "/workspace/my-assessments", ClipboardList],
+      ["Results", "/workspace/results", ChartNoAxesCombined],
+    );
   if (info.role !== "learner")
     items.push(
       ["Learners", "/workspace/learners", GraduationCap],
