@@ -1,3 +1,4 @@
+import { gradingQueue } from "../src/assignments/grading-queue.js";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { expect } from "vitest";
@@ -188,6 +189,21 @@ export async function concurrentExams(
           },
         }),
       ).toBe(learners.length);
+      const queued = new Set<string>();
+      let after: string | undefined;
+      do {
+        const page = await db.$transaction((tx) =>
+          gradingQueue(tx, teacher, assignmentId, { filter: "pending", after }),
+        );
+        expect(page.items.length).toBeLessThanOrEqual(20);
+        for (const item of page.items) {
+          expect(item.status).toBe("pending");
+          expect(queued.has(item.id)).toBe(false);
+          queued.add(item.id);
+        }
+        after = page.next ?? undefined;
+      } while (after);
+      for (const attempt of attempts) expect(queued.has(attempt.id)).toBe(true);
       for (const [index, l] of learners.entries()) {
         const id = receipts[index]?.id;
         expect(attempts.find((row) => row.id === id)).toMatchObject({

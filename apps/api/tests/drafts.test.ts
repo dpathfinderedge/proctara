@@ -1,3 +1,4 @@
+import { gradingQueue } from "../src/assignments/grading-queue.js";
 import { gradeSubmission } from "../src/assignments/grading.js";
 import { concurrentExams } from "./concurrent-exams.js";
 import { duringRefresh } from "./monitoring-overlap.js";
@@ -1813,6 +1814,13 @@ test("drafts serialize quota, ownership and stale edits across membership change
       gradingRequiredAt: null,
       receiptDueAt: null,
     });
+    const submissions = (actor = second.actor) =>
+      db.$transaction((tx) => gradingQueue(tx, actor, open.id, {}));
+    for (const actor of [first.actor, learner.actor, admin])
+      await expect(submissions(actor)).rejects.toMatchObject({ status: 403 });
+    expect((await submissions()).items.some((item) => item.id === a.id)).toBe(
+      false,
+    );
     expect(await gradeSubmission(db, org.id, a.id)).toBe(false);
     expect(await dispatchReceipt(db, env, a.id)).toBe(false);
     const receipts = await duringRefresh(
@@ -1844,6 +1852,15 @@ test("drafts serialize quota, ownership and stale edits across membership change
       true,
     ]);
     expect(await grade()).toBe(false);
+    const graded = await db.$transaction((tx) =>
+      gradingQueue(tx, second.actor, open.id, { filter: "graded" }),
+    );
+    expect(graded.items).toContainEqual(
+      expect.objectContaining({ id: a.id, status: "graded" }),
+    );
+    expect(JSON.stringify(graded)).not.toMatch(
+      /"answers"|"breakdown"|"sessionId"|"awarded"/,
+    );
     expect(
       await db.attemptGrade.findUniqueOrThrow({ where: { attemptId: a.id } }),
     ).toMatchObject({

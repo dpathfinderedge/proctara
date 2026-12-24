@@ -143,6 +143,23 @@ export const monitorFilter = z.enum([
   "uncertain",
   "flagged",
 ]);
+export const gradingFilter = z.enum(["all", "pending", "review", "graded"]);
+export const gradingQuery = assignmentQuery.extend({
+  filter: gradingFilter.optional(),
+});
+export const gradingPage = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      learner: z.string(),
+      email: z.string(),
+      number: z.int().positive(),
+      submittedAt: instant,
+      status: gradingFilter.exclude(["all"]),
+    }),
+  ),
+  next: z.uuid().nullable(),
+});
 export const monitorQuery = assignmentQuery.extend({
   filter: monitorFilter.optional(),
 });
