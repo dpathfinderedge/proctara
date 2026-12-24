@@ -96,6 +96,12 @@ export function scoreAttempt(
       awarded: award(q, options, saved[position]),
     };
   });
+  return summarize(items, passingPercent);
+}
+
+export function summarize<
+  T extends { maximum: number; awarded: number | null },
+>(items: T[], passingPercent: number | null) {
   const maximum = items.reduce(
     (sum, item) => sum.plus(item.maximum),
     new Points(0),

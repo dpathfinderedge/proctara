@@ -1,3 +1,4 @@
+import { reviewSubmission } from "../src/assignments/submission-review.js";
 import { gradingQueue } from "../src/assignments/grading-queue.js";
 import { gradeSubmission } from "../src/assignments/grading.js";
 import { concurrentExams } from "./concurrent-exams.js";
@@ -1814,6 +1815,18 @@ test("drafts serialize quota, ownership and stale edits across membership change
       gradingRequiredAt: null,
       receiptDueAt: null,
     });
+    const markEdit = {
+      revision: 0,
+      reason: "Rubric correction",
+      feedback: "Revised",
+      question: { position: 0, awarded: 0 },
+    };
+    for (const actor of [first.actor, learner.actor, admin])
+      await expect(
+        db.$transaction((tx) =>
+          reviewSubmission(tx, actor, open.id, a.id, markEdit),
+        ),
+      ).rejects.toMatchObject({ status: 403 });
     const submissions = (actor = second.actor) =>
       db.$transaction((tx) => gradingQueue(tx, actor, open.id, {}));
     for (const actor of [first.actor, learner.actor, admin])
@@ -1852,6 +1865,22 @@ test("drafts serialize quota, ownership and stale edits across membership change
       true,
     ]);
     expect(await grade()).toBe(false);
+    const overall = await db.$transaction((tx) =>
+      reviewSubmission(tx, second.actor, open.id, a.id, {
+        ...markEdit,
+        question: null,
+      }),
+    );
+    expect(overall).toMatchObject({
+      total: "2",
+      feedback: "Revised",
+      revision: 1,
+    });
+    await expect(
+      db.$transaction((tx) =>
+        reviewSubmission(tx, second.actor, open.id, a.id, markEdit),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
     const graded = await db.$transaction((tx) =>
       gradingQueue(tx, second.actor, open.id, { filter: "graded" }),
     );

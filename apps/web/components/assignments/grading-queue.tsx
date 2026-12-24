@@ -1,3 +1,4 @@
+import { SubmissionReview } from "./submission-review";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ClipboardCheck, RefreshCw } from "lucide-react";
@@ -20,6 +21,7 @@ export function GradingQueue({
   userId,
   assignmentId,
 }: Scope & { assignmentId: string }) {
+  const [attempt, selectAttempt] = useState<string>();
   const [open, toggle] = useState(false);
   const [filter, setFilter] = useState(gradingFilter.parse("all"));
   const [pages, setPages] = useState<string[]>([]);
@@ -51,6 +53,16 @@ export function GradingQueue({
         ),
       ),
   });
+  if (attempt)
+    return (
+      <SubmissionReview
+        userId={userId}
+        organizationId={organizationId}
+        assignmentId={assignmentId}
+        attemptId={attempt}
+        close={() => selectAttempt(undefined)}
+      />
+    );
   const next = query.data?.next;
   return (
     <section
@@ -105,7 +117,7 @@ export function GradingQueue({
               {query.data.items.map((item) => (
                 <li
                   key={item.id}
-                  className="grid gap-2 py-3 text-sm sm:grid-cols-[1fr_1fr_auto] sm:items-center"
+                  className="grid gap-2 py-3 text-sm sm:grid-cols-[1fr_1fr_auto_auto] sm:items-center"
                 >
                   <div className="min-w-0 wrap-anywhere">
                     <strong>{item.learner}</strong>
@@ -131,6 +143,12 @@ export function GradingQueue({
                   >
                     {labels[item.status]}
                   </span>
+                  <Button
+                    disabled={item.status === "pending"}
+                    onClick={() => selectAttempt(item.id)}
+                  >
+                    Review submission
+                  </Button>
                 </li>
               ))}
             </ul>
