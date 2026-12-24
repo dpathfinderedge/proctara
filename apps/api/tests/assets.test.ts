@@ -326,6 +326,12 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
               maxFiles: 1,
               maxBytesPerFile: 4096,
             },
+            {
+              type: "written",
+              prompt: "Explain your drawing",
+              marks: 2,
+              required: true,
+            },
           ],
         },
       }),
@@ -529,9 +535,17 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       action: "attach",
       assetId: documentId,
     });
+    await command({ ...control, revision: 10, action: "move", position: 1 });
+    await command({
+      ...control,
+      revision: 11,
+      action: "save",
+      position: 1,
+      answer: "The diagram shows the exit.",
+    });
     const receipt = await command({
       ...control,
-      revision: 10,
+      revision: 12,
       action: "submit",
     });
     expect(receipt).toMatchObject({ state: "submitted" });
@@ -556,7 +570,7 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       dueAt: null,
       finalizedAt: null,
       breakdown: {
-        items: [{ awarded: null }],
+        items: [{ awarded: null }, { awarded: null }],
         total: null,
         percentage: null,
         passed: null,
@@ -580,9 +594,11 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     expect(objects.get(assetKey(documentId, true))).toEqual(pdf);
     expect(
       await db.examAttempt.findUnique({ where: { id: start.id } }),
-    ).toMatchObject({ answers: { "0": [documentId] } });
+    ).toMatchObject({
+      answers: { "0": [documentId], "1": "The diagram shows the exit." },
+    });
 
-    const fileGrant = (actor: typeof teacher, id: string) =>
+    const fileGrant = (actor: typeof a.actor, id: string) =>
       db.$transaction((tx) =>
         grantAnswer(tx, actor, env, assignment.id, start.id, {
           position: 0,
@@ -623,19 +639,42 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     const corrected = await mark(1, 2);
     expect(corrected).toMatchObject({
       revision: 2,
-      total: "2",
-      percentage: "100.00",
+      total: null,
+      percentage: null,
       items: [
         {
           feedback: "Clear drawing",
           files: [{ id: documentId, name: "work.pdf" }],
         },
+        { awarded: null, response: ["The diagram shows the exit."] },
       ],
     });
     expect(corrected.history[0]).toMatchObject({
       reason: "Diagram checked",
       changes: [{ previous: 1.5, awarded: 2 }],
     });
+    const finalized = await db.$transaction((tx) =>
+      reviewSubmission(tx, teacher, assignment.id, start.id, {
+        revision: 2,
+        reason: "Writing rubric",
+        feedback: "Explain the symbols",
+        question: { position: 1, awarded: 1.5 },
+      }),
+    );
+    expect(finalized).toMatchObject({
+      total: "3.5",
+      maximum: "4",
+      percentage: "87.50",
+      revision: 3,
+    });
+    const privateReceipt = await command({ ...control, action: "read" });
+    expect(privateReceipt).toMatchObject({
+      grading: "complete",
+      release: "unreleased",
+    });
+    expect(JSON.stringify(privateReceipt)).not.toMatch(
+      /87\.50|Explain the symbols|Clear drawing|Diagram checked/,
+    );
     expect(await gradeSubmission(db, organizationId, start.id)).toBe(false);
     // The next attempt starts under the lower plan. An upgrade can then
     // restore capacity without restarting or replacing that attempt.

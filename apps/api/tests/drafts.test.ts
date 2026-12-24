@@ -1815,7 +1815,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
       gradingRequiredAt: null,
       receiptDueAt: null,
     });
-    const adjust = {
+    const markEdit = {
       revision: 0,
       reason: "Rubric correction",
       feedback: "Revised",
@@ -1824,7 +1824,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     for (const actor of [first.actor, learner.actor, admin])
       await expect(
         db.$transaction((tx) =>
-          reviewSubmission(tx, actor, open.id, a.id, adjust),
+          reviewSubmission(tx, actor, open.id, a.id, markEdit),
         ),
       ).rejects.toMatchObject({ status: 403 });
     const submissions = (actor = second.actor) =>
@@ -1867,7 +1867,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     expect(await grade()).toBe(false);
     const overall = await db.$transaction((tx) =>
       reviewSubmission(tx, second.actor, open.id, a.id, {
-        ...adjust,
+        ...markEdit,
         question: null,
       }),
     );
@@ -1878,7 +1878,7 @@ test("drafts serialize quota, ownership and stale edits across membership change
     });
     await expect(
       db.$transaction((tx) =>
-        reviewSubmission(tx, second.actor, open.id, a.id, adjust),
+        reviewSubmission(tx, second.actor, open.id, a.id, markEdit),
       ),
     ).rejects.toMatchObject({ status: 409 });
     const graded = await db.$transaction((tx) =>
