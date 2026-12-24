@@ -1,3 +1,4 @@
+import { ownAnswers } from "./answer-review.js";
 import { z } from "zod";
 import {
   bestScore,
@@ -124,10 +125,14 @@ export async function result(tx: Tx, actor: Actor, id: string) {
     },
     select: {
       number: true,
-      grade: { select: { releasedAt: true, breakdown: true } },
+      grade: {
+        select: { answerReview: true, releasedAt: true, breakdown: true },
+      },
       recipient: {
         select: {
-          assignment: { select: { version: { select: { settings: true } } } },
+          assignment: {
+            select: { version: { select: { draftId: true, settings: true } } },
+          },
         },
       },
     },
@@ -138,6 +143,14 @@ export async function result(tx: Tx, actor: Actor, id: string) {
     number: row.number,
     title: draftSettings.parse(row.recipient.assignment.version.settings).title,
     releasedAt: row.grade.releasedAt.toISOString(),
+    review: row.grade.answerReview
+      ? await ownAnswers(
+          tx,
+          owner,
+          id,
+          row.recipient.assignment.version.draftId,
+        )
+      : null,
     score: row.grade.breakdown,
   });
 }

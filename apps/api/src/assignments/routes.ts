@@ -2,7 +2,8 @@ import { reviewSubmission, grantAnswer } from "./submission-review.js";
 import { gradeEdit, answerAccess } from "@proctara/contracts";
 import { result, results } from "./results.js";
 import { publishResult } from "./release.js";
-import { resultQuery, publishInput } from "@proctara/contracts";
+import { setReview } from "./answer-review.js";
+import { reviewAccess, resultQuery, publishInput } from "@proctara/contracts";
 import { gradingQueue } from "./grading-queue.js";
 import { evidenceAccess, submitEvidence } from "./evidence.js";
 import {
@@ -101,6 +102,15 @@ export function registerAssignments(route: Register, env: Environment) {
       z.uuid().parse(r.params.id),
       z.uuid().parse(r.params.attemptId),
       gradeEdit.parse(r.body),
+    ),
+  );
+  route("patch", submission + "/answer-review", (tx, a, r) =>
+    setReview(
+      tx,
+      a,
+      z.uuid().parse(r.params.id),
+      z.uuid().parse(r.params.attemptId),
+      reviewAccess.parse(r.body).enabled,
     ),
   );
   route("post", submission + "/release", (tx, a, r) =>

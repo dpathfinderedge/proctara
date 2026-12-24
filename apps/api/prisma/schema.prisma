@@ -418,6 +418,7 @@ model GradeRevision {
 }
 
 model AttemptGrade {
+  answerReview Boolean @default(false)
   releasedAt DateTime?
   releaseDueAt DateTime?
   resultMailDueAt DateTime?

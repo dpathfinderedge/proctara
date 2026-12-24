@@ -1,3 +1,4 @@
+import { reviewAccess } from "@proctara/contracts";
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -66,6 +67,20 @@ export function SubmissionReview({
     onSuccess: async () => {
       ask(false);
       save.reset();
+      await review.refetch();
+    },
+  });
+  const permission = useMutation({
+    mutationFn: async (enabled: boolean) =>
+      reviewAccess.parse(
+        await apiRequest(
+          path + "/answer-review",
+          "PATCH",
+          { enabled },
+          organizationId,
+        ),
+      ),
+    onSuccess: async () => {
       await review.refetch();
     },
   });
@@ -138,6 +153,28 @@ export function SubmissionReview({
                 Highest finalized score · {data.best.total} /{" "}
                 {data.best.maximum} (attempt {data.best.number})
               </p>
+            )}
+            {data.released && (
+              <div className="grid gap-2 rounded-xl border border-border p-4">
+                <strong>Answer review</strong>
+                <p>
+                  Allow this learner to see the questions and their responses
+                  once all assignments for this assessment have ended. Review
+                  pauses during new deliveries.
+                </p>
+                <Button
+                  className="justify-self-start"
+                  disabled={permission.isPending}
+                  onClick={() => permission.mutate(!data.answerReview)}
+                >
+                  {data.answerReview
+                    ? "Disable answer review"
+                    : "Enable answer review"}
+                </Button>
+                {permission.error && (
+                  <p role="alert">{permission.error.message}</p>
+                )}
+              </div>
             )}
             {data.released ? (
               <p role="status">

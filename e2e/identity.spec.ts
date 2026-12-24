@@ -731,6 +731,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.getByLabel(/Block copy/).check();
       await invited.getByLabel(/Require fullscreen/).check();
       await invited.getByLabel("Webcam-assisted exam").check();
+      await invited.getByLabel("Result release").selectOption("manual");
       await invited.getByLabel("Starts", { exact: true }).fill(date(-1));
       await invited.getByLabel("Deadline", { exact: true }).fill(date(4));
       await invited.getByRole("checkbox", { name: /Alex Morgan/ }).check();
@@ -1360,6 +1361,23 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       const queue = invited.getByRole("region", { name: "Submission queue" });
       await expect(queue.getByText("Attempt 1", { exact: true })).toBeVisible();
       await queue.getByRole("button", { name: "Review submission" }).click();
+      await expect(invited.getByText("1 awaiting marks")).toBeVisible();
+      await expect(
+        invited.getByRole("button", { name: "Publish result", exact: true }),
+      ).toHaveCount(0);
+      const sections = invited.getByLabel("Review section");
+      const pendingFile = await sections
+        .locator("option")
+        .filter({ hasText: "Needs review" })
+        .getAttribute("value");
+      if (!pendingFile) throw Error("Missing file question");
+      await sections.selectOption(pendingFile);
+      await invited.getByLabel(/Awarded marks out of/).fill("1");
+      await invited
+        .getByLabel("Reason for change (private)")
+        .fill("Plan reviewed");
+      await click("Save mark");
+      await expect(invited.getByText(/Highest finalized score/)).toBeVisible();
       await invited.getByLabel("Review section").selectOption("-1");
       await invited
         .getByLabel("Overall feedback", { exact: true })

@@ -38,7 +38,13 @@ export const publishedGrade = z.object({
     }),
   ),
 });
+export const reviewAccess = z.strictObject({ enabled: z.boolean() });
 export const resultDetail = z.strictObject({
+  review: z
+    .array(
+      z.strictObject({ prompt: z.string(), response: z.array(z.string()) }),
+    )
+    .nullable(),
   id: z.uuid(),
   number: z.int(),
   title: z.string(),

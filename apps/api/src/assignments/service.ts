@@ -24,7 +24,7 @@ import { denied, IdentityError } from "../identity/errors.js";
 
 type Query = z.infer<typeof assignmentQuery>;
 type Context = Awaited<ReturnType<typeof author>>;
-const versionFields = { number: true, settings: true };
+const versionFields = { number: true, settings: true, draftId: true };
 const fields = {
   version: { select: versionFields },
   _count: { select: { recipients: { where: { removedAt: null } } } },

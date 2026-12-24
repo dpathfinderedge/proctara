@@ -14,6 +14,7 @@ import {
   noticeCount,
   noticePage,
   monitorFilter,
+  reviewAccess,
   resultPage,
   resultDetail,
   published,
@@ -218,6 +219,13 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Read one released result for the authenticated learner",
     resultDetail,
+  ],
+  [
+    "assignments/{id}/grading/{attemptId}/answer-review",
+    "patch",
+    "Allow or withdraw review of own submitted responses after all deliveries close",
+    reviewAccess,
+    reviewAccess,
   ],
   [
     "assignments/{id}/grading/{attemptId}/release",

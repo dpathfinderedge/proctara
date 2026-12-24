@@ -148,6 +148,14 @@ function History({
                       {q.awarded} / {q.maximum}
                     </span>
                   </div>
+                  {data.review?.[i] && (
+                    <div className="grid gap-2 whitespace-pre-wrap wrap-anywhere">
+                      <p>{data.review[i].prompt}</p>
+                      <p className="border-l-2 border-primary pl-3">
+                        {data.review[i].response.join("\n") || "No response"}
+                      </p>
+                    </div>
+                  )}
                   {q.feedback && (
                     <p className="whitespace-pre-wrap wrap-anywhere">
                       {q.feedback}

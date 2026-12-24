@@ -1,3 +1,4 @@
+import { setReview } from "../src/assignments/answer-review.js";
 import { publishResult, reconcileResults } from "../src/assignments/release.js";
 import { results as listResults, result } from "../src/assignments/results.js";
 import { stop } from "../src/assignments/service.js";
@@ -970,7 +971,24 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       ),
     ).rejects.toMatchObject(denied);
     await expect(send(requestStill)).rejects.toMatchObject(denied);
+    const share = (enabled: boolean, actor = teacher) =>
+      db.$transaction((tx) =>
+        setReview(tx, actor, assignment.id, start.id, enabled),
+      );
+    expect((await visible()).review).toBeNull();
+    await db.$transaction((tx) => stop(tx, teacher, assignment.id, "close"));
+    await expect(share(true)).rejects.toMatchObject({ status: 409 });
     await db.$transaction((tx) => stop(tx, teacher, camera.id, "close"));
+    await expect(share(true, learner)).rejects.toMatchObject({ status: 403 });
+    await share(true);
+    const withAnswers = await visible();
+    expect(withAnswers.review?.[1]).toEqual({
+      prompt: "Explain your drawing",
+      response: ["The diagram shows the exit."],
+    });
+    expect(JSON.stringify(withAnswers)).not.toContain(documentId);
+    await share(false);
+    expect((await visible()).review).toBeNull();
     expect(await gradeSubmission(db, organizationId, attempt.id)).toBe(true);
     expect(
       await db.$transaction((tx) => result(tx, learner, attempt.id)),

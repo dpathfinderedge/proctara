@@ -25,6 +25,7 @@ export const gradeChange = z.strictObject({
 });
 export const gradeReview = z.strictObject({
   best: bestScore.nullable(),
+  answerReview: z.boolean(),
   released: z.boolean(),
   release: z.enum(["manual", "immediate", "scheduled"]),
   learner: z.string(),

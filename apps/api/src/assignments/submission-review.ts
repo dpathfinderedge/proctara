@@ -1,3 +1,4 @@
+import { selectedResponse } from "./answer-review.js";
 import { highest } from "./results.js";
 import { releaseGrade } from "./release.js";
 import { z } from "zod";
@@ -48,6 +49,7 @@ export async function reviewSubmission(
     select: {
       dueAt: true,
       breakdown: true,
+      answerReview: true,
       releasedAt: true,
       finalizedAt: true,
       revisions: {
@@ -167,24 +169,7 @@ export async function reviewSubmission(
       if (!q || !slot || slot.index !== index || q.marks !== maximum)
         throw Error("Inconsistent grade");
       const value = saved[position];
-      const response =
-        typeof value === "string"
-          ? [value]
-          : q.type === "file"
-            ? []
-            : z
-                .array(z.int())
-                .parse(value ?? [])
-                .map((i) => {
-                  if (q.type === "boolean") return i === 0 ? "True" : "False";
-                  const original = slot.options[i];
-                  const option =
-                    q.type === "choice" && original !== undefined
-                      ? q.options[original]
-                      : undefined;
-                  if (!option) throw Error("Invalid selection");
-                  return option.label;
-                });
+      const response = selectedResponse(q, slot.options, value);
       const attachments =
         q.type === "file"
           ? z
@@ -219,6 +204,7 @@ export async function reviewSubmission(
           false,
         )
       ).get(assignmentId) ?? null,
+    answerReview: grade.answerReview,
     released: !!grade.releasedAt,
     release,
     learner: learner.name,
