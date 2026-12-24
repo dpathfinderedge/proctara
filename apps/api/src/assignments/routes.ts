@@ -1,3 +1,5 @@
+import { reviewSubmission, grantAnswer } from "./submission-review.js";
+import { gradeEdit, answerAccess } from "@proctara/contracts";
 import { gradingQueue } from "./grading-queue.js";
 import { evidenceAccess, submitEvidence } from "./evidence.js";
 import {
@@ -63,6 +65,38 @@ export function registerAssignments(route: Register, env: Environment) {
         gradingQuery.parse(r.query),
       ),
     "RepeatableRead",
+  );
+  const submission = "/assignments/:id/grading/:attemptId";
+  route(
+    "get",
+    submission,
+    (tx, a, r) =>
+      reviewSubmission(
+        tx,
+        a,
+        z.uuid().parse(r.params.id),
+        z.uuid().parse(r.params.attemptId),
+      ),
+    "RepeatableRead",
+  );
+  route("patch", submission, (tx, a, r) =>
+    reviewSubmission(
+      tx,
+      a,
+      z.uuid().parse(r.params.id),
+      z.uuid().parse(r.params.attemptId),
+      gradeEdit.parse(r.body),
+    ),
+  );
+  route("post", submission + "/file-access", (tx, a, r) =>
+    grantAnswer(
+      tx,
+      a,
+      env,
+      z.uuid().parse(r.params.id),
+      z.uuid().parse(r.params.attemptId),
+      answerAccess.parse(r.body),
+    ),
   );
   monitoringGet("/assignments/:id/alerts", (tx, a, r) =>
     alerts(tx, a, z.uuid().parse(r.params.id), alertQuery.parse(r.query)),

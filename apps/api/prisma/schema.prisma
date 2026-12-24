@@ -405,7 +405,20 @@ model MailDelivery {
   @@index([availableAt])
 }
 
+model GradeRevision {
+  attemptId String
+  organizationId String
+  revision Int
+  grade AttemptGrade @relation(fields:[organizationId,attemptId],references:[organizationId,attemptId],onDelete:Restrict,onUpdate:Restrict)
+  actorId String
+  reason String
+  changes Json
+  createdAt DateTime @default(now())
+  @@id([attemptId,revision])
+}
+
 model AttemptGrade {
+  revisions GradeRevision[]
   attemptId String @id
   organizationId String
   attempt ExamAttempt @relation(fields:[organizationId,attemptId],references:[organizationId,id],onDelete:Restrict,onUpdate:Restrict)

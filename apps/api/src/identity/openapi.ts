@@ -14,6 +14,10 @@ import {
   noticeCount,
   noticePage,
   monitorFilter,
+  gradeReview,
+  gradeEdit,
+  answerAccess,
+  answerGrant,
   gradingFilter,
   gradingPage,
   monitoringDetail,
@@ -204,6 +208,26 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "List the instructor's submitted attempts by grading status, newest first",
     gradingPage,
+  ],
+  [
+    "assignments/{id}/grading/{attemptId}",
+    "get",
+    "Read one owned submission with marks and the latest 20 revisions",
+    gradeReview,
+  ],
+  [
+    "assignments/{id}/grading/{attemptId}",
+    "patch",
+    "Save one question or overall feedback against the current revision",
+    gradeReview,
+    gradeEdit,
+  ],
+  [
+    "assignments/{id}/grading/{attemptId}/file-access",
+    "post",
+    "Grant audited access to one scanned answer for 30 seconds",
+    answerGrant,
+    answerAccess,
   ],
   ["assignments", "get", "List own assignments", assignmentPage],
   [
@@ -628,6 +652,13 @@ for (const [path, method, summary, output, input] of routes) {
         required: false,
         schema: { type: "string" },
       });
+  if (path.includes("{attemptId}"))
+    parameters.push({
+      name: "attemptId",
+      in: "path",
+      required: true,
+      schema: { type: "string", format: "uuid" },
+    });
   if (path.includes("{versionId}"))
     parameters.push({
       name: "versionId",

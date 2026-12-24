@@ -42,13 +42,15 @@ export function storage(env: Environment) {
         new PutObjectCommand({ Bucket, Key, ContentType, ContentLength }),
         { expiresIn },
       ),
-    download: (Key: string, expiresIn = 60) =>
+    download: (Key: string, expiresIn = 60, attachment = false) =>
       getSignedUrl(
         client,
         new GetObjectCommand({
           Bucket,
           Key,
-          ResponseContentType: "image/png",
+          ...(attachment
+            ? { ResponseContentDisposition: "attachment" }
+            : { ResponseContentType: "image/png" }),
           ResponseCacheControl: "private, no-store",
         }),
         { expiresIn },

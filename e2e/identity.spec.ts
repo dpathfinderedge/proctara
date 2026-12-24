@@ -1367,6 +1367,19 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       expect((await allSubmissions).status()).toBe(200);
       const queue = invited.getByRole("region", { name: "Submission queue" });
       await expect(queue.getByText("Attempt 1", { exact: true })).toBeVisible();
+      await queue.getByRole("button", { name: "Review submission" }).click();
+      await invited.getByLabel("Review section").selectOption("-1");
+      await invited
+        .getByLabel("Overall feedback", { exact: true })
+        .fill("Clear responses");
+      await invited
+        .getByLabel("Reason for change (private)")
+        .fill("Initial review");
+      await click("Save overall feedback");
+      await expect(
+        invited.getByText("Grade saved. Results remain private."),
+      ).toBeVisible();
+      await click("Back to submissions");
       const reviewSubmissions = submissions("review");
       await queue.getByLabel("Grading status").selectOption("review");
       expect((await reviewSubmissions).status()).toBe(200);

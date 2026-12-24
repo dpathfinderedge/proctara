@@ -1,3 +1,7 @@
+import {
+  reviewSubmission,
+  grantAnswer,
+} from "../src/assignments/submission-review.js";
 import { gradingQueue } from "../src/assignments/grading-queue.js";
 import { concurrentEvidence } from "./concurrent-evidence.js";
 import { submitEvidence, evidenceAccess } from "../src/assignments/evidence.js";
@@ -578,6 +582,61 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       await db.examAttempt.findUnique({ where: { id: start.id } }),
     ).toMatchObject({ answers: { "0": [documentId] } });
 
+    const fileGrant = (actor: typeof teacher, id: string) =>
+      db.$transaction((tx) =>
+        grantAnswer(tx, actor, env, assignment.id, start.id, {
+          position: 0,
+          id,
+        }),
+      );
+    for (const actor of [a.actor, b.actor, learner]) {
+      await expect(fileGrant(actor, documentId)).rejects.toMatchObject({
+        status: 403,
+      });
+      await expect(
+        db.$transaction((tx) =>
+          reviewSubmission(tx, actor, assignment.id, start.id),
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+    }
+    await expect(fileGrant(teacher, failedId)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(fileGrant(teacher, documentId)).resolves.toMatchObject({
+      url: "https://storage.example.test/authorized",
+    });
+    const mark = (revision: number, awarded: number) =>
+      db.$transaction((tx) =>
+        reviewSubmission(tx, teacher, assignment.id, start.id, {
+          revision,
+          reason: "Diagram checked",
+          feedback: "Clear drawing",
+          question: { position: 0, awarded },
+        }),
+      );
+    await expect(mark(0, 3)).rejects.toMatchObject({ status: 400 });
+    const saves = await Promise.allSettled([mark(0, 1.5), mark(0, 1.5)]);
+    expect(saves.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(saves.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { status: 409 },
+    });
+    const corrected = await mark(1, 2);
+    expect(corrected).toMatchObject({
+      revision: 2,
+      total: "2",
+      percentage: "100.00",
+      items: [
+        {
+          feedback: "Clear drawing",
+          files: [{ id: documentId, name: "work.pdf" }],
+        },
+      ],
+    });
+    expect(corrected.history[0]).toMatchObject({
+      reason: "Diagram checked",
+      changes: [{ previous: 1.5, awarded: 2 }],
+    });
+    expect(await gradeSubmission(db, organizationId, start.id)).toBe(false);
     // The next attempt starts under the lower plan. An upgrade can then
     // restore capacity without restarting or replacing that attempt.
     const next = await command({ ...control, number: 2, action: "start" });
