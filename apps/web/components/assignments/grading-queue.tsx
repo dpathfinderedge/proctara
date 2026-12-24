@@ -114,7 +114,7 @@ export function GradingQueue({
                     </p>
                   </div>
                   <div>
-                    Attempt {item.number}
+                    <span>Attempt {item.number}</span>
                     <p className="text-xs text-muted-foreground">
                       <time dateTime={item.submittedAt}>
                         {date(item.submittedAt)}

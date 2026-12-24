@@ -1358,10 +1358,18 @@ test("register, verify by email, provision Free, sign out and recover", async ({
 
       await expect(invited.getByText("Attempt 1 · Submitted")).toBeVisible();
       await click("Refresh progress");
+      const submissions = (filter: string) =>
+        invited.waitForResponse((response) =>
+          response.url().endsWith("/grading?filter=" + filter),
+        );
+      const allSubmissions = submissions("all");
       await click("Grading queue");
+      expect((await allSubmissions).status()).toBe(200);
       const queue = invited.getByRole("region", { name: "Submission queue" });
       await expect(queue.getByText("Attempt 1", { exact: true })).toBeVisible();
+      const reviewSubmissions = submissions("review");
       await queue.getByLabel("Grading status").selectOption("review");
+      expect((await reviewSubmissions).status()).toBe(200);
       await expect(
         queue
           .getByText("No submissions", { exact: false })
