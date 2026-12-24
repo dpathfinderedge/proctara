@@ -1,3 +1,4 @@
+import { gradingQueue } from "../src/assignments/grading-queue.js";
 import { concurrentEvidence } from "./concurrent-evidence.js";
 import { submitEvidence, evidenceAccess } from "../src/assignments/evidence.js";
 import { timeline } from "../src/assignments/signal-reviews.js";
@@ -532,6 +533,17 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     expect(receipt).toMatchObject({ state: "submitted" });
     expect(receipt).not.toHaveProperty("files");
     expect(await gradeSubmission(db, organizationId, start.id)).toBe(true);
+    const reviewPage = await db.$transaction((tx) =>
+      gradingQueue(tx, teacher, assignment.id, { filter: "review" }),
+    );
+    expect(reviewPage.items).toMatchObject([
+      { id: start.id, status: "review" },
+    ]);
+    await expect(
+      db.$transaction((tx) =>
+        gradingQueue(tx, teacher, assignment.id, { after: randomUUID() }),
+      ),
+    ).rejects.toMatchObject({ status: 403 });
     expect(
       await db.attemptGrade.findUniqueOrThrow({
         where: { attemptId: start.id },

@@ -1358,6 +1358,16 @@ test("register, verify by email, provision Free, sign out and recover", async ({
 
       await expect(invited.getByText("Attempt 1 · Submitted")).toBeVisible();
       await click("Refresh progress");
+      await click("Grading queue");
+      const queue = invited.getByRole("region", { name: "Submission queue" });
+      await expect(queue.getByText("Attempt 1", { exact: true })).toBeVisible();
+      await queue.getByLabel("Grading status").selectOption("review");
+      await expect(
+        queue
+          .getByText("No submissions", { exact: false })
+          .or(queue.getByRole("listitem").first()),
+      ).toBeVisible();
+      await click("Grading queue");
       await click("Close assignment");
       await click("Confirm closure");
       await expect(invited.getByText("closed", { exact: true })).toBeVisible();

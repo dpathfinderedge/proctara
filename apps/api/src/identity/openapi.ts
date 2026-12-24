@@ -14,6 +14,8 @@ import {
   noticeCount,
   noticePage,
   monitorFilter,
+  gradingFilter,
+  gradingPage,
   monitoringDetail,
   monitoringPage,
   signalKind,
@@ -196,6 +198,12 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Filter latest learner sessions and show whole-assignment counts. Review and connection filters overlap attempt states.",
     monitoringDetail,
+  ],
+  [
+    "assignments/{id}/grading",
+    "get",
+    "List the instructor's submitted attempts by grading status, newest first",
+    gradingPage,
   ],
   ["assignments", "get", "List own assignments", assignmentPage],
   [
@@ -535,6 +543,12 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path === "assignments/{id}/grading")
+    parameters.push({
+      name: "filter",
+      in: "query",
+      schema: z.toJSONSchema(gradingFilter),
+    });
   if (path === "assignments/{id}/monitoring")
     parameters.push({
       name: "filter",
@@ -586,6 +600,7 @@ for (const [path, method, summary, output, input] of routes) {
     });
   if (
     (path === "assignments/live" ||
+      path === "assignments/{id}/grading" ||
       path === "assignments/{id}/monitoring" ||
       path === "assignments" ||
       path === "assignments/mine" ||

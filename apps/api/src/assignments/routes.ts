@@ -1,3 +1,4 @@
+import { gradingQueue } from "./grading-queue.js";
 import { evidenceAccess, submitEvidence } from "./evidence.js";
 import {
   evidenceAccess as evidenceRequest,
@@ -15,6 +16,7 @@ import { alerts, markAlertRead } from "./alerts.js";
 import { alertQuery, alertRead } from "@proctara/contracts";
 import { z } from "zod";
 import {
+  gradingQuery,
   monitorQuery,
   myAssignmentsQuery,
   examCommand,
@@ -50,6 +52,18 @@ export function registerAssignments(route: Register, env: Environment) {
   const monitoringGet = (path: string, read: Parameters<Register>[2]) =>
     route("get", path, read, "RepeatableRead");
   const development = env.APP_ENV === "development" || env.APP_ENV === "test";
+  route(
+    "get",
+    "/assignments/:id/grading",
+    (tx, a, r) =>
+      gradingQueue(
+        tx,
+        a,
+        z.uuid().parse(r.params.id),
+        gradingQuery.parse(r.query),
+      ),
+    "RepeatableRead",
+  );
   monitoringGet("/assignments/:id/alerts", (tx, a, r) =>
     alerts(tx, a, z.uuid().parse(r.params.id), alertQuery.parse(r.query)),
   );
