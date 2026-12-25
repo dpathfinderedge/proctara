@@ -1,3 +1,7 @@
+import { setReview } from "../src/assignments/answer-review.js";
+import { publishResult, reconcileResults } from "../src/assignments/release.js";
+import { results as listResults, result } from "../src/assignments/results.js";
+import { stop } from "../src/assignments/service.js";
 import {
   reviewSubmission,
   grantAnswer,
@@ -676,6 +680,53 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       /87\.50|Explain the symbols|Clear drawing|Diagram checked/,
     );
     expect(await gradeSubmission(db, organizationId, start.id)).toBe(false);
+    const publishScore = (revision: number, actor = teacher) =>
+      db.$transaction((tx) =>
+        publishResult(tx, actor, assignment.id, start.id, revision),
+      );
+    const visible = () =>
+      db.$transaction((tx) => result(tx, learner, start.id));
+    await expect(visible()).rejects.toMatchObject({ status: 403 });
+    await expect(publishScore(3, learner)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(publishScore(2)).rejects.toMatchObject({ status: 409 });
+    await Promise.all([publishScore(3), publishScore(3)]);
+    expect(
+      await db.auditEvent.count({
+        where: { targetId: start.id, action: "result.released" },
+      }),
+    ).toBe(1);
+    expect(await visible()).toMatchObject({
+      score: {
+        percentage: "87.50",
+        items: [
+          { feedback: "Clear drawing" },
+          { feedback: "Explain the symbols" },
+        ],
+      },
+    });
+    expect(JSON.stringify(await visible())).not.toMatch(
+      /Diagram checked|work.pdf|Drawing rubric|history|answers|revision/,
+    );
+    await mark(3, 1);
+    expect((await visible()).score.total).toBe("2.5");
+    await reconcileResults(db, env);
+    expect(
+      await db.notice.count({
+        where: {
+          userId: learner.user.id,
+          message: { contains: "published result was updated" },
+        },
+      }),
+    ).toBe(1);
+    expect(
+      await db.$transaction((tx) =>
+        listResults(tx, learner, { assignmentId: assignment.id }),
+      ),
+    ).toMatchObject({
+      items: [{ status: "released", best: { total: "2.5" } }],
+    });
     // The next attempt starts under the lower plan. An upgrade can then
     // restore capacity without restarting or replacing that attempt.
     const next = await command({ ...control, number: 2, action: "start" });
@@ -705,6 +756,7 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
         ...assignment,
         id: randomUUID(),
         reviewHash: randomUUID(),
+        release: "immediate",
         security: "webcam",
         browserControls: ["focus"],
       },
@@ -919,6 +971,28 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       ),
     ).rejects.toMatchObject(denied);
     await expect(send(requestStill)).rejects.toMatchObject(denied);
+    const share = (enabled: boolean, actor = teacher) =>
+      db.$transaction((tx) =>
+        setReview(tx, actor, assignment.id, start.id, enabled),
+      );
+    expect((await visible()).review).toBeNull();
+    await db.$transaction((tx) => stop(tx, teacher, assignment.id, "close"));
+    await expect(share(true)).rejects.toMatchObject({ status: 409 });
+    await db.$transaction((tx) => stop(tx, teacher, camera.id, "close"));
+    await expect(share(true, learner)).rejects.toMatchObject({ status: 403 });
+    await share(true);
+    const withAnswers = await visible();
+    expect(withAnswers.review?.[1]).toEqual({
+      prompt: "Explain your drawing",
+      response: ["The diagram shows the exit."],
+    });
+    expect(JSON.stringify(withAnswers)).not.toContain(documentId);
+    await share(false);
+    expect((await visible()).review).toBeNull();
+    expect(await gradeSubmission(db, organizationId, attempt.id)).toBe(true);
+    expect(
+      await db.$transaction((tx) => result(tx, learner, attempt.id)),
+    ).toMatchObject({ score: { total: "0" } });
   } finally {
     await deps.close();
   }

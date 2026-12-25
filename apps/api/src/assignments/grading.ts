@@ -1,3 +1,4 @@
+import { releaseGrade } from "./release.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { logger } from "../logger.js";
 import { scoreAttempt } from "./scoring.js";
@@ -53,6 +54,7 @@ export function gradeSubmission(
         targetId: attemptId,
       },
     });
+    if (finalizedAt) await releaseGrade(tx, { organizationId, attemptId });
     return true;
   });
 }

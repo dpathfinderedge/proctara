@@ -76,7 +76,7 @@ export async function exam(
           outcome: true,
           finishedAt: true,
           gradingRequiredAt: true,
-          grade: { select: { finalizedAt: true } },
+          grade: { select: { finalizedAt: true, releasedAt: true } },
         },
       }),
     );

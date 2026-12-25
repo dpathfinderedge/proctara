@@ -418,6 +418,13 @@ model GradeRevision {
 }
 
 model AttemptGrade {
+  answerReview Boolean @default(false)
+  releasedAt DateTime?
+  releaseDueAt DateTime?
+  resultMailDueAt DateTime?
+  correction Boolean @default(false)
+  @@index([releaseDueAt,attemptId])
+  @@index([resultMailDueAt,attemptId])
   revisions GradeRevision[]
   attemptId String @id
   organizationId String

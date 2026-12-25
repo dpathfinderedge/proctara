@@ -14,6 +14,11 @@ import {
   noticeCount,
   noticePage,
   monitorFilter,
+  reviewAccess,
+  resultPage,
+  resultDetail,
+  published,
+  publishInput,
   gradeReview,
   gradeEdit,
   answerAccess,
@@ -202,6 +207,32 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Filter latest learner sessions and show whole-assignment counts. Review and connection filters overlap attempt states.",
     monitoringDetail,
+  ],
+  [
+    "assignments/mine/results",
+    "get",
+    "List own submitted attempts with highest released scores",
+    resultPage,
+  ],
+  [
+    "assignments/mine/results/{id}",
+    "get",
+    "Read one released result for the authenticated learner",
+    resultDetail,
+  ],
+  [
+    "assignments/{id}/grading/{attemptId}/answer-review",
+    "patch",
+    "Allow or withdraw review of own submitted responses after all deliveries close",
+    reviewAccess,
+    reviewAccess,
+  ],
+  [
+    "assignments/{id}/grading/{attemptId}/release",
+    "post",
+    "Publish a finalized manual result at the reviewed revision",
+    published,
+    publishInput,
   ],
   [
     "assignments/{id}/grading",
@@ -615,6 +646,13 @@ for (const [path, method, summary, output, input] of routes) {
         schema: { type: "string", format: "uuid" },
       });
   }
+  if (path === "assignments/mine/results")
+    for (const name of ["after", "assignmentId"])
+      parameters.push({
+        name,
+        in: "query",
+        schema: { type: "string", format: "uuid" },
+      });
   if (path === "assignments/mine")
     parameters.push({
       name: "window",

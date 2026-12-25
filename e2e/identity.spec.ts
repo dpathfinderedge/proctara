@@ -731,6 +731,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await invited.getByLabel(/Block copy/).check();
       await invited.getByLabel(/Require fullscreen/).check();
       await invited.getByLabel("Webcam-assisted exam").check();
+      await invited.getByLabel("Result release").selectOption("manual");
       await invited.getByLabel("Starts", { exact: true }).fill(date(-1));
       await invited.getByLabel("Deadline", { exact: true }).fill(date(4));
       await invited.getByRole("checkbox", { name: /Alex Morgan/ }).check();
@@ -1347,14 +1348,6 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         png,
       );
       await webcamPage.close();
-      await account
-        .getByRole("button", { name: "Sign out", exact: true })
-        .click();
-      await expect(
-        student.getByRole("heading", { name: "Check your session" }),
-      ).toBeVisible();
-      await expect(room).toHaveCount(0);
-      await account.close();
 
       await expect(invited.getByText("Attempt 1 · Submitted")).toBeVisible();
       await click("Refresh progress");
@@ -1368,6 +1361,23 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       const queue = invited.getByRole("region", { name: "Submission queue" });
       await expect(queue.getByText("Attempt 1", { exact: true })).toBeVisible();
       await queue.getByRole("button", { name: "Review submission" }).click();
+      await expect(invited.getByText("1 awaiting marks")).toBeVisible();
+      await expect(
+        invited.getByRole("button", { name: "Publish result", exact: true }),
+      ).toHaveCount(0);
+      const sections = invited.getByLabel("Review section");
+      const pendingFile = await sections
+        .locator("option")
+        .filter({ hasText: "Needs review" })
+        .getAttribute("value");
+      if (!pendingFile) throw Error("Missing file question");
+      await sections.selectOption(pendingFile);
+      await invited.getByLabel(/Awarded marks out of/).fill("1");
+      await invited
+        .getByLabel("Reason for change (private)")
+        .fill("Plan reviewed");
+      await click("Save mark");
+      await expect(invited.getByText(/Highest finalized score/)).toBeVisible();
       await invited.getByLabel("Review section").selectOption("-1");
       await invited
         .getByLabel("Overall feedback", { exact: true })
@@ -1379,6 +1389,31 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(
         invited.getByText("Grade saved. Results remain private."),
       ).toBeVisible();
+      await click("Publish result");
+      await click("Confirm publication");
+      await expect(
+        invited.getByText(/Changes to marks or feedback/),
+      ).toBeVisible();
+      const resultsTab = await studentContext.newPage();
+      await resultsTab.goto("/workspace/results");
+      await resultsTab
+        .getByRole("button", { name: "View result", exact: true })
+        .first()
+        .click();
+      await expect(resultsTab.getByText("Clear responses")).toBeVisible();
+      await expect(resultsTab.getByText("Initial review")).toHaveCount(0);
+      const download = resultsTab.waitForEvent("download");
+      await resultsTab.getByRole("button", { name: /Download result/ }).click();
+      expect((await download).suggestedFilename()).toMatch(/\.txt$/);
+      await resultsTab.close();
+      await account
+        .getByRole("button", { name: "Sign out", exact: true })
+        .click();
+      await expect(
+        student.getByRole("heading", { name: "Check your session" }),
+      ).toBeVisible();
+      await expect(room).toHaveCount(0);
+      await account.close();
       await click("Back to submissions");
       const reviewSubmissions = submissions("review");
       await queue.getByLabel("Grading status").selectOption("review");

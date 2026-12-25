@@ -45,7 +45,9 @@ import {
 import { readFileSync } from "node:fs";
 import { listOversight } from "../src/assessments/oversight.js";
 import { randomUUID } from "node:crypto";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { publishResult, reconcileResults } from "../src/assignments/release.js";
+import { result as viewResult, results } from "../src/assignments/results.js";
 import {
   accommodate,
   defaults,
@@ -2045,6 +2047,43 @@ test("drafts serialize quota, ownership and stale edits across membership change
         },
       }),
     ).toBe(3);
+    await gradeSubmission(db, org.id, finalTry.id);
+    const ownResults = () =>
+      db.$transaction((tx) =>
+        results(tx, learner.actor, { assignmentId: open.id }),
+      );
+    await expect(
+      db.$transaction((tx) =>
+        publishResult(tx, second.actor, open.id, a.id, 1),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await reconcileResults(db, env);
+    expect((await ownResults()).items).toMatchObject([
+      { status: "awaiting", best: null },
+      { status: "awaiting", best: null },
+    ]);
+    await expect(
+      db.$transaction((tx) => viewResult(tx, learner.actor, a.id)),
+    ).rejects.toMatchObject({ status: 403 });
+    try {
+      vi.setSystemTime(Date.parse(activeDelivery.releaseAt) + 1000);
+      await Promise.all([reconcileResults(db, env), reconcileResults(db, env)]);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await ownResults()).items).toMatchObject([
+      { status: "released", best: { number: 1, total: "2" } },
+      { status: "released", best: { number: 1, total: "2" } },
+    ]);
+    expect(
+      await db.auditEvent.count({
+        where: { action: "result.released", targetId: a.id },
+      }),
+    ).toBe(1);
+    for (const actor of [otherLearner.actor, admin, second.actor])
+      await expect(
+        db.$transaction((tx) => viewResult(tx, actor, a.id)),
+      ).rejects.toMatchObject({ status: 403 });
     for (const [targetId, action] of [
       [a.id, "attempt.submitted"],
       [disconnected.id, "attempt.expired"],

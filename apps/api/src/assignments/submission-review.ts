@@ -1,3 +1,6 @@
+import { selectedResponse } from "./answer-review.js";
+import { highest } from "./results.js";
+import { releaseGrade } from "./release.js";
 import { z } from "zod";
 import {
   gradeReview,
@@ -39,13 +42,15 @@ export async function reviewSubmission(
   edit?: z.infer<typeof gradeEdit>,
 ): Promise<z.infer<typeof gradeReview>> {
   const context = await (edit ? author : readAuthor)(tx, actor);
-  const { organizationId } = await read(tx, context, assignmentId);
+  const { organizationId, release } = await read(tx, context, assignmentId);
   const where = { organizationId, attemptId };
   const grade = await tx.attemptGrade.findFirst({
     where: { ...where, attempt: { assignmentId, finishedAt: { not: null } } },
     select: {
       dueAt: true,
       breakdown: true,
+      answerReview: true,
+      releasedAt: true,
       finalizedAt: true,
       revisions: {
         orderBy: { revision: "desc" },
@@ -60,6 +65,7 @@ export async function reviewSubmission(
       },
       attempt: {
         select: {
+          membershipId: true,
           answers: true,
           sequence: true,
           number: true,
@@ -133,6 +139,7 @@ export async function reviewSubmission(
       finalizedAt && !grade.finalizedAt ? "grade.finalized" : "grade.updated",
       attemptId,
     );
+    if (finalizedAt) await releaseGrade(tx, where, undefined, true);
     return reviewSubmission(tx, actor, assignmentId, attemptId);
   }
   const questions = publicationQuestions(fileLimits).parse(version.questions);
@@ -162,24 +169,7 @@ export async function reviewSubmission(
       if (!q || !slot || slot.index !== index || q.marks !== maximum)
         throw Error("Inconsistent grade");
       const value = saved[position];
-      const response =
-        typeof value === "string"
-          ? [value]
-          : q.type === "file"
-            ? []
-            : z
-                .array(z.int())
-                .parse(value ?? [])
-                .map((i) => {
-                  if (q.type === "boolean") return i === 0 ? "True" : "False";
-                  const original = slot.options[i];
-                  const option =
-                    q.type === "choice" && original !== undefined
-                      ? q.options[original]
-                      : undefined;
-                  if (!option) throw Error("Invalid selection");
-                  return option.label;
-                });
+      const response = selectedResponse(q, slot.options, value);
       const attachments =
         q.type === "file"
           ? z
@@ -204,6 +194,19 @@ export async function reviewSubmission(
   );
   return gradeReview.parse({
     ...summarize(items, passingPercent),
+    best:
+      (
+        await highest(
+          tx,
+          organizationId,
+          attempt.membershipId,
+          [assignmentId],
+          false,
+        )
+      ).get(assignmentId) ?? null,
+    answerReview: grade.answerReview,
+    released: !!grade.releasedAt,
+    release,
     learner: learner.name,
     number: attempt.number,
     revision,
