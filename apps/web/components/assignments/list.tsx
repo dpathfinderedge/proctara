@@ -2,6 +2,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, CalendarDays, RefreshCw } from "lucide-react";
+import { Analytics } from "./analytics";
 import { GradingQueue } from "./grading-queue";
 import { CameraDecision } from "./camera-decision";
 import { SignalAlerts } from "./signal-alerts";
@@ -154,6 +155,14 @@ export function Assignments({ userId, organizationId }: Scope) {
             )}
             {stop.error && <p role="alert">{stop.error.message}</p>}
             <Summary row={row} />
+            {row.status !== "cancelled" && (
+              <Analytics
+                key={row.id}
+                assignmentId={row.id}
+                userId={userId}
+                organizationId={organizationId}
+              />
+            )}
             {row.status !== "scheduled" && row.status !== "cancelled" && (
               <GradingQueue
                 key={row.id}

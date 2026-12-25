@@ -13,6 +13,7 @@ import {
   decideAlternative,
   noticeCount,
   noticePage,
+  assignmentAnalytics,
   monitorFilter,
   reviewAccess,
   resultPage,
@@ -233,6 +234,12 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "Publish a finalized manual result at the reviewed revision",
     published,
     publishInput,
+  ],
+  [
+    "assignments/{id}/analytics",
+    "get",
+    "Instructor summary of eligible recipients, pending submissions and highest finalized scores in 20 percentage point bands",
+    assignmentAnalytics,
   ],
   [
     "assignments/{id}/grading",

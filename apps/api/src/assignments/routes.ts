@@ -4,6 +4,7 @@ import { result, results } from "./results.js";
 import { publishResult } from "./release.js";
 import { setReview } from "./answer-review.js";
 import { reviewAccess, resultQuery, publishInput } from "@proctara/contracts";
+import { analytics } from "./analytics.js";
 import { gradingQueue } from "./grading-queue.js";
 import { evidenceAccess, submitEvidence } from "./evidence.js";
 import {
@@ -57,6 +58,12 @@ export function registerAssignments(route: Register, env: Environment) {
   // without taking the organization lock that serializes exam commands.
   const monitoringGet = (path: string, read: Parameters<Register>[2]) =>
     route("get", path, read, "RepeatableRead");
+  route(
+    "get",
+    "/assignments/:id/analytics",
+    (tx, a, r) => analytics(tx, a, z.uuid().parse(r.params.id)),
+    "RepeatableRead",
+  );
   const development = env.APP_ENV === "development" || env.APP_ENV === "test";
   route(
     "get",
