@@ -157,7 +157,7 @@ export function Assignments({ userId, organizationId }: Scope) {
             <Summary row={row} />
             {row.status !== "cancelled" && (
               <Analytics
-                key={row.id}
+                key={"analytics-" + row.id}
                 assignmentId={row.id}
                 userId={userId}
                 organizationId={organizationId}
