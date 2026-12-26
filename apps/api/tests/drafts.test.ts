@@ -1,3 +1,5 @@
+import { performance as performanceReport } from "../src/assignments/performance.js";
+import { reportQuery } from "@proctara/contracts";
 import { analytics } from "../src/assignments/analytics.js";
 import { reviewSubmission } from "../src/assignments/submission-review.js";
 import { gradingQueue } from "../src/assignments/grading-queue.js";
@@ -2066,6 +2068,83 @@ test("drafts serialize quota, ownership and stale edits across membership change
       average: 100,
       bands: [0, 0, 0, 0, 1],
     });
+    const getReport = (actor: typeof admin, query: unknown) =>
+      db.$transaction((tx) =>
+        performanceReport(tx, actor, reportQuery.parse(query)),
+      );
+    expect(
+      reportQuery.safeParse({ from: "2026-03-31", to: "2026-03-30" }).success,
+    ).toBe(false);
+    expect(reportQuery.safeParse({ organizationId: org.id }).success).toBe(
+      false,
+    );
+    const filter = { versionId: v1.id };
+    await expect(getReport(learner.actor, filter)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(getReport(first.actor, filter)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      getReport({ ...first.actor, activeOrganizationId: foreign.id }, filter),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      getReport(second.actor, { group: "instructor" }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect((await getReport(first.actor, {})).summary.eligible).toBe(0);
+    const aggregate = await getReport(admin, filter);
+    expect(aggregate.summary).toMatchObject({
+      eligible: 6,
+      graded: 1,
+      average: 100,
+      assessed: 0,
+      passed: 0,
+    });
+    expect(aggregate.summary.flagged).toBeGreaterThan(0);
+    expect(aggregate.rows).toMatchObject([{ id: v1.id, graded: 1 }]);
+    expect((await getReport(second.actor, filter)).summary).toEqual(
+      aggregate.summary,
+    );
+    expect(JSON.stringify(aggregate)).not.toMatch(
+      /"answers"|"breakdown"|"feedback"|"note"|"sessionId"/,
+    );
+    expect(
+      (await getReport(admin, { ...filter, group: "instructor" })).rows,
+    ).toMatchObject([{ id: second.id }]);
+    await enroll(learner.id);
+    const extra = Array.from({ length: 15 }, (_, i) => ({
+      organizationId: org.id,
+      id: randomUUID(),
+      name: "Group " + String(i + 1).padStart(2, "0"),
+    }));
+    await db.cohort.createMany({ data: extra });
+    await db.cohortMember.createMany({
+      data: extra.map((c) => ({
+        organizationId: org.id,
+        cohortId: c.id,
+        membershipId: learner.id,
+      })),
+    });
+    const groups = { ...filter, group: "cohort" };
+    const comparison = await getReport(admin, groups);
+    expect(comparison.summary).toEqual(aggregate.summary);
+    expect(comparison.rows).toHaveLength(15);
+    expect(comparison.more).toBe(true);
+    expect((await getReport(admin, { ...groups, page: 2 })).rows).toMatchObject(
+      [{ id: cohort.id, eligible: 3 }],
+    );
+    expect(
+      (await getReport(admin, { ...groups, q: "INDUCTION" })).rows,
+    ).toHaveLength(1);
+    const subset = await getReport(second.actor, {
+      ...filter,
+      cohortId: cohort.id,
+      group: "learner",
+    });
+    expect(subset.rows).toMatchObject([{ id: learner.id, eligible: 3 }]);
+    await expect(
+      getReport(admin, { ...filter, cohortId: randomUUID() }),
+    ).rejects.toMatchObject({ status: 403 });
     const ownResults = () =>
       db.$transaction((tx) =>
         results(tx, learner.actor, { assignmentId: open.id }),

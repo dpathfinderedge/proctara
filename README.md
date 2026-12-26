@@ -252,3 +252,11 @@ In **Live monitoring**, choose one of your currently open assignments. Live acce
 Counts cover the latest attempt for every current recipient across all pages. The connection and review filters overlap the attempt states. A gap of more than 45 seconds since the last contact during an active monitored attempt makes its connection uncertain. Needs review includes an unreviewed signal or a latest review marked for follow-up. An ordinary private still alone does not trigger it. Reading an alert does not resolve a review. No indicator changes a grade.
 
 Expand a learner to check timing, progress and the signal timeline. The timeline includes eligible earlier attempts and preserves the existing instructor-only evidence controls. Socket.IO changes trigger fresh API reads, with a 15-second dashboard refresh and a timestamp for the last observation. Check Assignments for closed exams.
+
+### Results and analytics
+
+Open **Results & analytics** in the workspace. Admins see the whole organization and can compare instructors. Instructors see their own assignments. Select an assessment version or current cohort in the table to narrow the report. Search only changes the rows shown. The API is `GET /api/v1/identity/organization/performance`.
+
+Both date limits include the full local day in the organization’s time zone. Reports use assignment start dates, exclude future and cancelled assignments, and include closed ones. Each eligible, active, verified learner counts once per assignment. Current cohorts can overlap, so adding their rows can double-count learners. Organization totals also include learners outside cohorts.
+
+Participation counts starts and completion counts submissions against that eligible population. Each learner’s highest finalized score per assignment contributes one percentage to the average and distribution. Pass rate includes only finalized scores with a pass threshold. A dash means there is no qualifying data. Attempt totals and pending grading include retakes. When live monitoring is available, flagged attempts count each attempt with a non-snapshot signal once. A flag alone cannot establish misconduct.

@@ -1,3 +1,4 @@
+import { performance as report } from "../src/assignments/performance.js";
 import { analytics } from "../src/assignments/analytics.js";
 import { setReview } from "../src/assignments/answer-review.js";
 import { publishResult, reconcileResults } from "../src/assignments/release.js";
@@ -750,6 +751,40 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       ),
     ).toMatchObject({
       items: [{ status: "released", best: { total: "2.5" } }],
+    });
+    await expect(
+      db.$transaction((tx) =>
+        report(tx, teacher, { group: "cohort", page: 1 }),
+      ),
+    ).rejects.toMatchObject({ code: "PLAN_RESTRICTED" });
+    // 04:59 UTC on 9 March falls on the previous local day, before the DST change.
+    await db.$transaction(async (tx) => {
+      await tx.organization.update({
+        where: { id: organizationId },
+        data: { timezone: "America/New_York" },
+      });
+      await tx.assignment.update({
+        where: { id: assignment.id },
+        data: { startsAt: new Date("2025-03-09T04:59:59Z") },
+      });
+      const daily = (from: string) =>
+        report(tx, teacher, { group: "month", from, to: from, page: 1 });
+      const matched = await daily("2025-03-08");
+      expect(matched.rows).toMatchObject([
+        { label: "2025-03", eligible: 1, average: 62.5, flagged: null },
+      ]);
+      expect((await daily("2025-03-09")).summary).toMatchObject({
+        eligible: 0,
+        average: null,
+      });
+      await tx.assignment.update({
+        where: { id: assignment.id },
+        data: { startsAt: assignment.startsAt },
+      });
+      await tx.organization.update({
+        where: { id: organizationId },
+        data: { timezone: "UTC" },
+      });
     });
     // The next attempt starts under the lower plan. An upgrade can then
     // restore capacity without restarting or replacing that attempt.

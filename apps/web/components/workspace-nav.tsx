@@ -13,6 +13,7 @@ import {
   GraduationCap,
   Layers3,
   ChartNoAxesCombined,
+  ChartColumn,
   History,
   Settings2,
   ShieldCheck,
@@ -65,6 +66,7 @@ function linksFor(info: WorkspaceInfo) {
     );
   if (info.role !== "learner")
     items.push(
+      ["Results & analytics", "/workspace/analytics", ChartColumn],
       ["Learners", "/workspace/learners", GraduationCap],
       ["Cohorts", "/workspace/cohorts", Layers3],
     );

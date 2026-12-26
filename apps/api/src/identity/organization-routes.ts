@@ -1,4 +1,6 @@
 import type { Request } from "express";
+import { performance as performanceReport } from "../assignments/performance.js";
+import { reportQuery } from "@proctara/contracts";
 import { listOversight } from "../assessments/oversight.js";
 import { oversightQuery } from "@proctara/contracts";
 import { z } from "zod";
@@ -42,6 +44,12 @@ export function registerOrganizationRoutes(route: Register) {
   );
   route("get", "/organization/assessments", (tx, a, req) =>
     listOversight(tx, a, oversightQuery.parse(req.query)),
+  );
+  route(
+    "get",
+    "/organization/performance",
+    (tx, a, req) => performanceReport(tx, a, reportQuery.parse(req.query)),
+    "RepeatableRead",
   );
   route("get", "/organization/dashboard", (tx, a) => dashboard(tx, a));
   route("get", "/cohorts", (tx, a, req) =>

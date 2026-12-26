@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  performanceReport,
+  reportGroup,
   organizationInput,
   examCommand,
   browserReport,
@@ -468,6 +470,12 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     oversightPage,
   ],
   [
+    "organization/performance",
+    "get",
+    "Started assignments by local start date, highest finalized attempt per eligible learner per assignment. Search filters rows only.",
+    performanceReport,
+  ],
+  [
     "organization/dashboard",
     "get",
     "Current organization counts",
@@ -605,6 +613,18 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path === "organization/performance") {
+    for (const [name, schema] of Object.entries({
+      group: z.toJSONSchema(reportGroup),
+      from: { type: "string", format: "date" },
+      to: { type: "string", format: "date" },
+      versionId: { type: "string", format: "uuid" },
+      cohortId: { type: "string", format: "uuid" },
+      q: { type: "string", maxLength: 100 },
+      page: { type: "integer", minimum: 1, maximum: 100000 },
+    }))
+      parameters.push({ name, in: "query", schema });
+  }
   if (path === "assignments/{id}/grading")
     parameters.push({
       name: "filter",
