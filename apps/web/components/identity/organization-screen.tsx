@@ -12,14 +12,15 @@ export async function OrganizationScreen({ view }: { view: OrganizationView }) {
     notFound();
   if (
     !org ||
-    (view === "cohorts" ||
-    view === "learners" ||
-    view === "assessments" ||
-    view === "bank" ||
-    view === "monitoring" ||
-    view === "assignments"
-      ? org.role === "learner"
-      : org.role !== "admin")
+    (view !== "dashboard" &&
+      (view === "cohorts" ||
+      view === "learners" ||
+      view === "assessments" ||
+      view === "bank" ||
+      view === "monitoring" ||
+      view === "assignments"
+        ? org.role === "learner"
+        : org.role !== "admin"))
   )
     notFound();
   return (
@@ -35,7 +36,8 @@ export async function OrganizationScreen({ view }: { view: OrganizationView }) {
       }}
     >
       <OrganizationPanel
-        key={org.id}
+        key={org.id + me.id + org.role}
+        role={org.role}
         view={view}
         userId={me.id}
         organizationId={org.id}

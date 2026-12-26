@@ -5,6 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { randomUUID, createHmac } from "node:crypto";
+import { checkDashboards } from "./dashboards";
 import { checkPerformance } from "./performance";
 import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
@@ -1521,6 +1522,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await click("Close assignment");
       await click("Confirm closure");
       await expect(invited.getByText("closed", { exact: true })).toBeVisible();
+      await checkDashboards(page, invited, student, info);
       await studentContext.close();
       await checkPerformance(invited, page, info);
       await invited.setViewportSize({ width: 1280, height: 800 });
