@@ -1,3 +1,4 @@
+import { control } from "@/components/ui/styles";
 import { useState } from "react";
 import type { z } from "zod";
 import type {
@@ -74,6 +75,14 @@ function limit(plan: Plan, key: (typeof limits)[number][1]) {
 export function Comparison({ data }: { data: Data }) {
   const [cadence, choose] = useState<"monthly" | "annual">("monthly");
   const plans = data.catalog;
+  const [selection, select] = useState("");
+  const selected =
+    plans.find((p) => p.tier === selection) ??
+    plans.find((p) => p.tier !== data.current.tier) ??
+    plans[0];
+  function column(plan: Plan) {
+    return selected === plan ? "" : "hidden lg:table-cell";
+  }
   function price(p: Plan) {
     if (p.tier === "free") return "Free forever";
     if (p.tier === "enterprise") return "Custom terms";
@@ -100,7 +109,7 @@ export function Comparison({ data }: { data: Data }) {
         <div
           role="group"
           aria-label="Billing interval"
-          className="flex rounded-xl border border-border bg-muted p-1"
+          className="flex rounded-xl border border-border bg-background p-1"
         >
           {(["monthly", "annual"] as const).map((v) => (
             <button
@@ -121,13 +130,27 @@ export function Comparison({ data }: { data: Data }) {
           await approval. Checkout is off.
         </p>
       )}
+      <label className="mx-5 mb-4 grid gap-2 text-sm font-medium lg:hidden">
+        View plan
+        <select
+          className={control}
+          value={selected?.tier}
+          onChange={(event) => select(event.target.value)}
+        >
+          {plans.map((plan) => (
+            <option key={plan.tier} value={plan.tier}>
+              {names[plan.tier]}
+            </option>
+          ))}
+        </select>
+      </label>
       <div
         role="region"
         aria-label="Plan comparison"
         tabIndex={0}
-        className="overflow-x-auto"
+        className="relative overflow-x-auto"
       >
-        <table className="w-full border-collapse text-center text-sm [&_th]:min-w-36">
+        <table className="w-full table-fixed border-collapse text-center text-sm lg:table-auto lg:[&_th]:min-w-36">
           <caption className="sr-only">
             Available features and limits by plan, {cadence} billing
           </caption>
@@ -143,7 +166,7 @@ export function Comparison({ data }: { data: Data }) {
                 <th
                   scope="col"
                   key={p.tier}
-                  className="bg-muted/40 px-2 py-4 align-top"
+                  className={"bg-background px-2 py-4 align-top " + column(p)}
                 >
                   <span className="block text-base font-semibold">
                     {names[p.tier]}
@@ -170,7 +193,7 @@ export function Comparison({ data }: { data: Data }) {
                   {label}
                 </th>
                 {plans.map((p) => (
-                  <td key={p.tier}>
+                  <td key={p.tier} className={column(p)}>
                     {has(p) ? (
                       <>
                         <Check
@@ -205,7 +228,9 @@ export function Comparison({ data }: { data: Data }) {
                 {plans.map((p) => (
                   <td
                     key={p.tier}
-                    className="px-2 tabular-nums text-muted-foreground"
+                    className={
+                      "px-2 tabular-nums text-muted-foreground " + column(p)
+                    }
                   >
                     {limit(p, key)}
                   </td>

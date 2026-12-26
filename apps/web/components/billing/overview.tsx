@@ -252,7 +252,7 @@ export function BillingOverview({
               {names[plan.tier]}
             </p>
             <span className="rounded-full border border-primary/20 bg-accent px-2.5 py-1 text-xs font-semibold text-primary">
-              {states[plan.state]}
+              {plan.state === "free" ? "Permanent" : states[plan.state]}
             </span>
           </div>
           <p className="mt-3 mb-6 text-sm leading-6 text-muted-foreground">

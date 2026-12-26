@@ -54,14 +54,18 @@ export async function checkBilling(page: Page, info: TestInfo) {
           .toBe(true);
         const region = billing.getByRole("region", { name: "Plan comparison" });
         if (width === 390) {
-          await region.focus();
-          await billing.keyboard.press("ArrowRight");
-          await expect
-            .poll(() => region.evaluate((el) => el.scrollLeft))
-            .toBeGreaterThan(0);
-          await region.evaluate((el) => {
-            el.scrollLeft = 0;
-          });
+          const selector = billing.getByLabel("View plan");
+          await selector.focus();
+          await selector.selectOption("professional");
+          await expect(
+            region.getByRole("columnheader", { name: /Professional/ }),
+          ).toBeVisible();
+          await expect(
+            region.getByRole("columnheader", { name: /Starter/ }),
+          ).toHaveCount(0);
+          expect(
+            await region.evaluate((el) => el.scrollWidth <= el.clientWidth),
+          ).toBe(true);
           await billing.evaluate(() =>
             window.scrollTo({ top: 0, behavior: "instant" }),
           );
