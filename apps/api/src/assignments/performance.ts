@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  comparison,
   performanceMetrics,
   performanceReport,
   type reportQuery,
@@ -10,11 +9,17 @@ import { readWorkspace, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
 import { canMonitor } from "../identity/entitlements.js";
 import { metrics, rankedOutcomes } from "./analytics.js";
+import { questionPage } from "./question-outcomes.js";
 
 type Query = z.infer<typeof reportQuery>;
 
-function grouping(query: Query, org: string, timezone: string) {
-  switch (query.group) {
+function grouping(
+  group: Exclude<Query["group"], "question">,
+  cohortId: string | undefined,
+  org: string,
+  timezone: string,
+) {
+  switch (group) {
     case "assessment":
       return Prisma.sql`
  SELECT b.*,v.id AS key,concat(v.settings->>'title',' · v',v.number) AS label
@@ -24,11 +29,11 @@ function grouping(query: Query, org: string, timezone: string) {
  SELECT b.*,c.id AS key,c.name AS label
  FROM best b JOIN "CohortMember" cm ON cm."membershipId"=b."membershipId" AND cm."organizationId"=${org}
  JOIN "Cohort" c ON c.id=cm."cohortId" AND c."organizationId"=${org}
- WHERE c."archivedAt" IS NULL ${query.cohortId ? Prisma.sql`AND c.id=${query.cohortId}` : Prisma.empty}`;
+ WHERE c."archivedAt" IS NULL ${cohortId ? Prisma.sql`AND c.id=${cohortId}` : Prisma.empty}`;
     case "instructor":
     case "learner": {
       const column =
-        query.group === "learner"
+        group === "learner"
           ? Prisma.sql`b."membershipId"`
           : Prisma.sql`b."ownerId"`;
       return Prisma.sql`
@@ -105,28 +110,44 @@ export async function performance(tx: Tx, actor: Actor, query: Query) {
     query.group === "month"
       ? Prisma.sql`label DESC`
       : Prisma.sql`lower(label),key`;
-  // Aggregate the overall population before the many-to-many cohort join.
+  const pageSize = 15;
+  const pagination = Prisma.sql`LIMIT ${pageSize + 1} OFFSET ${(query.page - 1) * pageSize}`;
+  const search = query.q ?? "";
+  let page: Prisma.Sql;
+  if (query.group === "question") {
+    if (!query.versionId) throw denied();
+    page = questionPage(org, query.versionId, instructor, search, pagination);
+  } else {
+    page = Prisma.sql`
+      groupset AS (${grouping(query.group, query.cohortId, org, timezone)}),
+      page AS (
+        SELECT key AS id,label,${stats} FROM groupset
+        WHERE strpos(lower(label),lower(${search}))>0
+        GROUP BY key,label ORDER BY ${order} ${pagination}
+      )`;
+  }
+  // Calculate the overall population before expanding into cohorts or questions.
   const raw = await tx.$queryRaw`
  WITH ranked AS (${ranked}),best AS (SELECT * FROM ranked WHERE rank=1),
  overall AS (SELECT ${stats} FROM best),
- groupset AS (${grouping(query, org, timezone)}),
- page AS (
-  SELECT key AS id,label,${stats} FROM groupset
-  WHERE strpos(lower(label),lower(${query.q ?? ""}))>0
-  GROUP BY key,label ORDER BY ${order} LIMIT 16 OFFSET ${(query.page - 1) * 15}
- )
+ ${page}
  SELECT to_jsonb(overall) AS summary,
  coalesce((SELECT jsonb_agg(page) FROM page),'[]'::jsonb) AS rows FROM overall`;
   const [{ summary, rows }] = z
     .tuple([
-      z.object({ summary: performanceMetrics, rows: z.array(comparison) }),
+      z.object({
+        summary: performanceMetrics,
+        rows: z.array(z.unknown()).max(pageSize + 1),
+      }),
     ])
     .parse(raw);
   return performanceReport.parse({
     timezone,
     cohorts,
     summary,
-    rows: rows.slice(0, 15),
-    more: rows.length > 15,
+    ...(query.group === "question"
+      ? { rows: [], questions: rows.slice(0, pageSize) }
+      : { rows: rows.slice(0, pageSize) }),
+    more: rows.length > pageSize,
   });
 }

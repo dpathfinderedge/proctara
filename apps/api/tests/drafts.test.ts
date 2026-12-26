@@ -2134,6 +2134,50 @@ test("drafts serialize quota, ownership and stale edits across membership change
         membershipId: learner.id,
       })),
     });
+    const questions = { ...filter, group: "question", cohortId: cohort.id };
+    expect(reportQuery.safeParse({ group: "question" }).success).toBe(false);
+    for (const actor of [
+      learner.actor,
+      unrelatedInstructor.actor,
+      { ...first.actor, activeOrganizationId: foreign.id },
+    ])
+      await expect(getReport(actor, questions)).rejects.toMatchObject({
+        status: 403,
+      });
+    const byQuestion = await getReport(admin, questions);
+    expect(byQuestion).toMatchObject({
+      summary: { eligible: 3, graded: 1 },
+      rows: [],
+      questions: [
+        {
+          number: 1,
+          type: "boolean",
+          prompt: null,
+          answered: 1,
+          omitted: 0,
+          full: 1,
+          partial: 0,
+          zero: 0,
+          average: 100,
+        },
+      ],
+    });
+    expect(JSON.stringify(byQuestion)).not.toMatch(
+      /Is it true|correct|feedback|answers|breakdown/i,
+    );
+    expect(
+      (await getReport(admin, { ...questions, q: "true?" })).questions,
+    ).toEqual([]);
+    expect(
+      (await getReport(admin, { ...questions, q: "q1" })).questions,
+    ).toEqual(byQuestion.questions);
+    expect(
+      (await getReport(second.actor, { ...questions, q: "TRUE?" })).questions,
+    ).toMatchObject([{ prompt: "Is it true?" }]);
+    expect(
+      (await getReport(second.actor, { ...questions, from: "2100-01-01" }))
+        .questions,
+    ).toEqual([]);
     const groups = { ...filter, group: "cohort" };
     const comparison = await getReport(admin, groups);
     expect(comparison.summary).toEqual(aggregate.summary);

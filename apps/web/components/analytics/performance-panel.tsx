@@ -17,6 +17,7 @@ import { Card } from "@/components/ui/card";
 import { pageStack, control, toolsRow } from "@/components/ui/styles";
 import { apiRequest } from "@/lib/identity";
 import { Summary } from "./summary";
+import { QuestionTable } from "./question-table";
 import { ComparisonTable, headings, type Group } from "./comparison-table";
 
 type Scope = { organizationId: string; userId: string; admin: boolean };
@@ -81,7 +82,7 @@ function Report({ organizationId, userId, admin }: Scope) {
       compare("assessment");
     } else if (group === "assessment") {
       filter({ ...filters, version: selected });
-      compare(report?.cohorts && !filters.cohort ? "cohort" : "learner");
+      compare("question");
     }
   }
   function apply({ from, to }: Dates) {
@@ -163,6 +164,8 @@ function Report({ organizationId, userId, admin }: Scope) {
                   className="bg-accent"
                   onClick={() => {
                     const next = { ...filters };
+                    if (key === "version" && group === "question")
+                      compare("assessment");
                     delete next[key];
                     filter(next);
                   }}
@@ -221,6 +224,7 @@ function Report({ organizationId, userId, admin }: Scope) {
                       .filter(
                         (g) =>
                           (admin || g !== "instructor") &&
+                          (g !== "question" || !!filters.version) &&
                           (report.cohorts || g !== "cohort"),
                       )
                       .map((g) => (
@@ -240,7 +244,13 @@ function Report({ organizationId, userId, admin }: Scope) {
                   <input
                     aria-label="Search comparison rows"
                     className={control}
-                    placeholder="Search rows"
+                    placeholder={
+                      group === "question"
+                        ? admin
+                          ? "Search by Q number"
+                          : "Q number or prompt"
+                        : "Search rows"
+                    }
                     maxLength={100}
                     type="search"
                     {...lookup.register("text")}
@@ -258,11 +268,35 @@ function Report({ organizationId, userId, admin }: Scope) {
               )}
               {group === "assessment" && (
                 <p className="px-5 text-sm">
-                  Select an assessment version to filter the report. Row
-                  searches leave totals unchanged.
+                  Select a version to see question outcomes and filter the
+                  report. Searching rows leaves totals unchanged.
                 </p>
               )}
-              {report.rows.length ? (
+              {group === "question" && (
+                <div className="grid gap-1 px-5 text-sm">
+                  <h2>Question outcomes</h2>
+                  <p>
+                    {report.summary.graded
+                      ? "Each question uses " +
+                        report.summary.graded +
+                        (report.summary.graded === 1
+                          ? " finalized score"
+                          : " finalized scores") +
+                        ". The average includes omitted answers."
+                      : "No finalized scores yet. Pending grades are excluded."}{" "}
+                    Questions follow the published order.
+                  </p>
+                  {admin && (
+                    <p>
+                      Only the instructor who owns this assessment can view the
+                      prompts.
+                    </p>
+                  )}
+                </div>
+              )}
+              {report.questions?.length ? (
+                <QuestionTable rows={report.questions} />
+              ) : report.rows.length ? (
                 <ComparisonTable
                   group={group}
                   rows={report.rows}
@@ -303,6 +337,13 @@ function Report({ organizationId, userId, admin }: Scope) {
                 earliest attempt. The average weights each score equally. Pass
                 rate includes only scores with a pass threshold. A dash means
                 there is no qualifying score.
+              </p>
+              <p className="mt-2">
+                Question outcomes use the same highest-scoring attempts. Blank
+                text, empty selections and missing uploads count as omitted.
+                Full, partial and zero marks reflect the latest grading
+                decisions, including corrections. Each average is the percentage
+                of available marks earned across the selected attempts.
               </p>
               <p className="mt-2">
                 Date filters include both days in {report.timezone}. Monthly
