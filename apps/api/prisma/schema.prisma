@@ -133,7 +133,29 @@ model Organization {
   @@unique([createdBy, registrationKey])
 }
 
+model ReportExport {
+  id String @id @default(uuid())
+  organizationId String
+  membershipId String
+  membership Membership @relation(fields:[organizationId,membershipId],references:[organizationId,id],onDelete:Restrict,onUpdate:Restrict,map:"ReportExport_membership_fkey")
+  sessionId String
+  role OrgRole
+  requestKey String
+  input Json
+  state String @default("queued")
+  attempts Int @default(0)
+  issue String?
+  monitor Boolean @default(false)
+  createdAt DateTime @default(now())
+  dueAt DateTime @default(now())
+  expiresAt DateTime
+  @@unique([membershipId,requestKey])
+  @@index([dueAt,id])
+  @@index([membershipId,createdAt])
+}
+
 model Membership {
+  reportExports ReportExport[]
   signalReviews SignalReview[]
   id String @id @default(uuid())
   deliveries AssignmentRecipient[]

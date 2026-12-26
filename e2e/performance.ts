@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 
 export async function checkPerformance(
@@ -18,6 +19,22 @@ export async function checkPerformance(
     await expect(
       report.locator(".recharts-bar-rectangle").first(),
     ).toBeAttached();
+    const exportButton = report.getByRole("button", { name: "Export report" });
+    await exportButton.focus();
+    await report.keyboard.press("Enter");
+    await report.getByRole("button", { name: "Create report" }).click();
+    const getFile = report
+      .getByRole("button", { name: "Download CSV" })
+      .first();
+    await expect(getFile).toBeVisible({ timeout: 30000 });
+    const [file] = await Promise.all([
+      report.waitForEvent("download"),
+      getFile.click(),
+    ]);
+    const csv = await readFile(await file.path(), "utf8");
+    expect(csv).toContain("Induction review");
+    expect(csv).toContain("Completion");
+    expect(csv).not.toContain("Where do you meet after evacuation?");
     for (const theme of ["light", "dark"]) {
       await report.setViewportSize({ width: 1366, height: 950 });
       await report.getByLabel("Appearance").selectOption(theme);
@@ -44,6 +61,7 @@ export async function checkPerformance(
         });
       }
     }
+    await exportButton.click();
     await assessment.focus();
     await report.keyboard.press("Enter");
     await expect(report.getByText("Remove filter")).toHaveCount(1);

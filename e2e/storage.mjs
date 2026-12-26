@@ -16,7 +16,10 @@ createServer(async (req, res) => {
     return;
   }
   if (
-    !/^\/exam-test\/(quarantine|validated)\/[a-f0-9-]{36}$/.test(pathname) ||
+    (!/^\/exam-test\/(quarantine|validated)\/[a-f0-9-]{36}$/.test(pathname) &&
+      !/^\/exam-test\/reports\/[a-f0-9-]{36}\/[a-f0-9-]{36}\/[123]\/proctara-(audit|performance)\.(csv|xlsx|pdf)$/.test(
+        pathname,
+      )) ||
     !(req.headers.authorization || searchParams.has("X-Amz-Signature"))
   ) {
     res.writeHead(403).end();
@@ -50,7 +53,10 @@ createServer(async (req, res) => {
   res
     .writeHead(200, {
       "Content-Length": body.length,
-      "Content-Type": "image/png",
+      "Content-Type": pathname.endsWith(".csv") ? "text/csv" : "image/png",
+      ...(searchParams.get("response-content-disposition") === "attachment"
+        ? { "Content-Disposition": "attachment" }
+        : {}),
       "Cache-Control": "private, no-store",
     })
     .end(body);

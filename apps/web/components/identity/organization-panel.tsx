@@ -1,4 +1,5 @@
 "use client";
+import { ExportPanel } from "@/components/analytics/export-panel";
 import { ActivityPanel } from "./activity";
 import { Button } from "@/components/ui/button";
 import { pageStack, listStyles } from "@/components/ui/styles";
@@ -262,6 +263,16 @@ function Audit({
             }}
           />
         </>
+      )}
+      {!recent && data.data && (
+        <ExportPanel
+          userId={props.userId}
+          organizationId={props.organizationId}
+          source="audit"
+          filters={Object.fromEntries(
+            Object.entries(filters).filter(([, v]) => !!v),
+          )}
+        />
       )}
       {data.isPending && <p role="status">Loading activity…</p>}
       {data.error && <p role="alert">{data.error.message}</p>}

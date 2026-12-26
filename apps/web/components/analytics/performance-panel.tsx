@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { pageStack, control, toolsRow } from "@/components/ui/styles";
 import { apiRequest } from "@/lib/identity";
+import { ExportPanel } from "./export-panel";
 import { Summary } from "./summary";
 import { QuestionTable } from "./question-table";
 import { ComparisonTable, headings, type Group } from "./comparison-table";
@@ -321,6 +322,12 @@ function Report({ organizationId, userId, admin }: Scope) {
                 </div>
               </div>
             </Card>
+            <ExportPanel
+              userId={userId}
+              organizationId={organizationId}
+              source="performance"
+              filters={{ ...Object.fromEntries(params), page: 1 }}
+            />
             <details className="rounded-xl border border-border bg-card p-4 text-sm leading-6">
               <summary className="cursor-pointer font-medium">
                 How these numbers are calculated

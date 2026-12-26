@@ -14,10 +14,10 @@ export const eligible = {
   role: "learner" as const,
   user: { disabled: false, emailVerified: true },
 };
-export function pageOf<T extends { id: string }>(rows: T[]) {
+export function pageOf<T extends { id: string }>(rows: T[], limit = 50) {
   return {
-    items: rows.slice(0, 50),
-    next: rows.length > 50 ? (rows[49]?.id ?? null) : null,
+    items: rows.slice(0, limit),
+    next: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null,
   };
 }
 async function rosterAccess(tx: Tx, actor: Actor, write = false) {
