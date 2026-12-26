@@ -676,11 +676,12 @@ test("drafts serialize quota, ownership and stale edits across membership change
       where: { id: plan.id },
       data: { capabilities: ["cohortManagement"] },
     });
+    const unrelatedInstructor = await join("instructor");
     for (const actor of [
       admin,
       learner.actor,
       { ...second.actor, activeOrganizationId: foreign.id },
-      (await join("instructor")).actor,
+      unrelatedInstructor.actor,
     ]) {
       await expect(inspect(actor)).rejects.toMatchObject({
         code: "ACCESS_DENIED",
@@ -2091,7 +2092,15 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       getReport(second.actor, { group: "instructor" }),
     ).rejects.toMatchObject({ status: 403 });
-    expect((await getReport(first.actor, {})).summary.eligible).toBe(0);
+    await expect(getReport(first.actor, {})).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      getReport(unrelatedInstructor.actor, filter),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(
+      (await getReport(unrelatedInstructor.actor, {})).summary.eligible,
+    ).toBe(0);
     const aggregate = await getReport(admin, filter);
     expect(aggregate.summary).toMatchObject({
       eligible: 6,
