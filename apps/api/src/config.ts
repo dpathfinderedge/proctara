@@ -7,6 +7,7 @@ const origin = z
     (value) => new URL(value).origin === value,
     "Expected an origin without a path",
   );
+const optionalSetting = (value: unknown) => (value === "" ? undefined : value);
 export const environment = z
   .object({
     APP_ENV: z.enum(["development", "test", "staging", "production"]),
@@ -31,6 +32,24 @@ export const environment = z
             ),
         ),
       ),
+    PAYSTACK_TEST_SECRET_KEY: z.preprocess(
+      optionalSetting,
+      z
+        .string()
+        .regex(/^sk_test_[A-Za-z0-9_-]{16,128}$/)
+        .optional(),
+    ),
+    PAYSTACK_TEST_WEBHOOK_SECRET: z.preprocess(
+      optionalSetting,
+      z
+        .string()
+        .regex(/^whsec_[A-Za-z0-9_+/=-]{16,256}$/)
+        .optional(),
+    ),
+    PAYSTACK_TEST_AMOUNT_KOBO: z.preprocess(
+      optionalSetting,
+      z.coerce.number().int().min(5000).max(1000000).optional(),
+    ),
     AUTH_SECRET: z.string().min(32),
     MAIL_MODE: z.enum(["mailpit", "resend"]).default("mailpit"),
     MAIL_FROM: z.email().default("accounts@proctara.test"),
@@ -64,6 +83,13 @@ export const environment = z
           new URL(value).pathname === "",
       ),
   })
+  .refine(
+    (v) =>
+      (!v.PAYSTACK_TEST_SECRET_KEY && !v.PAYSTACK_TEST_WEBHOOK_SECRET) ||
+      (!!v.PAYSTACK_TEST_SECRET_KEY &&
+        ["development", "test"].includes(v.APP_ENV)),
+    "Paystack tests require a test key and a development or test environment",
+  )
   .refine(
     (v) => v.MAIL_MODE !== "resend" || !!v.RESEND_API_KEY,
     "Resend requires a server-side key",

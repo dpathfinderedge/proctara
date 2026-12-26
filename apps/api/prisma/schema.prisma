@@ -149,6 +149,8 @@ model Plan {
   tier CatalogTier? @unique
   proposed Boolean @default(false)
   prices PlanPrice[]
+  testCheckouts TestCheckout[]
+  @@unique([id, tier])
   bankLimit Int?
   bankImports Boolean @default(false)
   assessmentLimit Int?
@@ -157,6 +159,56 @@ model Plan {
   storageLimitBytes BigInt?
   capabilities String[] @default([])
   organizations Organization[]
+}
+
+enum CheckoutState {
+  queued
+  initializing
+  pending
+  confirmed
+  failed
+  cancelled
+  reversed
+  review
+}
+
+model TestCheckout {
+  id String @id @default(uuid())
+  reference String @unique
+  binding String @unique @default(uuid())
+  organizationId String
+  membershipId String
+  membership Membership @relation(fields:[organizationId,membershipId],references:[organizationId,id],onUpdate:Restrict,onDelete:Restrict)
+  sessionId String
+  requestKey String
+  planId String
+  tier CatalogTier
+  plan Plan @relation(fields:[planId,tier],references:[id,tier],onUpdate:Restrict,onDelete:Restrict)
+  cadence BillingInterval
+  amountMinor Int
+  currency String @default("NGN")
+  state CheckoutState @default(queued)
+  providerId String? @unique
+  sealedCode String?
+  version Int @default(0)
+  attempts Int @default(0)
+  nextCheck DateTime? @default(now())
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  events TestPaymentEvent[]
+  @@unique([organizationId,requestKey])
+  @@index([nextCheck])
+  @@index([organizationId,createdAt])
+}
+
+model TestPaymentEvent {
+  checkoutId String
+  checkout TestCheckout @relation(fields:[checkoutId],references:[id],onUpdate:Restrict,onDelete:Restrict)
+  providerId String
+  kind String
+  receivedAt DateTime @default(now())
+  @@id([checkoutId,kind,providerId])
 }
 
 model Organization {
@@ -212,6 +264,7 @@ model ReportExport {
 
 model Membership {
   reportExports ReportExport[]
+  testCheckouts TestCheckout[]
   signalReviews SignalReview[]
   id String @id @default(uuid())
   deliveries AssignmentRecipient[]

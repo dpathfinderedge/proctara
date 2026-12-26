@@ -1,0 +1,298 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  FlaskConical,
+  ArrowUpRight,
+  CircleCheck,
+  Clock3,
+  CircleAlert,
+} from "lucide-react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
+import {
+  checkoutList,
+  checkoutLink,
+  checkoutStatus,
+  checkoutSelection,
+} from "@proctara/contracts";
+import { apiRequest, command } from "@/lib/identity";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { control } from "@/components/ui/styles";
+import { names } from "./comparison";
+
+const path = "organization/test-checkouts";
+const money = new Intl.NumberFormat("en-NG", {
+  style: "currency",
+  currency: "NGN",
+});
+const date = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+type Payment = z.infer<typeof checkoutStatus>;
+type Selection = z.infer<typeof checkoutSelection>;
+const labels = {
+  queued: "Queued",
+  initializing: "Preparing",
+  pending: "Pending",
+  confirmed: "Confirmed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  reversed: "Reversed",
+  review: "Needs review",
+};
+const active = (item: Payment) =>
+  ["queued", "initializing", "pending"].includes(item.state);
+
+export function TestPayments({
+  organizationId,
+  userId,
+}: {
+  organizationId: string;
+  userId: string;
+}) {
+  const {
+    register,
+    handleSubmit,
+    formState: { isSubmitting },
+  } = useForm<Selection>({
+    resolver: zodResolver(checkoutSelection),
+    defaultValues: { tier: "starter", cadence: "monthly" },
+  });
+  const last = useRef<{ selection: string; requestKey: string } | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [watchUntil, setWatchUntil] = useState(0);
+  const query = useQuery({
+    queryKey: ["test-payments", organizationId, userId],
+    queryFn: async ({ signal }) =>
+      checkoutList.parse(
+        await apiRequest(
+          "identity/" + path,
+          "GET",
+          undefined,
+          organizationId,
+          signal,
+        ),
+      ),
+    refetchInterval: (query) => {
+      const rows = query.state.data?.items ?? [];
+      if (query.state.error) return false;
+      if (
+        watchUntil > Date.now() ||
+        rows.some((p) => p.state === "queued" || p.state === "initializing")
+      )
+        return 3000;
+      return rows.some(active) ? 15000 : false;
+    },
+    retry: false,
+  });
+  if (query.isError)
+    return (
+      <Card>
+        <p role="alert">Payment status is unavailable.</p>
+        <Button className="mt-3" onClick={() => query.refetch()}>
+          Try again
+        </Button>
+      </Card>
+    );
+  if (!query.data?.amountMinor) return null;
+  const { amountMinor, items } = query.data;
+  const disabled = busy || isSubmitting;
+  async function perform(task: () => Promise<void>) {
+    setError("");
+    setMessage("");
+    setBusy(true);
+    try {
+      await task();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function start(data: Selection) {
+    return perform(async () => {
+      const selection = JSON.stringify({ ...data, amountMinor });
+      if (last.current?.selection !== selection)
+        last.current = { selection, requestKey: crypto.randomUUID() };
+      checkoutStatus.parse(
+        await command(
+          path,
+          "POST",
+          {
+            ...data,
+            expectedAmountMinor: amountMinor,
+            requestKey: last.current.requestKey,
+          },
+          organizationId,
+        ),
+      );
+      last.current = null;
+      setMessage("Test requested. Open Paystack when the link is ready.");
+      await query.refetch();
+    });
+  }
+  function action(row: Payment, op: "open" | "verify") {
+    return perform(async () => {
+      const response = await command(
+        path + "/" + row.id + "/" + op,
+        "POST",
+        {},
+        organizationId,
+      );
+      if (op === "open") {
+        window.location.assign(checkoutLink.parse(response).url);
+        return;
+      }
+      checkoutStatus.parse(response);
+      setMessage(
+        "Status check requested. The payment list refreshes automatically.",
+      );
+      setWatchUntil(Date.now() + 30000);
+      await query.refetch();
+    });
+  }
+  return (
+    <Card>
+      <section aria-labelledby="test-heading">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="test-heading" className="flex items-center gap-2">
+            <FlaskConical size={19} className="text-primary" aria-hidden />
+            Test payments
+          </h2>
+          <span className="rounded-full border border-primary/20 bg-accent px-2.5 py-1 text-xs font-semibold text-primary">
+            Paystack sandbox
+          </span>
+        </div>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+          Use Paystack test details only. Each test simulates a one-time payment
+          of {money.format(amountMinor / 100)}. Your plan stays the same. No
+          real charge or renewal.
+        </p>
+        <form
+          onSubmit={handleSubmit(start)}
+          className="mt-5 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]"
+        >
+          <label className="grid gap-2 text-sm font-medium">
+            Test plan
+            <select
+              {...register("tier")}
+              className={control}
+              disabled={disabled}
+            >
+              <option value="starter">Starter</option>
+              <option value="professional">Professional</option>
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm font-medium">
+            Test interval
+            <select
+              {...register("cadence")}
+              className={control}
+              disabled={disabled}
+            >
+              <option value="monthly">Monthly</option>
+              <option value="annual">Annual</option>
+            </select>
+          </label>
+          <Button type="submit" variant="primary" disabled={disabled}>
+            {isSubmitting ? "Requesting…" : "Start test payment"}
+          </Button>
+        </form>
+        {message && (
+          <p className="mt-4 text-sm text-muted-foreground" role="status">
+            {message}
+          </p>
+        )}
+        {error && (
+          <p className="mt-4 text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        )}
+        <h3 className="mt-7 border-b pb-3 text-sm font-semibold">
+          Recent tests
+        </h3>
+        {items.length === 0 ? (
+          <p className="mt-4 text-sm text-muted-foreground">
+            No test payments yet.
+          </p>
+        ) : (
+          <ul className="divide-y">
+            {items.map((item) => {
+              const Icon = active(item)
+                ? Clock3
+                : item.state === "confirmed"
+                  ? CircleCheck
+                  : CircleAlert;
+              return (
+                <li
+                  key={item.id}
+                  className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-4 last:pb-0"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                      <span className="font-semibold">
+                        {names[item.tier]} ·{" "}
+                        {item.cadence === "annual" ? "Annual" : "Monthly"}
+                      </span>
+                      <span className="tabular-nums">
+                        {money.format(item.amountMinor / 100)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                        <Icon
+                          aria-hidden
+                          size={14}
+                          className={
+                            item.state === "failed"
+                              ? "text-destructive"
+                              : "text-primary"
+                          }
+                        />
+                        {labels[item.state]}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
+                      <time dateTime={item.createdAt}>
+                        {date.format(new Date(item.createdAt))}
+                      </time>
+                      <span className="block font-mono break-all">
+                        {item.reference}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {item.canCheck && (
+                      <Button
+                        className="px-2.5"
+                        variant="ghost"
+                        disabled={disabled}
+                        onClick={() => action(item, "verify")}
+                      >
+                        Check status
+                      </Button>
+                    )}
+                    {item.canOpen && (
+                      <Button
+                        className="px-3"
+                        disabled={disabled}
+                        onClick={() => action(item, "open")}
+                      >
+                        Open Paystack <ArrowUpRight size={16} aria-hidden />
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </Card>
+  );
+}

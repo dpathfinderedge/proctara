@@ -127,7 +127,7 @@ export function Comparison({ data }: { data: Data }) {
       {plans.some((p) => p.proposed) && (
         <p className="mx-5 mb-4 rounded-lg bg-accent px-3 py-2.5 text-sm leading-5 text-foreground sm:mx-6">
           Development preview · Paid features are proposed. Prices and limits
-          await approval. Checkout is off.
+          await approval. Live checkout is off.
         </p>
       )}
       <label className="mx-5 mb-4 grid gap-2 text-sm font-medium lg:hidden">
