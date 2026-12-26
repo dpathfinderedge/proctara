@@ -1436,6 +1436,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           });
         }
       }
+      await checkDashboards(page, invited, student, info);
       const download = resultsTab.waitForEvent("download");
       await resultsTab.getByRole("button", { name: /Download result/ }).click();
       expect((await download).suggestedFilename()).toMatch(/\.txt$/);
@@ -1522,7 +1523,6 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await click("Close assignment");
       await click("Confirm closure");
       await expect(invited.getByText("closed", { exact: true })).toBeVisible();
-      await checkDashboards(page, invited, student, info);
       await studentContext.close();
       await checkPerformance(invited, page, info);
       await invited.setViewportSize({ width: 1280, height: 800 });
