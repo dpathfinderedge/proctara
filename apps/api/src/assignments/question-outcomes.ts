@@ -30,14 +30,14 @@ export function questionPage(
     ORDER BY number ${pagination}
   ),
   responses AS (
-    SELECT s.number, (item->>'awarded')::numeric AS awarded,
-           (item->>'maximum')::numeric AS maximum,
-           e.answers->((position-1)::text) AS answer
+    SELECT s.number, (i.item->>'awarded')::numeric AS awarded,
+           (i.item->>'maximum')::numeric AS maximum,
+           e.answers->((i.slot-1)::text) AS answer
     FROM best b
     JOIN "ExamAttempt" e ON e.id=b.id AND e."organizationId"=${organizationId}
     JOIN "AttemptGrade" g ON g."attemptId"=e.id AND g."organizationId"=e."organizationId"
-    CROSS JOIN LATERAL jsonb_array_elements(g.breakdown->'items') WITH ORDINALITY AS i(item,position)
-    JOIN selected s ON s.number=(item->>'index')::int+1
+    CROSS JOIN LATERAL jsonb_array_elements(g.breakdown->'items') WITH ORDINALITY AS i(item,slot)
+    JOIN selected s ON s.number=(i.item->>'index')::int+1
     WHERE b.points IS NOT NULL
   ),
   outcomes AS (
