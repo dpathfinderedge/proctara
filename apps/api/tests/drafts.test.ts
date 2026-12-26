@@ -1,3 +1,4 @@
+import { checkExports } from "./exports.js";
 import { activity } from "../src/assignments/activity.js";
 import { performance as performanceReport } from "../src/assignments/performance.js";
 import { reportQuery } from "@proctara/contracts";
@@ -2246,6 +2247,16 @@ test("drafts serialize quota, ownership and stale edits across membership change
       expect(snapshot.recent.length).toBeGreaterThan(0);
     }
     expect((await overview(unrelatedInstructor.actor)).recent).toEqual([]);
+    await checkExports(
+      db,
+      env,
+      admin,
+      second.actor,
+      unrelatedInstructor.actor,
+      learner.actor,
+      plan.id,
+      v1.id,
+    );
     const ownResults = () =>
       db.$transaction((tx) =>
         results(tx, learner.actor, { assignmentId: open.id }),

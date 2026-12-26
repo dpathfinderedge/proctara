@@ -186,7 +186,11 @@ export async function enableMonitoring(page: Page) {
       await tx.plan.create({
         data: {
           id: planId,
-          capabilities: ["browserProctoring", "webcamProctoring"],
+          capabilities: [
+            "browserProctoring",
+            "webcamProctoring",
+            "reportExports",
+          ],
         },
       });
       await tx.organization.update({

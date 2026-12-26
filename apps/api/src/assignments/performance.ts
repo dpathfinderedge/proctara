@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  comparison,
+  questionOutcome,
   performanceMetrics,
   performanceReport,
   type reportQuery,
@@ -48,7 +50,7 @@ function grouping(
   }
 }
 
-export async function performance(tx: Tx, actor: Actor, query: Query) {
+export async function reportScope(tx: Tx, actor: Actor, query: Query) {
   if (!actor.activeOrganizationId) throw denied();
   const member = await readWorkspace(tx, actor, actor.activeOrganizationId);
   const {
@@ -90,6 +92,16 @@ export async function performance(tx: Tx, actor: Actor, query: Query) {
       Prisma.sql`EXISTS (SELECT 1 FROM "CohortMember" cm WHERE cm."organizationId"=${org} AND cm."cohortId"=${cohort.id} AND cm."membershipId"=r."membershipId")`,
     );
   }
+  return { org, timezone, plan, instructor, cohorts, filters };
+}
+export async function performance(
+  tx: Tx,
+  actor: Actor,
+  query: Query,
+  pageSize = 15,
+) {
+  const { org, timezone, plan, instructor, cohorts, filters } =
+    await reportScope(tx, actor, query);
   // Timestamps are stored as UTC without zone. Resolve both local midnights
   // separately so a daylight-saving transition never adds or loses a day.
   if (query.from)
@@ -108,7 +120,6 @@ export async function performance(tx: Tx, actor: Actor, query: Query) {
     query.group === "month"
       ? Prisma.sql`label DESC`
       : Prisma.sql`lower(label),key`;
-  const pageSize = 15;
   const pagination = Prisma.sql`LIMIT ${pageSize + 1} OFFSET ${(query.page - 1) * pageSize}`;
   const search = query.q ?? "";
   let page: Prisma.Sql;
@@ -139,7 +150,14 @@ export async function performance(tx: Tx, actor: Actor, query: Query) {
       }),
     ])
     .parse(raw);
-  return performanceReport.parse({
+  const schema =
+    pageSize === 15
+      ? performanceReport
+      : performanceReport.extend({
+          rows: z.array(comparison).max(pageSize),
+          questions: z.array(questionOutcome).max(pageSize).optional(),
+        });
+  return schema.parse({
     timezone,
     cohorts,
     summary,

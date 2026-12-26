@@ -1,5 +1,10 @@
 import { z } from "zod";
 import {
+  exportRequest,
+  exportSource,
+  exportStatus,
+  exportList,
+  exportDownload,
   performanceReport,
   reportGroup,
   organizationInput,
@@ -471,6 +476,25 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     oversightPage,
   ],
   [
+    "organization/exports",
+    "get",
+    "List current session reports and plan availability",
+    exportList,
+  ],
+  [
+    "organization/exports",
+    "post",
+    "Queue a private filtered export for one hour. Repeat a request key to retrieve the original job.",
+    exportStatus,
+    exportRequest,
+  ],
+  [
+    "organization/exports/{id}/download",
+    "post",
+    "Recheck access and sign a download for at most 60 seconds",
+    exportDownload,
+  ],
+  [
     "organization/performance",
     "get",
     "Started assignments by local start date, highest finalized attempt per eligible learner per assignment. Search filters rows only.",
@@ -620,6 +644,13 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path === "organization/exports" && method === "get")
+    parameters.push({
+      name: "source",
+      in: "query",
+      required: true,
+      schema: z.toJSONSchema(exportSource),
+    });
   if (path === "organization/performance") {
     for (const [name, schema] of Object.entries({
       group: z.toJSONSchema(reportGroup),

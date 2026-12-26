@@ -1,6 +1,12 @@
 import { organizationSettings, type auditQuery } from "@proctara/contracts";
 import type { z } from "zod";
-import { workspace, audit, type Tx, type Actor } from "./tenancy.js";
+import {
+  readWorkspace,
+  workspace,
+  audit,
+  type Tx,
+  type Actor,
+} from "./tenancy.js";
 import { pageOf } from "./cohorts.js";
 import { denied } from "./errors.js";
 
@@ -41,8 +47,11 @@ export async function listAudit(
   tx: Tx,
   actor: Actor,
   query: z.infer<typeof auditQuery>,
+  limit = 50,
 ) {
-  const m = await workspace(tx, actor, actor.activeOrganizationId, true);
+  if (!actor.activeOrganizationId) throw denied();
+  const m = await readWorkspace(tx, actor, actor.activeOrganizationId, true);
+  if (m.removedAt) throw denied();
   const cursor = query.after
     ? await tx.auditEvent.findFirst({
         where: { id: query.after, organizationId: m.organizationId },
@@ -84,7 +93,7 @@ export async function listAudit(
         : {}),
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: 51,
+    take: limit + 1,
     select: {
       id: true,
       action: true,
@@ -98,14 +107,14 @@ export async function listAudit(
     where: { id: { in: ids } },
     select: { id: true, name: true },
   });
+  const names = new Map(actors.map((a) => [a.id, a.name]));
   return pageOf(
     rows.map(({ actorId, ...row }) => ({
       ...row,
-      actor: actorId
-        ? (actors.find((a) => a.id === actorId)?.name ?? "Former user")
-        : "System",
+      actor: actorId ? (names.get(actorId) ?? "Former user") : "System",
       outcome: "success" as const,
     })),
+    limit,
   );
 }
 export async function dashboard(tx: Tx, actor: Actor) {

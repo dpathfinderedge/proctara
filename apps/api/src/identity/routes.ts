@@ -29,6 +29,7 @@ import {
 } from "./tenancy.js";
 import { denied, IdentityError, requireFactor } from "./errors.js";
 import { listMembers, memberDetails, removeMember } from "./members.js";
+import { registerExports } from "../reports/routes.js";
 import { registerOrganizationRoutes } from "./organization-routes.js";
 import { registerBankRoutes } from "../assessments/bank-routes.js";
 import { registerAssignments } from "../assignments/routes.js";
@@ -186,6 +187,7 @@ export function identityRoutes(
     });
   }
   registerOrganizationRoutes(route);
+  registerExports(route, env);
   registerAssignments(route, env);
   registerDraftRoutes(route);
   registerBankRoutes(route);
