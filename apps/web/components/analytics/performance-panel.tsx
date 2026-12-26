@@ -120,7 +120,7 @@ function Report({ organizationId, userId, admin }: Scope) {
           className="flex flex-wrap items-end gap-3"
           onSubmit={dates.handleSubmit(apply)}
         >
-          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium sm:max-w-52">
+          <label className="grid min-w-0 grow basis-42 gap-1 text-xs font-medium sm:max-w-52">
             Start date from
             <input
               type="date"
@@ -128,7 +128,7 @@ function Report({ organizationId, userId, admin }: Scope) {
               {...dates.register("from")}
             />
           </label>
-          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium sm:max-w-52">
+          <label className="grid min-w-0 grow basis-42 gap-1 text-xs font-medium sm:max-w-52">
             Through
             <input type="date" className={control} {...dates.register("to")} />
           </label>
@@ -153,7 +153,7 @@ function Report({ organizationId, userId, admin }: Scope) {
             {dates.formState.errors.to.message}
           </p>
         )}
-        <div className={toolsRow}>
+        <div className={toolsRow + " empty:hidden"}>
           {(["version", "cohort"] as const).map(
             (key) =>
               filters[key] && (
@@ -186,8 +186,13 @@ function Report({ organizationId, userId, admin }: Scope) {
         report && (
           <>
             <p className="text-xs text-muted-foreground">
-              Assignment starts · {filters.from ?? "Beginning"} through{" "}
-              {filters.to ?? "today"} · {report.timezone}
+              {filters.from || filters.to
+                ? "Assignment starts · " +
+                  (filters.from ?? "Beginning") +
+                  " through " +
+                  (filters.to ?? "today")
+                : "All start dates"}{" "}
+              · {report.timezone}
             </p>
             {report.summary.eligible ? (
               <Summary data={report.summary} />

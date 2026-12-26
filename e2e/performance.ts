@@ -31,6 +31,13 @@ export async function checkPerformance(
             ),
           )
           .toBe(true);
+        const dates = report.locator('input[type="date"]');
+        await expect(dates).toHaveCount(2);
+        for (const date of await dates.all()) {
+          expect(
+            await date.evaluate((input) => input.clientWidth),
+          ).toBeGreaterThanOrEqual(160);
+        }
         await report.screenshot({
           path: info.outputPath("performance-" + theme + width + ".png"),
           fullPage: true,

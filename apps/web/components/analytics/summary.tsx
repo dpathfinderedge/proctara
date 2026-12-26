@@ -88,6 +88,7 @@ export function Summary({ data: d }: { data: Metrics }) {
                     <XAxis
                       type="number"
                       allowDecimals={false}
+                      tickCount={Math.min(5, Math.max(...d.bands) + 1)}
                       tickLine={false}
                       axisLine={false}
                       tick={{ fill: "var(--muted)" }}
