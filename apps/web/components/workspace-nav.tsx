@@ -6,6 +6,7 @@ import { useRef } from "react";
 import {
   Activity,
   CalendarDays,
+  CreditCard,
   LibraryBig,
   LayoutGrid,
   Users,
@@ -72,6 +73,7 @@ function linksFor(info: WorkspaceInfo) {
     );
   if (info.role === "admin")
     items.push(
+      ["Billing", "/workspace/billing", CreditCard],
       ["Audit log", "/workspace/audit", History],
       ["Organization settings", "/workspace/settings", Settings2],
     );

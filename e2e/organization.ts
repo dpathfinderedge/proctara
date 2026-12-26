@@ -1,3 +1,4 @@
+import { checkBilling } from "./billing";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { services } from "../apps/api/src/services";
@@ -12,6 +13,7 @@ export async function checkOrganization(page: Page, info: TestInfo) {
   if (typeof organizationId !== "string")
     throw Error("Missing test organization");
   try {
+    await checkBilling(page, info);
     await page.goto("/workspace/learners");
     await expect(page.getByText("No eligible learners match.")).toBeVisible();
     for (const theme of ["dark", "light"]) {
