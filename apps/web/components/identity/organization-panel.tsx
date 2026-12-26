@@ -2,6 +2,7 @@
 import { ExportPanel } from "@/components/analytics/export-panel";
 import { ActivityPanel } from "./activity";
 import { Button } from "@/components/ui/button";
+import { BillingOverview } from "../billing/overview";
 import { pageStack, listStyles } from "@/components/ui/styles";
 import { Users, Mail, Layers3, HardDrive, Activity } from "lucide-react";
 import Link from "next/link";
@@ -34,6 +35,7 @@ export type OrganizationView =
   | "learners"
   | "cohorts"
   | "settings"
+  | "billing"
   | "audit"
   | "dashboard";
 export type OrganizationProps = {
@@ -69,6 +71,7 @@ export function OrganizationPanel(
                 bank: "Question bank",
                 settings: "Organization settings",
                 audit: "Audit log",
+                billing: "Billing",
                 dashboard: props.admin
                   ? "Organization overview"
                   : props.role === "learner"
@@ -90,6 +93,9 @@ export function OrganizationPanel(
           </Card>
         )}
         {props.view === "settings" && <Settings {...props} />}
+        {props.view === "billing" && props.admin && (
+          <BillingOverview {...props} />
+        )}
         {props.view === "audit" && <Audit {...props} />}
         {props.view === "dashboard" && <ActivityPanel {...props} />}
         {props.view === "dashboard" && props.admin && <Dashboard {...props} />}
@@ -170,6 +176,12 @@ function Dashboard(props: OrganizationProps) {
           </dl>
         )}
       </div>
+      <Link
+        href="/workspace/billing"
+        className="text-sm font-medium text-primary hover:underline"
+      >
+        View plan and usage
+      </Link>
       <Audit {...props} recent />
     </>
   );

@@ -1,3 +1,4 @@
+import { billing } from "../billing/overview.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
 import { includedCapabilities } from "./entitlements.js";
@@ -187,6 +188,15 @@ export function identityRoutes(
     });
   }
   registerOrganizationRoutes(route);
+  route(
+    "get",
+    "/organization/billing",
+    (tx, actor, req) => {
+      z.strictObject({}).parse(req.query);
+      return billing(tx, actor, env.APP_ENV);
+    },
+    "RepeatableRead",
+  );
   registerExports(route, env);
   registerAssignments(route, env);
   registerDraftRoutes(route);

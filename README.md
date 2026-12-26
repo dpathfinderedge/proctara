@@ -273,7 +273,15 @@ Select an assessment version to see its questions in published order. Choose **Q
 
 Each question uses the same highest finalized attempts as the summary, including any mark corrections. A tie uses the earliest attempt. Pending grades do not contribute to counts or averages. Missing responses, whitespace-only text, empty selections and missing file uploads count as omitted. Answered and omitted describe response presence. Full, partial and zero describe the awarded marks independently. Average is the mean percentage of the question maximum across all selected attempts, including omissions. A dash indicates no finalized scores.
 
-#### Private exports
+### Billing and subscriptions
+
+Organization admins can open **Billing** in the workspace or call `GET /api/v1/identity/organization/billing` with the active workspace header. A repeatable-read snapshot returns current terms, the latest ten subscription records, comparison plans and current usage. Counts follow the admission rules for active members across all roles, unarchived assessments, bank questions, active cohorts and reserved or used original storage bytes. A null limit on an assigned plan means no configured cap. A proposal has no limit configuration to display. Cohort access still requires its capability.
+
+Free is permanent and needs no card. Starter, Professional and Enterprise are proposals visible only in development and test. The database prevents assigning them. No price, trial length, renewal process, Paystack request or checkout is enabled by this change. Monthly and annual comparisons use the latest effective price revision per interval when published. Store exact amounts in minor units with their currency and precision. Each current contract references its own immutable price for its assigned plan.
+
+Apply `20261226000200_billing_catalog` with `pnpm db:deploy` before updating the API. The transaction adds catalog metadata, inserts three proposed plans and records one baseline per existing organization. Allow a migration window for organization and plan table locks. The baseline records the observed plan without inferring any prior start date or payment. New organizations and changes to plan, subscription state, price or period end append a subscription record in the same transaction. Existing non-catalog assignments remain manual. An expired contract uses Free. No existing plan assignments or quotas change. Roll back the application first and preserve the append-only records for a forward fix.
+
+### Private exports
 
 On plans with `reportExports`, open **Export report** under Results & analytics or the admin Audit log. Choose CSV, Excel or PDF, then **Create report**. Download from the same session within one hour of requesting the report. Learners can still download a released individual result as text on any plan.
 

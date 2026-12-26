@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  billingOverview,
   exportRequest,
   exportSource,
   exportStatus,
@@ -449,6 +450,12 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "delete",
     "Remove image and schedule private object cleanup",
     id,
+  ],
+  [
+    "organization/billing",
+    "get",
+    "Read admin plan, current usage, available pricing and the last ten subscription records in one snapshot",
+    billingOverview,
   ],
   [
     "organization/settings",

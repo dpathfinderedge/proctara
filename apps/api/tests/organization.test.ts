@@ -1,3 +1,4 @@
+import { checkBilling } from "./billing.js";
 import { noticeSubscription } from "../src/assignments/live.js";
 import { notices, readNotice } from "../src/identity/notices.js";
 import { randomUUID } from "node:crypto";
@@ -166,6 +167,7 @@ test("cohorts enforce tenant integrity, eligibility, permissions, notices and co
       where: { id: org.id },
       data: { planId: "free" },
     });
+    await checkBilling(db, admin, outsider, instructor, learner);
     const directory = await db.$transaction((tx) =>
       listLearners(tx, instructor, { q: learnerId }),
     );
