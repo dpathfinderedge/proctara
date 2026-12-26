@@ -66,6 +66,7 @@ import {
   learnerPage,
   organizationSettings,
   auditPage,
+  activityResponse,
   dashboardResponse,
 } from "@proctara/contracts";
 const id = z.object({ id: z.string() });
@@ -474,6 +475,12 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "get",
     "Started assignments by local start date, highest finalized attempt per eligible learner per assignment. Search filters rows only.",
     performanceReport,
+  ],
+  [
+    "organization/activity",
+    "get",
+    "Role-scoped deadlines, recent scores and activity. Learners receive only released scores.",
+    activityResponse,
   ],
   [
     "organization/dashboard",

@@ -199,7 +199,7 @@ export function WorkspacePanel({
               </p>
             )}
           </div>
-          {workspace?.role === "admin" && (
+          {workspace && (
             <Link
               href="/workspace/dashboard"
               className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 font-medium text-foreground hover:text-primary"

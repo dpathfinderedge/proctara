@@ -1,3 +1,4 @@
+import { activity } from "../src/assignments/activity.js";
 import { checkShuffledOutcomes } from "./question-outcomes.js";
 import { performance as report } from "../src/assignments/performance.js";
 import { analytics } from "../src/assignments/analytics.js";
@@ -729,6 +730,16 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     expect(JSON.stringify(markedQuestions)).not.toMatch(
       /work\.pdf|the diagram shows|Clear drawing|Explain the symbols|assetId/i,
     );
+    const learnerDashboard = () =>
+      db.$transaction((tx) => activity(tx, learner));
+    expect(await learnerDashboard()).toMatchObject({
+      role: "learner",
+      submitted: 1,
+      recent: [],
+    });
+    expect(JSON.stringify(await learnerDashboard())).not.toMatch(
+      /87\.50|feedback|average|passed|breakdown/,
+    );
     const privateReceipt = await command({ ...control, action: "read" });
     expect(privateReceipt).toMatchObject({
       grading: "complete",
@@ -767,7 +778,13 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     expect(JSON.stringify(await visible())).not.toMatch(
       /Diagram checked|work.pdf|Drawing rubric|history|answers|revision/,
     );
+    expect((await learnerDashboard()).recent).toMatchObject([
+      { score: "87.50" },
+    ]);
     await mark(3, 1);
+    expect((await learnerDashboard()).recent).toMatchObject([
+      { score: "62.50" },
+    ]);
     expect((await outcomes()).questions?.[0]).toMatchObject({
       partial: 1,
       full: 0,
