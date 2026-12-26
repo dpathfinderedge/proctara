@@ -1,3 +1,4 @@
+import { analytics } from "../src/assignments/analytics.js";
 import { reviewSubmission } from "../src/assignments/submission-review.js";
 import { gradingQueue } from "../src/assignments/grading-queue.js";
 import { gradeSubmission } from "../src/assignments/grading.js";
@@ -2048,6 +2049,23 @@ test("drafts serialize quota, ownership and stale edits across membership change
       }),
     ).toBe(3);
     await gradeSubmission(db, org.id, finalTry.id);
+    for (const actor of [first.actor, learner.actor, admin])
+      await expect(
+        db.$transaction((tx) => analytics(tx, actor, open.id)),
+      ).rejects.toMatchObject({ status: 403 });
+    expect(
+      await db.$transaction((tx) => analytics(tx, second.actor, open.id)),
+    ).toMatchObject({
+      eligible: 2,
+      started: 2,
+      completed: 2,
+      pending: 1,
+      graded: 1,
+      assessed: 0,
+      passed: 0,
+      average: 100,
+      bands: [0, 0, 0, 0, 1],
+    });
     const ownResults = () =>
       db.$transaction((tx) =>
         results(tx, learner.actor, { assignmentId: open.id }),

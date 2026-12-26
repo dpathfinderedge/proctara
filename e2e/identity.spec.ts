@@ -1389,6 +1389,20 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(
         invited.getByText("Grade saved. Results remain private."),
       ).toBeVisible();
+      const reviewSize = invited.viewportSize();
+      for (const appearance of ["light", "dark"]) {
+        await invited.setViewportSize({ width: 1280, height: 850 });
+        await invited.getByLabel("Appearance").selectOption(appearance);
+        for (const width of [1280, 390]) {
+          await invited.setViewportSize({ width, height: 850 });
+          await invited.screenshot({
+            path: info.outputPath("review-" + appearance + width + ".png"),
+            fullPage: true,
+          });
+        }
+      }
+      if (reviewSize) await invited.setViewportSize(reviewSize);
+      await invited.getByLabel("Appearance").selectOption("light");
       await click("Publish result");
       await click("Confirm publication");
       await expect(
@@ -1402,6 +1416,24 @@ test("register, verify by email, provision Free, sign out and recover", async ({
         .click();
       await expect(resultsTab.getByText("Clear responses")).toBeVisible();
       await expect(resultsTab.getByText("Initial review")).toHaveCount(0);
+      for (const appearance of ["light", "dark"]) {
+        await resultsTab.setViewportSize({ width: 1280, height: 850 });
+        await resultsTab.getByLabel("Appearance").selectOption(appearance);
+        for (const width of [1280, 390]) {
+          await resultsTab.setViewportSize({ width, height: 850 });
+          await expect
+            .poll(() =>
+              resultsTab.evaluate(
+                () => document.documentElement.scrollWidth <= innerWidth,
+              ),
+            )
+            .toBe(true);
+          await resultsTab.screenshot({
+            path: info.outputPath("result-" + appearance + width + ".png"),
+            fullPage: true,
+          });
+        }
+      }
       const download = resultsTab.waitForEvent("download");
       await resultsTab.getByRole("button", { name: /Download result/ }).click();
       expect((await download).suggestedFilename()).toMatch(/\.txt$/);
@@ -1415,6 +1447,17 @@ test("register, verify by email, provision Free, sign out and recover", async ({
       await expect(room).toHaveCount(0);
       await account.close();
       await click("Back to submissions");
+      await click("Assignment analytics");
+      const metricsPanel = invited.getByRole("region", {
+        name: "Assignment analytics",
+      });
+      await expect(metricsPanel.getByText("1 of 1 submitted")).toBeVisible();
+      await expect(metricsPanel.getByText("Score distribution")).toBeVisible();
+      await invited.screenshot({
+        path: info.outputPath("assignment-analytics.png"),
+        fullPage: true,
+      });
+      await click("Assignment analytics");
       const reviewSubmissions = submissions("review");
       await queue.getByLabel("Grading status").selectOption("review");
       expect((await reviewSubmissions).status()).toBe(200);

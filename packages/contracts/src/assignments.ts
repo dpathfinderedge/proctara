@@ -135,6 +135,18 @@ export const assignmentDetail = roster.extend({
   assignment: assignmentRow,
   items: z.array(assignmentRecipient),
 });
+const metric = z.int().nonnegative();
+export const assignmentAnalytics = z.strictObject({
+  eligible: metric,
+  started: metric,
+  completed: metric,
+  pending: metric,
+  graded: metric,
+  assessed: metric,
+  passed: metric,
+  average: z.number().min(0).max(100).nullable(),
+  bands: z.array(metric).length(5),
+});
 export const monitorFilter = z.enum([
   "all",
   "active",

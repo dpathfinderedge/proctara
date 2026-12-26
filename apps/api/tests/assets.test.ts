@@ -1,3 +1,4 @@
+import { analytics } from "../src/assignments/analytics.js";
 import { setReview } from "../src/assignments/answer-review.js";
 import { publishResult, reconcileResults } from "../src/assignments/release.js";
 import { results as listResults, result } from "../src/assignments/results.js";
@@ -657,6 +658,19 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       reason: "Diagram checked",
       changes: [{ previous: 1.5, awarded: 2 }],
     });
+    const metrics = () =>
+      db.$transaction((tx) => analytics(tx, teacher, assignment.id));
+    expect(await metrics()).toEqual({
+      eligible: 1,
+      started: 1,
+      completed: 1,
+      pending: 1,
+      graded: 0,
+      assessed: 0,
+      passed: 0,
+      average: null,
+      bands: [0, 0, 0, 0, 0],
+    });
     const finalized = await db.$transaction((tx) =>
       reviewSubmission(tx, teacher, assignment.id, start.id, {
         revision: 2,
@@ -670,6 +684,12 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       maximum: "4",
       percentage: "87.50",
       revision: 3,
+    });
+    expect(await metrics()).toMatchObject({
+      average: 87.5,
+      graded: 1,
+      pending: 0,
+      bands: [0, 0, 0, 0, 1],
     });
     const privateReceipt = await command({ ...control, action: "read" });
     expect(privateReceipt).toMatchObject({
@@ -710,6 +730,10 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       /Diagram checked|work.pdf|Drawing rubric|history|answers|revision/,
     );
     await mark(3, 1);
+    expect(await metrics()).toMatchObject({
+      average: 62.5,
+      bands: [0, 0, 0, 1, 0],
+    });
     expect((await visible()).score.total).toBe("2.5");
     await reconcileResults(db, env);
     expect(
