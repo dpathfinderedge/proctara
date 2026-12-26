@@ -1,3 +1,4 @@
+import { activity } from "../src/assignments/activity.js";
 import { performance as performanceReport } from "../src/assignments/performance.js";
 import { reportQuery } from "@proctara/contracts";
 import { analytics } from "../src/assignments/analytics.js";
@@ -842,6 +843,24 @@ test("drafts serialize quota, ownership and stale edits across membership change
         code: "ACCESS_DENIED",
       });
     }
+    const overview = (actor: typeof admin) =>
+      db.$transaction((tx) => activity(tx, actor));
+    await expect(
+      overview({ ...learner.actor, activeOrganizationId: foreign.id }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect((await overview(learner.actor)).schedule).toMatchObject([
+      {
+        id: delivery.id,
+        state: "upcoming",
+        versionNumber: 1,
+        security: null,
+        startsAt: delivery.startsAt,
+        deadline: adjustment.deadline,
+      },
+    ]);
+    expect((await overview(otherLearner.actor)).schedule).toMatchObject([
+      { id: delivery.id, deadline: delivery.endsAt },
+    ]);
     const personal = await viewAssignment();
     expect(personal).toMatchObject({
       window: "upcoming",
@@ -884,6 +903,10 @@ test("drafts serialize quota, ownership and stale edits across membership change
         endsAt: new Date(Date.now() - 1000),
       },
     });
+    expect((await overview(learner.actor)).schedule).toMatchObject([
+      { id: delivery.id, state: "open", deadline: adjustment.deadline },
+    ]);
+    expect((await overview(otherLearner.actor)).schedule).toEqual([]);
     expect((await listPersonal("available")).items).toMatchObject([
       { id: delivery.id, window: "available" },
     ]);
@@ -1099,6 +1122,20 @@ test("drafts serialize quota, ownership and stale edits across membership change
       code: "ACCESS_DENIED",
     });
     const [a, b] = await Promise.all([runExam(candidate), runExam(candidate)]);
+    expect((await overview(learner.actor)).schedule).toContainEqual(
+      expect.objectContaining({ id: open.id, state: "running" }),
+    );
+    expect((await overview(second.actor)).schedule).toContainEqual(
+      expect.objectContaining({
+        id: open.id,
+        state: "open",
+        security: "standard",
+      }),
+    );
+    await expect(overview(first.actor)).rejects.toMatchObject({ status: 403 });
+    expect((await overview(unrelatedInstructor.actor)).schedule).toHaveLength(
+      0,
+    );
     const watch = (actor = second.actor, organizationId = org.id) =>
       db.$transaction((tx) =>
         progressRoom(tx, actor.id, {
@@ -2198,6 +2235,17 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(
       getReport(admin, { ...filter, cohortId: randomUUID() }),
     ).rejects.toMatchObject({ status: 403 });
+    for (const actor of [admin, second.actor]) {
+      const snapshot = await overview(actor);
+      expect(snapshot).toMatchObject({
+        eligible: aggregate.summary.eligible,
+        completed: aggregate.summary.completed,
+        average: aggregate.summary.average,
+        pending: aggregate.summary.pending,
+      });
+      expect(snapshot.recent.length).toBeGreaterThan(0);
+    }
+    expect((await overview(unrelatedInstructor.actor)).recent).toEqual([]);
     const ownResults = () =>
       db.$transaction((tx) =>
         results(tx, learner.actor, { assignmentId: open.id }),

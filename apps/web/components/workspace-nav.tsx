@@ -46,9 +46,9 @@ const labels = {
 type Item = [string, string, LucideIcon];
 function linksFor(info: WorkspaceInfo) {
   const items: Item[] = [["Workspace", "/workspace", LayoutGrid]];
+  items.push(["Dashboard", "/workspace/dashboard", ChartNoAxesCombined]);
   if (info.role === "admin")
     items.push(
-      ["Dashboard", "/workspace/dashboard", ChartNoAxesCombined],
       ["Members", "/workspace/members", Users],
       ["Assessments", "/workspace/assessments", ClipboardList],
     );

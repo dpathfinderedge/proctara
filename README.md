@@ -253,6 +253,12 @@ Counts cover the latest attempt for every current recipient across all pages. Th
 
 Expand a learner to check timing, progress and the signal timeline. The timeline includes eligible earlier attempts and preserves the existing instructor-only evidence controls. Socket.IO changes trigger fresh API reads, with a 15-second dashboard refresh and a timestamp for the last observation. Check Assignments for closed exams.
 
+### Workspace dashboard
+
+Open **Dashboard** from the workspace navigation. The schedule shows up to six active and upcoming assignments, prioritizing work in progress and the nearest deadlines. All times use the organization’s time zone. Learners see their personal deadlines, submitted attempt count and up to four recently released scores. Open My assessments to confirm eligibility or resume an attempt.
+
+Staff see up to four recently finalized attempt scores, including grades awaiting release. Instructor results and schedules cover their own assignments. Learner counts reflect active learners throughout the organization. Admins also see membership, invitations, usage and recent audit activity. Notifications remain in the workspace bell. The activity panel refreshes every minute while visible and on demand through `GET /api/v1/identity/organization/activity`.
+
 ### Results and analytics
 
 Open **Results & analytics** in the workspace. Admins see the whole organization and can compare instructors. Instructors see their own assignments. Select an assessment version or current cohort in the table to narrow the report. Search only changes the rows shown. The API is `GET /api/v1/identity/organization/performance`.

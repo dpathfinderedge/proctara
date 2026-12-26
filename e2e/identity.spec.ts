@@ -5,6 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { randomUUID, createHmac } from "node:crypto";
+import { checkDashboards } from "./dashboards";
 import { checkPerformance } from "./performance";
 import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
@@ -1435,6 +1436,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
           });
         }
       }
+      await checkDashboards(page, invited, student, info);
       const download = resultsTab.waitForEvent("download");
       await resultsTab.getByRole("button", { name: /Download result/ }).click();
       expect((await download).suggestedFilename()).toMatch(/\.txt$/);

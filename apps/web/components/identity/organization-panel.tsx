@@ -1,4 +1,5 @@
 "use client";
+import { ActivityPanel } from "./activity";
 import { Button } from "@/components/ui/button";
 import { pageStack, listStyles } from "@/components/ui/styles";
 import { Users, Mail, Layers3, HardDrive, Activity } from "lucide-react";
@@ -41,7 +42,7 @@ export type OrganizationProps = {
   admin: boolean;
 };
 export function OrganizationPanel(
-  props: OrganizationProps & { view: OrganizationView },
+  props: OrganizationProps & { view: OrganizationView; role: string },
 ) {
   const [client] = useState(
     () =>
@@ -67,7 +68,11 @@ export function OrganizationPanel(
                 bank: "Question bank",
                 settings: "Organization settings",
                 audit: "Audit log",
-                dashboard: "Organization overview",
+                dashboard: props.admin
+                  ? "Organization overview"
+                  : props.role === "learner"
+                    ? "Learner dashboard"
+                    : "Instructor dashboard",
               }[props.view]
             }
           </h1>
@@ -85,7 +90,8 @@ export function OrganizationPanel(
         )}
         {props.view === "settings" && <Settings {...props} />}
         {props.view === "audit" && <Audit {...props} />}
-        {props.view === "dashboard" && <Dashboard {...props} />}
+        {props.view === "dashboard" && <ActivityPanel {...props} />}
+        {props.view === "dashboard" && props.admin && <Dashboard {...props} />}
       </div>
     </QueryClientProvider>
   );

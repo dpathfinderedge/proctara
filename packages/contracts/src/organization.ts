@@ -83,6 +83,52 @@ export const auditPage = z.object({
   ),
   next: z.string().nullable(),
 });
+const activityCount = z.int().nonnegative();
+const activityAssignment = {
+  title: z.string(),
+  versionNumber: z.int().positive(),
+  security: z.enum(["standard", "browser", "webcam"]).nullable(),
+};
+const activityBase = z.strictObject({
+  timezone: z.string(),
+  schedule: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        ...activityAssignment,
+        state: z.enum(["running", "open", "upcoming"]),
+        startsAt: z.iso.datetime(),
+        deadline: z.iso.datetime(),
+      }),
+    )
+    .max(6),
+  recent: z
+    .array(
+      z.strictObject({
+        ...activityAssignment,
+        number: z.int().positive(),
+        score: z.string().regex(/^\d+\.\d{2}$/),
+        at: z.iso.datetime(),
+      }),
+    )
+    .max(4),
+});
+export const activityResponse = z.union([
+  activityBase.extend({ role: z.literal("learner"), submitted: activityCount }),
+  activityBase.extend({
+    role: z.enum(["admin", "instructor"]),
+    assessments: activityCount,
+    learners: activityCount,
+    instructors: activityCount.nullable(),
+    eligible: activityCount,
+    completed: activityCount,
+    passed: activityCount,
+    assessed: activityCount,
+    pending: activityCount,
+    average: z.number().nullable(),
+    monitor: z.boolean(),
+  }),
+]);
 export const dashboardResponse = z.object({
   storageUsedBytes: z.number(),
   storageLimitBytes: z.number().nullable(),
