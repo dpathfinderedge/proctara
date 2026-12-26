@@ -84,22 +84,28 @@ export const auditPage = z.object({
   next: z.string().nullable(),
 });
 const activityCount = z.int().nonnegative();
+const activityAssignment = {
+  title: z.string(),
+  versionNumber: z.int().positive(),
+  security: z.enum(["standard", "browser", "webcam"]).nullable(),
+};
 const activityBase = z.strictObject({
   timezone: z.string(),
   schedule: z
     .array(
       z.strictObject({
         id: z.uuid(),
-        title: z.string(),
+        ...activityAssignment,
         state: z.enum(["running", "open", "upcoming"]),
-        at: z.iso.datetime(),
+        startsAt: z.iso.datetime(),
+        deadline: z.iso.datetime(),
       }),
     )
     .max(6),
   recent: z
     .array(
       z.strictObject({
-        title: z.string(),
+        ...activityAssignment,
         number: z.int().positive(),
         score: z.string().regex(/^\d+\.\d{2}$/),
         at: z.iso.datetime(),

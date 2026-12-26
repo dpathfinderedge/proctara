@@ -56,12 +56,20 @@ export const metrics = Prisma.sql`
  (count(*) FILTER (WHERE points*5>=4*maximum))::int
  ] AS bands`;
 
+export function startedAssignments(now: Date) {
+  return Prisma.sql`a."cancelledAt" IS NULL AND a."startsAt"<=${now}`;
+}
+
 export async function analytics(tx: Tx, actor: Actor, id: string) {
   const { organizationId } = await read(tx, await readAuthor(tx, actor), id);
   const ranked = rankedOutcomes(
     organizationId,
     Prisma.sql`r."assignmentId"=${id}`,
   );
+  return summarizeOutcomes(tx, ranked);
+}
+
+export async function summarizeOutcomes(tx: Tx, ranked: Prisma.Sql) {
   const [row] = await tx.$queryRaw<unknown[]>`WITH ranked AS (${ranked})
  SELECT ${metrics} FROM ranked WHERE rank=1`;
   return assignmentAnalytics.parse(row);

@@ -12,6 +12,30 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { rate } from "../analytics/summary";
 
+function AssignmentTitle({
+  item,
+}: {
+  item: {
+    title: string;
+    versionNumber: number;
+    security: "standard" | "browser" | "webcam" | null;
+  };
+}) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <span className="min-w-0 font-semibold wrap-anywhere">{item.title}</span>
+      <span className="text-xs text-muted-foreground">
+        v{item.versionNumber}
+        {item.security &&
+          " · " +
+            { standard: "Standard", browser: "Browser", webcam: "Webcam" }[
+              item.security
+            ]}
+      </span>
+    </div>
+  );
+}
+
 function Action({ href, children }: { href: string; children: string }) {
   return (
     <Link
@@ -78,7 +102,9 @@ export function ActivityPanel({
           data.learners,
           data.instructors === null
             ? "Active in this organization"
-            : data.instructors + " active instructors",
+            : data.instructors === 1
+              ? "1 active instructor"
+              : data.instructors + " active instructors",
         ],
         [
           "Completion",
@@ -88,7 +114,9 @@ export function ActivityPanel({
         [
           "Pass rate",
           rate(data.passed, data.assessed),
-          data.passed + " of " + data.assessed + " with a threshold",
+          data.assessed
+            ? data.passed + " of " + data.assessed + " passed"
+            : "No grades with a pass threshold",
         ],
       ];
   return (
@@ -100,7 +128,7 @@ export function ActivityPanel({
           </h2>
           <p className="mt-1 text-sm">
             {personal
-              ? "Deadlines include your approved extra time."
+              ? "Your personal deadlines"
               : data.role === "admin"
                 ? "Across the organization"
                 : "Across your assignments"}{" "}
@@ -143,9 +171,9 @@ export function ActivityPanel({
             <Action href="analytics">Results &amp; analytics</Action>
           </div>
           <p className="text-xs">
-            Rates cover started assignments. Scores use the highest finalized
-            attempt per learner and assignment. A dash means no qualifying
-            grades.
+            Scores use each learner’s highest finalized attempt per started
+            assignment. Pass rate includes only grades with a pass threshold. A
+            dash means there is no qualifying data.
           </p>
         </Card>
       )}
@@ -163,13 +191,19 @@ export function ActivityPanel({
                   className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"
                 >
                   <div className="min-w-0 flex-1 basis-40">
-                    <div className="font-semibold wrap-anywhere">
-                      {item.title}
-                    </div>
+                    <AssignmentTitle item={item} />
+                    {item.state === "upcoming" && (
+                      <p className="mt-1 text-xs">
+                        Starts{" "}
+                        <time dateTime={item.startsAt}>
+                          {format.format(new Date(item.startsAt))}
+                        </time>
+                      </p>
+                    )}
                     <p className="mt-1 text-xs">
-                      {item.state === "upcoming" ? "Starts" : "Due"}{" "}
-                      <time dateTime={item.at}>
-                        {format.format(new Date(item.at))}
+                      Due{" "}
+                      <time dateTime={item.deadline}>
+                        {format.format(new Date(item.deadline))}
                       </time>
                     </p>
                   </div>
@@ -221,9 +255,7 @@ export function ActivityPanel({
                   key={i}
                 >
                   <div className="min-w-0">
-                    <div className="font-semibold wrap-anywhere">
-                      {item.title}
-                    </div>
+                    <AssignmentTitle item={item} />
                     <p className="mt-1 text-xs">
                       Attempt {item.number} ·{" "}
                       <time dateTime={item.at}>

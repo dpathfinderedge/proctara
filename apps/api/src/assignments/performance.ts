@@ -8,7 +8,7 @@ import { Prisma } from "../generated/prisma/client.js";
 import { readWorkspace, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
 import { canMonitor } from "../identity/entitlements.js";
-import { metrics, rankedOutcomes } from "./analytics.js";
+import { metrics, rankedOutcomes, startedAssignments } from "./analytics.js";
 import { questionPage } from "./question-outcomes.js";
 
 type Query = z.infer<typeof reportQuery>;
@@ -66,9 +66,7 @@ export async function performance(tx: Tx, actor: Actor, query: Query) {
       "PLAN_RESTRICTED",
       "Cohort comparisons require cohort management.",
     );
-  const filters = [
-    Prisma.sql`a."cancelledAt" IS NULL AND a."startsAt"<=${new Date()}`,
-  ];
+  const filters = [startedAssignments(new Date())];
   if (instructor) filters.push(Prisma.sql`d."ownerId"=${member.id}`);
   if (query.versionId) {
     const version = await tx.assessmentVersion.findFirst({

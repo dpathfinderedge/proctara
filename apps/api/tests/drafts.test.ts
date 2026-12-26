@@ -843,6 +843,24 @@ test("drafts serialize quota, ownership and stale edits across membership change
         code: "ACCESS_DENIED",
       });
     }
+    const overview = (actor: typeof admin) =>
+      db.$transaction((tx) => activity(tx, actor));
+    await expect(
+      overview({ ...learner.actor, activeOrganizationId: foreign.id }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect((await overview(learner.actor)).schedule).toMatchObject([
+      {
+        id: delivery.id,
+        state: "upcoming",
+        versionNumber: 1,
+        security: null,
+        startsAt: delivery.startsAt,
+        deadline: adjustment.deadline,
+      },
+    ]);
+    expect((await overview(otherLearner.actor)).schedule).toMatchObject([
+      { id: delivery.id, deadline: delivery.endsAt },
+    ]);
     const personal = await viewAssignment();
     expect(personal).toMatchObject({
       window: "upcoming",
@@ -885,6 +903,10 @@ test("drafts serialize quota, ownership and stale edits across membership change
         endsAt: new Date(Date.now() - 1000),
       },
     });
+    expect((await overview(learner.actor)).schedule).toMatchObject([
+      { id: delivery.id, state: "open", deadline: adjustment.deadline },
+    ]);
+    expect((await overview(otherLearner.actor)).schedule).toEqual([]);
     expect((await listPersonal("available")).items).toMatchObject([
       { id: delivery.id, window: "available" },
     ]);
@@ -1100,13 +1122,15 @@ test("drafts serialize quota, ownership and stale edits across membership change
       code: "ACCESS_DENIED",
     });
     const [a, b] = await Promise.all([runExam(candidate), runExam(candidate)]);
-    const overview = (actor: typeof admin) =>
-      db.$transaction((tx) => activity(tx, actor));
     expect((await overview(learner.actor)).schedule).toContainEqual(
       expect.objectContaining({ id: open.id, state: "running" }),
     );
     expect((await overview(second.actor)).schedule).toContainEqual(
-      expect.objectContaining({ id: open.id, state: "open" }),
+      expect.objectContaining({
+        id: open.id,
+        state: "open",
+        security: "standard",
+      }),
     );
     await expect(overview(first.actor)).rejects.toMatchObject({ status: 403 });
     expect((await overview(unrelatedInstructor.actor)).schedule).toHaveLength(

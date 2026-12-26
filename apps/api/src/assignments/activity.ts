@@ -2,17 +2,26 @@ import { activityResponse } from "@proctara/contracts";
 import { Prisma } from "../generated/prisma/client.js";
 import { readWorkspace, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied } from "../identity/errors.js";
-import { performance } from "./performance.js";
+import {
+  rankedOutcomes,
+  startedAssignments,
+  summarizeOutcomes,
+} from "./analytics.js";
+import { canMonitor } from "../identity/entitlements.js";
 
 export async function activity(tx: Tx, actor: Actor) {
   if (!actor.activeOrganizationId) throw denied();
   const m = await readWorkspace(tx, actor, actor.activeOrganizationId);
-  if (m.removedAt) throw denied();
+  if (m.removedAt || !["admin", "instructor", "learner"].includes(m.role))
+    throw denied();
   const { organizationId: org, role } = m;
   const learner = role === "learner";
   const owner =
     role === "instructor" ? Prisma.sql`AND d."ownerId"=${m.id}` : Prisma.empty;
   const now = new Date();
+  // A personal camera accommodation can differ from the assigned delivery mode.
+  const details = Prisma.sql`v.settings->>'title' AS title, v.number AS "versionNumber",
+    ${learner ? Prisma.sql`NULL::text` : Prisma.sql`a.security`} AS security`;
   // Rank personal deadlines before limiting the list. Organization-wide extensions
   // only describe the staff window and must never extend a learner's own access.
   const recipient = learner
@@ -23,7 +32,7 @@ export async function activity(tx: Tx, actor: Actor) {
     : Prisma.empty;
   const schedule = await tx.$queryRaw`
  WITH windows AS (
- SELECT a.id,v.settings->>'title' AS title,a."startsAt",
+ SELECT a.id,${details},a."startsAt",
  ${
    learner
      ? Prisma.sql`
@@ -40,10 +49,12 @@ export async function activity(tx: Tx, actor: Actor) {
  ), due AS (
  SELECT *,CASE WHEN running THEN 'running' WHEN "startsAt">${now} THEN 'upcoming' ELSE 'open' END AS state FROM windows WHERE deadline>${now}
  )
- SELECT id,title,state,to_char(CASE WHEN state='upcoming' THEN "startsAt" ELSE deadline END,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
- FROM due ORDER BY running DESC,(state='upcoming'),at,id LIMIT 6`;
+ SELECT id,title,"versionNumber",security,state,
+ to_char("startsAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startsAt",
+ to_char(deadline,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS deadline
+ FROM due ORDER BY running DESC,(state='upcoming'),CASE WHEN state='upcoming' THEN due."startsAt" ELSE due.deadline END,id LIMIT 6`;
   const recent = await tx.$queryRaw`
- SELECT v.settings->>'title' AS title,e.number,g.breakdown->>'percentage' AS score,
+ SELECT ${details},e.number,g.breakdown->>'percentage' AS score,
  to_char(${learner ? Prisma.sql`g."releasedAt"` : Prisma.sql`g."finalizedAt"`},'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
  FROM "AttemptGrade" g JOIN "ExamAttempt" e ON e.id=g."attemptId" AND e."organizationId"=g."organizationId"
  JOIN "AssignmentRecipient" r ON r."assignmentId"=e."assignmentId" AND r."membershipId"=e."membershipId" AND r."organizationId"=e."organizationId"
@@ -65,10 +76,11 @@ export async function activity(tx: Tx, actor: Actor) {
     });
     return activityResponse.parse({ ...common, submitted });
   }
-  const { summary } = await performance(tx, actor, {
-    group: "assessment",
-    page: 1,
-  });
+  // Keep dashboard refreshes independent of report paging and signal counts.
+  const summary = await summarizeOutcomes(
+    tx,
+    rankedOutcomes(org, Prisma.sql`${startedAssignments(now)} ${owner}`),
+  );
   const assessments = await tx.assessmentDraft.count({
     where: {
       organizationId: org,
@@ -94,6 +106,6 @@ export async function activity(tx: Tx, actor: Actor) {
     assessed: summary.assessed,
     pending: summary.pending,
     average: summary.average,
-    monitor: summary.flagged !== null,
+    monitor: canMonitor(m.organization.plan),
   });
 }

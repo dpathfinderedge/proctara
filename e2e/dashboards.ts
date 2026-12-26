@@ -20,8 +20,20 @@ export async function checkDashboards(
       ).toBeVisible();
       if (role === "learner") {
         await expect(region.getByText("Released results")).toBeVisible();
-        await expect(region.getByText("Pass rate")).toHaveCount(0);
-      } else await expect(region.getByText("Pass rate")).toBeVisible();
+        await expect(
+          region.getByText("Pass rate", { exact: true }),
+        ).toHaveCount(0);
+        await expect(
+          region.getByText(/v1 · (Browser|Webcam|Standard)/),
+        ).toHaveCount(0);
+      } else {
+        await expect(
+          region.getByText("Pass rate", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          region.getByText(/v1 · (Browser|Webcam|Standard)/).first(),
+        ).toBeVisible();
+      }
       for (const theme of ["light", "dark"]) {
         await tab.setViewportSize({ width: 1366, height: 920 });
         await tab.getByLabel("Appearance").selectOption(theme);
