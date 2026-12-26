@@ -47,6 +47,45 @@ export async function checkPerformance(
     await assessment.focus();
     await report.keyboard.press("Enter");
     await expect(report.getByText("Remove filter")).toHaveCount(1);
+    await expect(
+      report.getByRole("heading", { name: "Question outcomes" }),
+    ).toBeVisible();
+    await expect(report.getByRole("rowheader")).toHaveCount(3);
+    await expect(
+      report.getByText("Where do you meet after evacuation?"),
+    ).toBeVisible();
+    await expect(report.locator("img[data-test=inert]")).toHaveCount(0);
+    for (const theme of ["light", "dark"]) {
+      await report.setViewportSize({ width: 1366, height: 950 });
+      await report.getByLabel("Appearance").selectOption(theme);
+      await expect(report.locator("html")).toHaveClass(new RegExp(theme));
+      for (const width of [1366, 390]) {
+        await report.setViewportSize({ width, height: 950 });
+        const comparison = report.getByRole("region", {
+          name: "Comparison data",
+        });
+        await expect
+          .poll(() =>
+            comparison.evaluate(
+              (element) => element.scrollWidth <= element.clientWidth,
+            ),
+          )
+          .toBe(true);
+        await comparison.screenshot({
+          path: info.outputPath("questions-" + theme + width + ".png"),
+        });
+      }
+    }
+    await report.getByLabel("Search comparison rows").fill("after evacuation");
+    await report.getByRole("button", { name: "Search comparisons" }).click();
+    await expect(report.getByRole("rowheader")).toHaveCount(1);
+    await expect(
+      report.getByText("Where do you meet after evacuation?"),
+    ).toBeVisible();
+    await report.getByRole("button", { name: /Remove filter/ }).click();
+    await expect(assessment).toBeVisible();
+    await expect(compare.locator('option[value="question"]')).toHaveCount(0);
+    await assessment.click();
     await compare.selectOption("learner");
     await expect(
       report.getByRole("rowheader", { name: "Alex Morgan" }),
@@ -72,6 +111,17 @@ export async function checkPerformance(
   const overview = await admin.context().newPage();
   try {
     await overview.goto("/workspace/analytics");
+    await overview
+      .getByRole("button", { name: /Filter by Induction review/ })
+      .first()
+      .click();
+    await expect(
+      overview.getByRole("heading", { name: "Question outcomes" }),
+    ).toBeVisible();
+    await expect(overview.getByRole("rowheader")).toHaveCount(3);
+    await expect(
+      overview.getByText("Where do you meet after evacuation?"),
+    ).toHaveCount(0);
     await overview.getByLabel("Compare by").selectOption("instructor");
     await expect(
       overview.getByRole("columnheader", { name: "Instructor", exact: true }),

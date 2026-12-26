@@ -3,6 +3,7 @@ import {
   getCoreRowModel,
   useReactTable,
   type ColumnDef,
+  type Table,
 } from "@tanstack/react-table";
 import type { comparison, reportGroup } from "@proctara/contracts";
 import type { z } from "zod";
@@ -18,6 +19,7 @@ export const headings = {
   instructor: "Instructor",
   learner: "Learner",
   month: "Start month",
+  question: "Question outcomes",
 };
 const measures: ColumnDef<Row>[] = [
   { header: "Eligible", accessorKey: "eligible" },
@@ -70,6 +72,21 @@ export function ComparisonTable({
     getRowId: (r) => r.id,
   });
   return (
+    <ReportTable
+      table={table}
+      caption={"Performance by " + headings[group].toLowerCase()}
+    />
+  );
+}
+
+export function ReportTable<T>({
+  table,
+  caption,
+}: {
+  table: Table<T>;
+  caption: string;
+}) {
+  return (
     <div
       className="min-w-0 overflow-x-auto"
       tabIndex={0}
@@ -77,9 +94,7 @@ export function ComparisonTable({
       aria-label="Comparison data"
     >
       <table className="w-full text-right text-sm tabular-nums max-md:block">
-        <caption className="sr-only">
-          Performance by {headings[group].toLowerCase()}
-        </caption>
+        <caption className="sr-only">{caption}</caption>
         <thead className="bg-background text-xs text-muted-foreground max-md:sr-only">
           {table.getHeaderGroups().map((header) => (
             <tr key={header.id}>

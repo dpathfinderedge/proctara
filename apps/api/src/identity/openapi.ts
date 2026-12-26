@@ -618,7 +618,12 @@ for (const [path, method, summary, output, input] of routes) {
       group: z.toJSONSchema(reportGroup),
       from: { type: "string", format: "date" },
       to: { type: "string", format: "date" },
-      versionId: { type: "string", format: "uuid" },
+      versionId: {
+        type: "string",
+        format: "uuid",
+        description:
+          "Required for group=question. Returns question outcomes in published order in questions, with prompts only for the owning instructor. Search matches Q numbers and visible prompt text.",
+      },
       cohortId: { type: "string", format: "uuid" },
       q: { type: "string", maxLength: 100 },
       page: { type: "integer", minimum: 1, maximum: 100000 },

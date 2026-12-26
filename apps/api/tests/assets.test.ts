@@ -1,3 +1,4 @@
+import { checkShuffledOutcomes } from "./question-outcomes.js";
 import { performance as report } from "../src/assignments/performance.js";
 import { analytics } from "../src/assignments/analytics.js";
 import { setReview } from "../src/assignments/answer-review.js";
@@ -672,6 +673,18 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       average: null,
       bands: [0, 0, 0, 0, 0],
     });
+    const outcomes = () =>
+      db.$transaction((tx) =>
+        report(tx, teacher, {
+          group: "question",
+          versionId: version.id,
+          page: 1,
+        }),
+      );
+    expect((await outcomes()).questions).toMatchObject([
+      { number: 1, type: "file", answered: 0, omitted: 0, average: null },
+      { number: 2, type: "written", answered: 0, omitted: 0, average: null },
+    ]);
     const finalized = await db.$transaction((tx) =>
       reviewSubmission(tx, teacher, assignment.id, start.id, {
         revision: 2,
@@ -692,6 +705,30 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       pending: 0,
       bands: [0, 0, 0, 0, 1],
     });
+    const markedQuestions = (await outcomes()).questions;
+    expect(markedQuestions).toMatchObject([
+      {
+        number: 1,
+        answered: 1,
+        omitted: 0,
+        full: 1,
+        partial: 0,
+        zero: 0,
+        average: 100,
+      },
+      {
+        number: 2,
+        answered: 1,
+        omitted: 0,
+        full: 0,
+        partial: 1,
+        zero: 0,
+        average: 75,
+      },
+    ]);
+    expect(JSON.stringify(markedQuestions)).not.toMatch(
+      /work\.pdf|the diagram shows|Clear drawing|Explain the symbols|assetId/i,
+    );
     const privateReceipt = await command({ ...control, action: "read" });
     expect(privateReceipt).toMatchObject({
       grading: "complete",
@@ -731,6 +768,11 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
       /Diagram checked|work.pdf|Drawing rubric|history|answers|revision/,
     );
     await mark(3, 1);
+    expect((await outcomes()).questions?.[0]).toMatchObject({
+      partial: 1,
+      full: 0,
+      average: 50,
+    });
     expect(await metrics()).toMatchObject({
       average: 62.5,
       bands: [0, 0, 0, 1, 0],
@@ -1052,6 +1094,11 @@ test("private assets enforce concurrent quotas, tenant access, validation and cl
     expect(
       await db.$transaction((tx) => result(tx, learner, attempt.id)),
     ).toMatchObject({ score: { total: "0" } });
+    expect((await outcomes()).questions).toMatchObject([
+      { answered: 1, omitted: 1, partial: 1, zero: 1, average: 25 },
+      { answered: 1, omitted: 1, partial: 1, zero: 1, average: 37.5 },
+    ]);
+    await checkShuffledOutcomes(db, teacher, assignment, member.id);
   } finally {
     await deps.close();
   }
