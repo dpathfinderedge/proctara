@@ -55,13 +55,14 @@ export function ExportPanel({
           organizationId,
         ),
       ),
-    refetchInterval: (query) =>
-      expanded &&
-      query.state.data?.items.some(
-        (r) => r.state === "queued" || r.state === "processing",
-      )
-        ? 2000
-        : false,
+    refetchInterval: (query) => {
+      const items = query.state.data?.items;
+      if (!expanded || !items?.length || query.state.error) return false;
+      if (items.some((r) => r.state === "queued" || r.state === "processing"))
+        return 2000;
+      const expiry = Math.min(...items.map((r) => Date.parse(r.expiresAt)));
+      return Math.max(30000, expiry - Date.now() + 1000);
+    },
   });
   const request = useMutation({
     mutationFn: async (format: string) => {

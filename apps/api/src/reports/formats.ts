@@ -128,8 +128,17 @@ async function pdf(report: Report) {
     const heading = clean(String(row[0]));
     const detail = row
       .slice(1)
-      .map((v, i) => report.columns[i + 1] + "   " + clean(String(v)))
-      .join("     •     ");
+      .map((v, i) => {
+        const label = report.columns[i + 1];
+        const separator =
+          i === 0
+            ? ""
+            : label === "Reference" || label === "Event ID"
+              ? "\n"
+              : "     •     ";
+        return separator + label + "   " + clean(String(v));
+      })
+      .join("");
     const height =
       doc.font("bold").fontSize(10).heightOfString(heading) +
       doc.font("regular").fontSize(9).heightOfString(detail, { lineGap: 2 }) +

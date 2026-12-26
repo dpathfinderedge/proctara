@@ -13,6 +13,55 @@ import {
 import { processExports } from "../src/reports/worker.js";
 import { snapshot, ReportLimit } from "../src/reports/data.js";
 
+async function verifyReportFilters(
+  db: PrismaClient,
+  admin: Actor,
+  organizationId: string,
+  versionId: string,
+) {
+  const { timezone } = await db.organization.findUniqueOrThrow({
+    where: { id: organizationId },
+    select: { timezone: true },
+  });
+  const { _min, _max } = await db.assignment.aggregate({
+    where: { organizationId, versionId },
+    _min: { startsAt: true },
+    _max: { startsAt: true },
+  });
+  if (!_min.startsAt || !_max.startsAt) throw Error("Missing fixture dates");
+  const local = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone });
+  const from = local.format(_min.startsAt);
+  const to = local.format(_max.startsAt);
+  const before = new Date(Date.parse(from) - 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const after = new Date(Date.parse(to) + 86400000).toISOString().slice(0, 10);
+  const filters = { group: "cohort" as const, versionId, page: 1 };
+  const all = await snapshot(db, admin, {
+    source: "performance",
+    format: "csv",
+    filters: { ...filters, from, to },
+  });
+  expect(all.rows).toHaveLength(16);
+  expect(all.context.join(" ")).toContain("Eligible 6");
+  for (const outside of [{ to: before }, { from: after }]) {
+    const empty = await snapshot(db, admin, {
+      source: "performance",
+      format: "csv",
+      filters: { ...filters, ...outside },
+    });
+    expect(empty.rows).toEqual([]);
+  }
+  const questions = await snapshot(db, admin, {
+    source: "performance",
+    format: "xlsx",
+    filters: { ...filters, group: "question" },
+  });
+  expect(questions.rows.length).toBeGreaterThan(0);
+  expect(questions.columns).not.toContain("Prompt");
+  expect(JSON.stringify(questions)).not.toContain("Is it true?");
+}
+
 export async function checkExports(
   db: PrismaClient,
   config: Environment,
@@ -79,6 +128,9 @@ export async function checkExports(
     for (const actor of [other, learner])
       await expect(create(actor)).rejects.toMatchObject({ status: 403 });
     await expect(create(teacher, log)).rejects.toMatchObject({ status: 403 });
+    const organizationId = admin.activeOrganizationId;
+    if (!organizationId) throw Error("Missing test organization");
+    await verifyReportFilters(db, admin, organizationId, versionId);
     const [first, repeat] = await Promise.all([
       create(teacher),
       create(teacher),
@@ -163,8 +215,6 @@ export async function checkExports(
     expect(objects.size).toBe(0);
     expect(await db.reportExport.count({ where: { id: { in: ids } } })).toBe(0);
 
-    const organizationId = admin.activeOrganizationId;
-    if (!organizationId) throw Error("Missing test organization");
     const action = "test.export.volume";
     await db.auditEvent.createMany({
       data: Array.from({ length: 5000 }, () => ({

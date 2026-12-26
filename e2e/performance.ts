@@ -55,6 +55,9 @@ export async function checkPerformance(
             await date.evaluate((input) => input.clientWidth),
           ).toBeGreaterThanOrEqual(160);
         }
+        await report.evaluate(() =>
+          window.scrollTo({ top: 0, behavior: "instant" }),
+        );
         await report.screenshot({
           path: info.outputPath("performance-" + theme + width + ".png"),
           fullPage: true,
@@ -145,6 +148,46 @@ export async function checkPerformance(
       overview.getByRole("columnheader", { name: "Instructor", exact: true }),
     ).toBeAttached();
     await expect(overview.getByRole("rowheader").first()).toBeVisible();
+    await overview.goto("/workspace/audit");
+    await overview.getByRole("button", { name: "Export report" }).click();
+    for (const format of ["xlsx", "pdf"]) {
+      await overview.getByLabel("Report format").selectOption(format);
+      await overview.getByRole("button", { name: "Create report" }).click();
+      await expect(
+        overview.getByText("Audit log · " + format.toUpperCase(), {
+          exact: true,
+        }),
+      ).toBeVisible();
+    }
+    for (const [name, signature] of [
+      ["Download XLSX", "PK"],
+      ["Download PDF", "%PDF-"],
+    ] as const) {
+      const button = overview.getByRole("button", { name });
+      await expect(button).toBeVisible({ timeout: 30000 });
+      const [file] = await Promise.all([
+        overview.waitForEvent("download"),
+        button.click(),
+      ]);
+      const content = await readFile(await file.path());
+      expect(content.subarray(0, signature.length).toString()).toBe(signature);
+    }
+    for (const theme of ["light", "dark"]) {
+      await overview.getByLabel("Appearance").selectOption(theme);
+      await expect(overview.locator("html")).toHaveClass(new RegExp(theme));
+      for (const width of [1366, 390]) {
+        await overview.setViewportSize({ width, height: 950 });
+        const panel = overview
+          .getByRole("button", { name: "Export report" })
+          .locator("..");
+        await expect
+          .poll(() => panel.evaluate((el) => el.scrollWidth <= el.clientWidth))
+          .toBe(true);
+        await panel.screenshot({
+          path: info.outputPath("exports-audit-" + theme + width + ".png"),
+        });
+      }
+    }
   } finally {
     await overview.close();
   }

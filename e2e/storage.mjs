@@ -53,7 +53,13 @@ createServer(async (req, res) => {
   res
     .writeHead(200, {
       "Content-Length": body.length,
-      "Content-Type": pathname.endsWith(".csv") ? "text/csv" : "image/png",
+      "Content-Type": pathname.endsWith(".csv")
+        ? "text/csv"
+        : pathname.endsWith(".pdf")
+          ? "application/pdf"
+          : pathname.endsWith(".xlsx")
+            ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            : "image/png",
       ...(searchParams.get("response-content-disposition") === "attachment"
         ? { "Content-Disposition": "attachment" }
         : {}),
