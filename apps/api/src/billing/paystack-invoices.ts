@@ -1,0 +1,166 @@
+import { z } from "zod";
+import type { Environment } from "../config.js";
+import type {
+  TestCheckout,
+  TestRenewal,
+  TestInvoiceState,
+} from "../generated/prisma/client.js";
+import { customer, paystackRequest, transactionId } from "./paystack.js";
+import { logger } from "../logger.js";
+
+type Renewal = TestRenewal & { checkout: TestCheckout };
+const instant = z.iso
+  .datetime({ offset: true })
+  .transform((value) => new Date(value));
+const foreignKey = z
+  .union([
+    transactionId,
+    z.object({ id: transactionId.optional() }).transform((obj) => obj.id),
+  ])
+  .nullish();
+const invoice = z.object({
+  domain: z.literal("test"),
+  invoice_code: z.string().regex(/^INV_[a-zA-Z0-9_-]{4,100}$/),
+  customer: foreignKey,
+  subscription: foreignKey,
+  transaction: foreignKey,
+  amount: z.int(),
+  currency: z.string().optional(),
+  period_start: instant,
+  period_end: instant,
+  paid: z.union([z.boolean(), z.literal(1), z.literal(0)]),
+  status: z.string().max(32),
+});
+type Source = z.infer<typeof invoice>;
+export type InvoiceUpdate = {
+  invoiceCode: string;
+  periodStart: Date;
+  periodEnd: Date;
+  state: TestInvoiceState;
+  providerId: string | null;
+  paidAt: Date | null;
+};
+
+// The subscription detail includes historical invoice records and a separate
+// latest record. Only the latter consistently contains the transaction link.
+export function invoiceSources(value: unknown, row: Renewal) {
+  const payload = z
+    .object({
+      id: transactionId,
+      invoices_history: z.array(z.unknown()).max(3).nullish(),
+      most_recent_invoice: z.unknown().optional(),
+    })
+    .safeParse(value);
+  if (!payload.success) return [];
+  const data = payload.data;
+  const entries = new Map<string, Source>();
+  for (const raw of [
+    ...(data.invoices_history ?? []),
+    data.most_recent_invoice,
+  ]) {
+    if (!raw) continue;
+    const parsed = invoice.safeParse(raw);
+    if (!parsed.success) {
+      logger.warn("Invalid test invoice");
+      continue;
+    }
+    const entry = parsed.data;
+    if (
+      entry.amount !== row.checkout.amountMinor ||
+      (entry.currency !== undefined &&
+        entry.currency !== row.checkout.currency) ||
+      (entry.subscription && entry.subscription !== data.id) ||
+      (entry.customer && entry.customer !== row.customerId) ||
+      entry.period_end <= entry.period_start
+    ) {
+      logger.warn("Mismatched test invoice");
+      continue;
+    }
+    entries.set(entry.invoice_code, entry);
+  }
+  return [...entries.values()];
+}
+
+async function checkInvoice(
+  env: Environment,
+  row: Renewal,
+  item: Source,
+  knownId?: string | null,
+): Promise<InvoiceUpdate> {
+  const base: InvoiceUpdate = {
+    invoiceCode: item.invoice_code,
+    periodStart: item.period_start,
+    periodEnd: item.period_end,
+    paidAt: null,
+    providerId: null,
+    state: "unverified",
+  };
+  if (["attention", "failed"].includes(item.status))
+    return { ...base, state: "attention" };
+  if (["pending", "open", "upcoming"].includes(item.status) && !item.paid)
+    return { ...base, state: "pending" };
+  const id = item.transaction ?? knownId;
+  if (!id || !transactionId.safeParse(id).success || !row.customerId)
+    return base;
+  const { checkout, planCode } = row;
+  const response = await paystackRequest(env, "transaction/" + id);
+  const result = z
+    .object({
+      status: z.literal(true),
+      data: z.object({
+        id: z.literal(id),
+        domain: z.literal("test"),
+        amount: z.literal(checkout.amountMinor),
+        currency: z.literal(checkout.currency),
+        status: z.enum(["success", "reversed"]),
+        reference: z.string().regex(/^[A-Za-z0-9_.=-]{1,160}$/),
+        customer: z.object({
+          id: z.literal(row.customerId),
+          email: z.literal(customer(checkout)),
+        }),
+        plan: z.union([
+          z.literal(planCode),
+          z.object({ plan_code: z.literal(planCode) }),
+        ]),
+        paid_at: instant.nullish(),
+      }),
+    })
+    .safeParse(response);
+  if (!result.success) return base;
+  const payment = result.data.data;
+  if (
+    (payment.reference === checkout.reference) !==
+    (id === checkout.providerId)
+  )
+    return base;
+  if (
+    payment.status === "reversed" ||
+    (id === checkout.providerId && checkout.state === "reversed")
+  )
+    return { ...base, state: "reversed", providerId: id };
+  if (item.status !== "success" || !item.paid || !payment.paid_at) return base;
+  return { ...base, state: "paid", providerId: id, paidAt: payment.paid_at };
+}
+
+export async function checkInvoices(
+  env: Environment,
+  row: Renewal,
+  items: Source[],
+  known: Map<string, string | null>,
+) {
+  // Three invoices maximum per configured sandbox plan. A transient failure
+  // must not prevent confirmation of a stop or update other invoices twice.
+  let retry = false;
+  const updates = await Promise.all(
+    items.map(async (item) => {
+      try {
+        return await checkInvoice(env, row, item, known.get(item.invoice_code));
+      } catch {
+        retry = true;
+        logger.warn("Test invoice lookup unavailable");
+        return null;
+      }
+    }),
+  );
+  return { updates: updates.filter((item) => item !== null), retry };
+}

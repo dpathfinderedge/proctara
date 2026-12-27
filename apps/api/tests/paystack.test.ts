@@ -174,6 +174,15 @@ test("only exact test payments match, including lossless provider identifiers", 
   expect(parseProviderJson('{"id":18446744073709551615}')).toEqual({
     id: payment.id,
   });
+  expect(
+    parseProviderJson(
+      '{"customer":18446744073709551615,"transaction":18446744073709551615,"subscription":18446744073709551615}',
+    ),
+  ).toEqual({
+    customer: payment.id,
+    transaction: payment.id,
+    subscription: payment.id,
+  });
   expect(transactionId.safeParse("18446744073709551616").success).toBe(false);
   for (const mismatch of [
     { domain: "live" },

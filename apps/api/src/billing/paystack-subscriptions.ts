@@ -1,3 +1,4 @@
+import { invoiceSources } from "./paystack-invoices.js";
 import { z } from "zod";
 import type { Environment } from "../config.js";
 import type { TestCheckout, TestRenewal } from "../generated/prisma/client.js";
@@ -85,6 +86,9 @@ export async function readSubscription(env: Environment, row: Renewal) {
     .object({
       status: z.literal(true),
       data: identity.extend({
+        id: z.unknown().optional(),
+        invoices_history: z.unknown().optional(),
+        most_recent_invoice: z.unknown().optional(),
         domain: z.literal("test"),
         subscription_code: z.literal(code),
         plan: planIdentity(checkout, planCode),
@@ -110,6 +114,7 @@ export async function readSubscription(env: Environment, row: Renewal) {
   return {
     code,
     state,
+    invoices: invoiceSources(data, row),
     renewable,
     nextPaymentAt:
       renewable && data.next_payment_date

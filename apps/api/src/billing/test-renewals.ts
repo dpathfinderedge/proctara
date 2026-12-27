@@ -1,3 +1,5 @@
+import { checkInvoices } from "./paystack-invoices.js";
+import { invoiceCanChange, recordInvoices } from "./test-invoices.js";
 import type { Environment } from "../config.js";
 import type {
   PrismaClient,
@@ -77,14 +79,51 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
     return;
   }
   const { remote, stopping } = result;
-  const state = remote?.state ?? "review";
+  // Late invoice events can still settle after cancellation. Never reopen
+  // a terminal subscription because of an older provider snapshot.
+  const closed = row.state === "cancelled" || row.state === "completed";
+  const state = closed ? row.state : (remote?.state ?? "review");
+  const sources = remote?.invoices ?? [];
+  const known = sources.length
+    ? await db.testInvoice.findMany({
+        where: {
+          organizationId,
+          checkoutId,
+          invoiceCode: { in: sources.map((item) => item.invoice_code) },
+        },
+        select: { invoiceCode: true, providerId: true, state: true },
+      })
+    : [];
+  const invoices = await checkInvoices(
+    env,
+    row,
+    sources,
+    new Map(known.map((i) => [i.invoiceCode, i.providerId])),
+  );
   const stopSessionId =
     stopping && remote?.renewable ? row.stopSessionId : null;
-  const nextPaymentAt = remote?.nextPaymentAt ?? null;
+  const nextPaymentAt = closed ? null : (remote?.nextPaymentAt ?? null);
   const terminal = state === "cancelled" || state === "completed";
-  const dueAt = terminal
-    ? null
-    : new Date(Date.now() + (stopSessionId ? 15000 : 3600000));
+  // A provider may send the final notification before the read API settles.
+  const unsettled =
+    terminal &&
+    row.failures < 4 &&
+    invoices.updates.some(
+      (i) =>
+        (i.state === "pending" || i.state === "unverified") &&
+        invoiceCanChange(
+          known.find((k) => k.invoiceCode === i.invoiceCode)?.state,
+          i.state,
+        ),
+    );
+  const retry = invoices.retry || unsettled;
+  const dueAt = retry
+    ? new Date(
+        Date.now() + Math.min(3600000, 60000 * 2 ** Math.min(6, row.failures)),
+      )
+    : terminal
+      ? null
+      : new Date(Date.now() + (stopSessionId ? 15000 : 3600000));
   await db.$transaction(async (tx) => {
     const updated = await tx.testRenewal.updateMany({
       where,
@@ -94,13 +133,14 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
         state,
         checkedAt: new Date(),
         nextPaymentAt,
-        failures: 0,
+        failures: retry ? { increment: 1 } : 0,
         dueAt,
         stopSessionId,
         ...(!stopSessionId ? { stopSentAt: null } : {}),
       },
     });
     if (!updated.count) return;
+    await recordInvoices(tx, row, invoices.updates);
     if (
       row.state !== state ||
       row.nextPaymentAt?.getTime() !== nextPaymentAt?.getTime()
@@ -127,7 +167,6 @@ export async function reconcileRenewals(db: PrismaClient, env: Environment) {
     where: {
       dueAt: { lte: new Date() },
       customerId: { not: null },
-      state: { notIn: ["cancelled", "completed"] },
     },
     include: { checkout: true },
     orderBy: { dueAt: "asc" },

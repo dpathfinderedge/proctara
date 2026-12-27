@@ -22,6 +22,7 @@ import { apiRequest, command } from "@/lib/identity";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { control } from "@/components/ui/styles";
+import { TestInvoices } from "./test-invoices";
 import { names } from "./comparison";
 
 const path = "organization/test-checkouts";
@@ -441,6 +442,11 @@ export function TestPayments({
             })}
           </ul>
         )}
+        <TestInvoices
+          key={organizationId + ":" + userId}
+          organizationId={organizationId}
+          userId={userId}
+        />
       </section>
     </Card>
   );
