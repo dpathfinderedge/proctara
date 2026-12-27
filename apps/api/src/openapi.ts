@@ -14,7 +14,8 @@ export const openApi = {
     ...identityPaths,
     "/api/v1/webhooks/paystack": {
       post: {
-        summary: "Receive test charge notifications",
+        summary:
+          "Receive test charges, subscriptions and invoice notifications for reconciliation",
         description:
           "Sign the exact raw JSON bytes. Configured endpoints require Paystack-Signature with a timestamp within five minutes. Legacy endpoints require X-Paystack-Signature instead.",
         parameters: ["Paystack-Signature", "X-Paystack-Signature"].map(

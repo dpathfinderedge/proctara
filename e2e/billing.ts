@@ -90,7 +90,10 @@ export async function checkBilling(page: Page, info: TestInfo) {
 async function sandboxPreview(page: Page, info: TestInfo) {
   const path = "**/api/v1/identity/organization/test-checkouts";
   let created = false;
+  let recurring = false;
+  let stopped = false;
   const item = {
+    renewal: null,
     id: "e5a9e59d-aa3e-4d11-9ed0-d00195b46934",
     reference: "pt-test-861ebe83-5267-4a88-bb6a-b636ea54d975",
     state: "pending",
@@ -102,19 +105,49 @@ async function sandboxPreview(page: Page, info: TestInfo) {
     canCheck: true,
     canOpen: true,
   };
+  const subscription = () => ({
+    ...item,
+    id: "2331883e-6688-4931-a7bd-edd4db86df7e",
+    reference: "pt-test-62141a57-3122-4338-acba-c3458816bdcf",
+    canOpen: false,
+    state: "confirmed",
+    renewal: {
+      state: stopped ? "nonRenewing" : "active",
+      nextPaymentAt: stopped ? null : "2027-12-26T10:00:00.000Z",
+      checkedAt: item.createdAt,
+      stopping: false,
+    },
+  });
+  await page.route(path + "/" + subscription().id + "/stop", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({});
+    stopped = true;
+    return route.fulfill({ json: { data: subscription() } });
+  });
   await page.route(path, (route) => {
     if (route.request().method() === "POST") {
       expect(route.request().postDataJSON()).toEqual({
         tier: "professional",
         cadence: "annual",
+        recurring: created,
         expectedAmountMinor: 10000,
         requestKey: expect.any(String),
       });
+      if (created) {
+        recurring = true;
+        return route.fulfill({ json: { data: subscription() } });
+      }
       created = true;
       return route.fulfill({ json: { data: item } });
     }
     return route.fulfill({
-      json: { data: { amountMinor: 10000, items: created ? [item] : [] } },
+      json: {
+        data: {
+          amountMinor: 10000,
+          recurringEnabled: true,
+          items: recurring ? [subscription(), item] : created ? [item] : [],
+        },
+      },
     });
   });
   await page.route("**/api/v1/identity/organization/billing", async (route) => {
@@ -164,6 +197,20 @@ async function sandboxPreview(page: Page, info: TestInfo) {
   );
   await expect(region.getByText("Pending", { exact: true })).toBeVisible();
   await expect(region.getByText("Confirmed", { exact: true })).toHaveCount(0);
+  const toggle = region.getByRole("checkbox", { name: /Simulate recurring/ });
+  await expect(toggle).not.toBeChecked();
+  await toggle.focus();
+  await page.keyboard.press("Space");
+  await region.getByRole("button", { name: "Start test payment" }).click();
+  await expect(region.getByText("Renewal active")).toBeVisible();
+  await expect(toggle).toHaveCount(0);
+  const stop = region.getByRole("button", { name: "Stop renewal" });
+  await stop.click();
+  await region.getByRole("button", { name: "Keep renewal" }).click();
+  expect(stopped).toBe(false);
+  await stop.focus();
+  await page.keyboard.press("Enter");
+  await expect(region.getByText(/Stop future test payments/)).toBeVisible();
   for (const theme of ["light", "dark"]) {
     await page.setViewportSize({ width: 1366, height: 930 });
     await page.getByLabel("Appearance").selectOption(theme);
@@ -187,4 +234,8 @@ async function sandboxPreview(page: Page, info: TestInfo) {
       });
     }
   }
+  await region.getByRole("button", { name: "Confirm stop" }).click();
+  await expect(region.getByText("Renewal stopped")).toBeVisible();
+  await expect(stop).toHaveCount(0);
+  await expect(toggle).not.toBeChecked();
 }

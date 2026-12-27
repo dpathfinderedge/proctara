@@ -57,6 +57,53 @@ const notification = z.object({
   }),
 });
 
+const subscriptionCode = z.string().regex(/^SUB_[A-Za-z0-9_-]{4,100}$/);
+const subscriptionEvent = z.object({
+  event: z.enum([
+    "subscription.create",
+    "subscription.enable",
+    "subscription.disable",
+    "subscription.not_renew",
+    "invoice.create",
+    "invoice.update",
+    "invoice.payment_failed",
+  ]),
+  data: z.object({
+    domain: z.literal("test"),
+    id: transactionId,
+    subscription_code: subscriptionCode.optional(),
+    subscription: z.object({ subscription_code: subscriptionCode }).optional(),
+  }),
+});
+
+async function signalSubscription(db: PrismaClient, event: unknown) {
+  const parsed = subscriptionEvent.safeParse(event);
+  if (!parsed.success) return;
+  const { data, event: kind } = parsed.data;
+  const code = kind.startsWith("subscription.")
+    ? data.subscription_code
+    : data.subscription?.subscription_code;
+  if (!code) return;
+  await db.$transaction(async (tx) => {
+    // Initial discovery always comes from the verified checkout customer.
+    const renewal = await tx.testRenewal.findUnique({
+      where: { subscriptionCode: code },
+      select: { checkoutId: true },
+    });
+    if (!renewal) return;
+    const { checkoutId } = renewal;
+    const stored = await tx.testPaymentEvent.createMany({
+      data: [{ checkoutId, kind, providerId: data.id }],
+      skipDuplicates: true,
+    });
+    if (stored.count)
+      await tx.testRenewal.updateMany({
+        where: { checkoutId, state: { notIn: ["cancelled", "completed"] } },
+        data: { dueAt: new Date(), version: { increment: 1 } },
+      });
+  });
+}
+
 export function registerWebhook(
   api: express.Router,
   db: PrismaClient,
@@ -108,7 +155,7 @@ export function registerWebhook(
               data: { nextCheck: new Date(), version: { increment: 1 } },
             });
         });
-      }
+      } else await signalSubscription(db, event);
       return res.sendStatus(200);
     },
   );

@@ -182,7 +182,39 @@ enum CheckoutState {
   review
 }
 
+enum TestRenewalState {
+  waiting
+  active
+  attention
+  nonRenewing
+  cancelled
+  completed
+  review
+  unstarted
+}
+
+model TestRenewal {
+  checkoutId String @id
+  organizationId String
+  checkout TestCheckout @relation(fields:[organizationId,checkoutId],references:[organizationId,id],onUpdate:Restrict,onDelete:Restrict)
+  planCode String
+  customerId String?
+  subscriptionCode String? @unique
+  state TestRenewalState @default(waiting)
+  nextPaymentAt DateTime?
+  stopSessionId String?
+  stopSentAt DateTime?
+  dueAt DateTime?
+  version Int @default(0)
+  failures Int @default(0)
+  checkedAt DateTime?
+  @@unique([organizationId,checkoutId])
+  @@index([dueAt])
+}
+
 model TestCheckout {
+  renewal TestRenewal?
+  @@unique([organizationId,id])
   id String @id @default(uuid())
   reference String @unique
   binding String @unique @default(uuid())

@@ -5,32 +5,52 @@ const amount = z.int().min(5000).max(1000000);
 export const checkoutSelection = z.strictObject({
   tier: z.enum(["starter", "professional"]),
   cadence: billingCadence,
+  recurring: z.boolean().optional(),
 });
 export const checkoutRequest = checkoutSelection.extend({
   requestKey: z.uuid(),
   expectedAmountMinor: amount,
 });
-export const checkoutStatus = checkoutSelection.extend({
-  id: z.uuid(),
-  reference: z.string().regex(/^pt-test-[a-f0-9-]{36}$/),
+export const renewalStatus = z.strictObject({
   state: z.enum([
-    "queued",
-    "initializing",
-    "pending",
-    "confirmed",
+    "waiting",
+    "active",
+    "attention",
+    "nonRenewing",
     "cancelled",
-    "failed",
-    "reversed",
+    "completed",
     "review",
+    "unstarted",
   ]),
-  amountMinor: amount,
-  currency: z.literal("NGN"),
-  createdAt: z.iso.datetime(),
-  canOpen: z.boolean(),
-  canCheck: z.boolean(),
+  nextPaymentAt: z.iso.datetime().nullable(),
+  checkedAt: z.iso.datetime().nullable(),
+  stopping: z.boolean(),
 });
+export const checkoutStatus = checkoutSelection
+  .omit({ recurring: true })
+  .extend({
+    renewal: renewalStatus.nullable(),
+    id: z.uuid(),
+    reference: z.string().regex(/^pt-test-[a-f0-9-]{36}$/),
+    state: z.enum([
+      "queued",
+      "initializing",
+      "pending",
+      "confirmed",
+      "cancelled",
+      "failed",
+      "reversed",
+      "review",
+    ]),
+    amountMinor: amount,
+    currency: z.literal("NGN"),
+    createdAt: z.iso.datetime(),
+    canOpen: z.boolean(),
+    canCheck: z.boolean(),
+  });
 export const checkoutList = z.strictObject({
   amountMinor: amount.nullable(),
+  recurringEnabled: z.boolean(),
   items: z.array(checkoutStatus).max(10),
 });
 export const checkoutLink = z.strictObject({

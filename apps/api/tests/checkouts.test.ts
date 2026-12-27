@@ -13,6 +13,29 @@ import {
 import { registerWebhook } from "../src/billing/webhook.js";
 import { reconcileCheckouts } from "../src/billing/reconcile.js";
 
+async function account(db: ReturnType<typeof services>["db"], userId: string) {
+  await db.user.create({
+    data: {
+      id: userId,
+      name: "Payment fixture",
+      email: userId + "@example.test",
+      emailVerified: true,
+    },
+  });
+  await db.session.create({
+    data: {
+      id: userId,
+      userId,
+      token: randomUUID(),
+      expiresAt: new Date(Date.now() + 3600000),
+    },
+  });
+  await db.$transaction(async (tx) =>
+    provision(tx, await principal(tx, userId), "Test workspace", randomUUID()),
+  );
+  return principal(db, userId);
+}
+
 test("tenant-bound test ledger handles retries, access changes and out-of-order signals", async () => {
   const settings = readEnvironment();
   if (settings.APP_ENV !== "test") throw Error("Use isolated test services");
@@ -62,35 +85,8 @@ test("tenant-bound test ledger handles retries, access changes and out-of-order 
   );
   vi.stubGlobal("fetch", transport);
   try {
-    async function account(userId: string) {
-      await db.user.create({
-        data: {
-          id: userId,
-          name: "Payment fixture",
-          email: userId + "@example.test",
-          emailVerified: true,
-        },
-      });
-      await db.session.create({
-        data: {
-          id: userId,
-          userId,
-          token: randomUUID(),
-          expiresAt: new Date(Date.now() + 3600000),
-        },
-      });
-      await db.$transaction(async (tx) =>
-        provision(
-          tx,
-          await principal(tx, userId),
-          "Test workspace",
-          randomUUID(),
-        ),
-      );
-      return principal(db, userId);
-    }
-    const admin = await account(id);
-    const other = await account(randomUUID());
+    const admin = await account(db, id);
+    const other = await account(db, randomUUID());
     const organizationId = admin.activeOrganizationId;
     if (!organizationId) throw Error("No workspace");
     const input = {
@@ -250,6 +246,297 @@ test("tenant-bound test ledger handles retries, access changes and out-of-order 
     expect(
       transport.mock.calls.filter(([path]) => path.endsWith("/initialize")),
     ).toHaveLength(2);
+  } finally {
+    vi.unstubAllGlobals();
+    await deps.close();
+  }
+}, 60000);
+
+test("recurring tests bind a single tenant and subscription, reconcile signed invoices and stop safely", async () => {
+  const settings = readEnvironment();
+  if (settings.APP_ENV !== "test") throw Error("Use isolated test services");
+  const key = "sk_test_" + randomUUID();
+  const plans = {
+    starter_monthly: "PLN_monthly",
+    starter_annual: "PLN_annual",
+    professional_monthly: "PLN_promonth",
+    professional_annual: "PLN_proyear",
+  };
+  const env = {
+    ...settings,
+    PAYSTACK_TEST_PLANS: plans,
+    PAYSTACK_TEST_SECRET_KEY: key,
+    PAYSTACK_TEST_WEBHOOK_SECRET: undefined,
+    PAYSTACK_TEST_AMOUNT_KOBO: 10000,
+  };
+  const deps = services(env);
+  const { db } = deps;
+  const customerId = randomInt(1, 1000000000);
+  const subscriptionCode = "SUB_" + randomUUID();
+  const secret = randomUUID();
+  const plan = {
+    plan_code: plans.starter_monthly,
+    name: "Proctara sandbox starter monthly NGN 100 v1",
+    domain: "test",
+    amount: 10000,
+    currency: "NGN",
+    interval: "monthly",
+    invoice_limit: 3,
+    send_invoices: false,
+    send_sms: false,
+  };
+  let remote = "active";
+  let stops = 0;
+  let starts = 0;
+  let correctCustomer = false;
+  let correctPrice = false;
+  let correctPlan = false;
+  let initialized:
+    { email: string; reference: string; metadata: string } | undefined;
+  const transaction = randomInt(1, 1000000000);
+  const transport = vi.fn(async (url: string, options: RequestInit) => {
+    const path = new URL(url).pathname;
+    const reply = (data: unknown) => Response.json({ status: true, data });
+    if (path === "/plan/" + plan.plan_code)
+      return reply({ ...plan, amount: correctPrice ? 10000 : 12000 });
+    if (path === "/transaction/initialize") {
+      starts++;
+      initialized = JSON.parse(String(options.body));
+      return reply({
+        reference: initialized?.reference,
+        access_code: "test",
+        authorization_url: "https://checkout.paystack.com/test",
+      });
+    }
+    if (!initialized) throw Error("Unexpected provider call");
+    const customer = { email: initialized.email, id: customerId };
+    if (path === "/transaction/verify/" + initialized.reference)
+      return reply({
+        reference: initialized.reference,
+        metadata: initialized.metadata,
+        id: transaction,
+        domain: "test",
+        currency: "NGN",
+        amount: 10000,
+        status: "success",
+        customer,
+        plan: correctPlan ? plan.plan_code : plans.starter_annual,
+      });
+    const details = {
+      customer,
+      domain: "test",
+      subscription_code: subscriptionCode,
+      plan,
+      amount: 10000,
+      status: remote,
+      next_payment_date: "2027-01-27T12:00:00.000Z",
+      email_token: secret,
+    };
+    if (
+      path === "/subscription" &&
+      new URL(url).searchParams.get("customer") === String(customerId)
+    )
+      return reply([{ ...details, quantity: 1 }]);
+    if (path === "/subscription/" + subscriptionCode)
+      return reply({
+        ...details,
+        customer: correctCustomer
+          ? customer
+          : { ...customer, id: customerId + 1 },
+      });
+    if (path === "/subscription/disable") {
+      stops++;
+      throw Error("Provider timeout");
+    }
+    throw Error("Unexpected provider call");
+  });
+  vi.stubGlobal("fetch", transport);
+  try {
+    const admin = await account(db, randomUUID());
+    const other = await account(db, randomUUID());
+    const organizationId = admin.activeOrganizationId;
+    if (!organizationId) throw Error("No workspace");
+    const input = {
+      tier: "starter",
+      cadence: "monthly",
+      requestKey: randomUUID(),
+      expectedAmountMinor: 10000,
+      recurring: true,
+    };
+    const create = (body: unknown) =>
+      db.$transaction((tx) => requestCheckout(tx, admin, env, body));
+    await expect(
+      requestCheckout(
+        db,
+        admin,
+        { ...env, PAYSTACK_TEST_PLANS: undefined },
+        input,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      create({ ...input, planCode: "PLN_injected" }),
+    ).rejects.toThrow();
+    const run = () => reconcileCheckouts(db, env);
+    const invalid = await create({ ...input, requestKey: randomUUID() });
+    await run();
+    expect(starts).toBe(0);
+    expect(
+      await db.testRenewal.findUniqueOrThrow({
+        where: { checkoutId: invalid.id },
+      }),
+    ).toMatchObject({ state: "unstarted" });
+    correctPrice = true;
+    const [row, retry] = await Promise.all([create(input), create(input)]);
+    expect(row).toEqual(retry);
+    expect(row.renewal?.state).toBe("waiting");
+    transport.mockRejectedValueOnce(Error("Plan lookup timeout"));
+    await run();
+    expect(starts).toBe(0);
+    const retriable = await db.testCheckout.findUniqueOrThrow({
+      where: { id: row.id },
+    });
+    expect(retriable.state).toBe("queued");
+    await db.testCheckout.update({
+      where: { id: row.id },
+      data: { nextCheck: new Date(0) },
+    });
+    await expect(create({ ...input, recurring: false })).rejects.toMatchObject({
+      code: "CHECKOUT_CONFLICT",
+    });
+    await expect(
+      create({ ...input, requestKey: randomUUID() }),
+    ).rejects.toMatchObject({ code: "RENEWAL_EXISTS" });
+    await Promise.all([run(), run()]);
+    expect(starts).toBe(1);
+    const start = transport.mock.calls.find(([path]) =>
+      path.endsWith("/initialize"),
+    );
+    expect(JSON.parse(String(start?.[1].body))).toMatchObject({
+      plan: plan.plan_code,
+      invoice_limit: 3,
+      channels: ["card"],
+    });
+    const where = { checkoutId: row.id };
+    const renewal = () => db.testRenewal.findUniqueOrThrow({ where });
+    const check = async () => {
+      await db.testCheckout.update({
+        where: { id: row.id },
+        data: { nextCheck: new Date(0) },
+      });
+      await run();
+    };
+    await check();
+    expect(await renewal()).toMatchObject({
+      state: "review",
+      customerId: null,
+    });
+    correctPlan = true;
+    await check();
+    expect(await renewal()).toMatchObject({
+      state: "review",
+      subscriptionCode: null,
+    });
+    const refresh = async () => {
+      await db.testRenewal.update({ where, data: { dueAt: new Date(0) } });
+      await run();
+    };
+    correctCustomer = true;
+    await refresh();
+    expect(await renewal()).toMatchObject({
+      state: "active",
+      subscriptionCode,
+      customerId: String(customerId),
+    });
+    const panel = await listCheckouts(db, admin, env);
+    expect(panel.recurringEnabled).toBe(true);
+    expect(panel.items[0]?.renewal?.nextPaymentAt).toBe(
+      "2027-01-27T12:00:00.000Z",
+    );
+    for (const internal of [secret, subscriptionCode, plan.plan_code])
+      expect(JSON.stringify(panel)).not.toContain(internal);
+    expect(JSON.stringify(await renewal())).not.toContain(secret);
+    const api = express.Router();
+    registerWebhook(api, db, env);
+    const app = express().use(api);
+    const notify = (event: string, domain = "test") => {
+      const body = JSON.stringify({
+        event,
+        data: {
+          domain,
+          id: transaction,
+          subscription: { subscription_code: subscriptionCode },
+          subscription_code: subscriptionCode,
+          status: "cancelled",
+        },
+      });
+      return request(app)
+        .post("/webhooks/paystack")
+        .type("json")
+        .set(
+          "X-Paystack-Signature",
+          createHmac("sha512", key).update(body).digest("hex"),
+        )
+        .send(body);
+    };
+    await notify("invoice.payment_failed", "live").expect(200);
+    expect(await db.testPaymentEvent.count({ where })).toBe(0);
+    await notify("invoice.payment_failed").expect(200);
+    await notify("invoice.payment_failed").expect(200);
+    expect(await db.testPaymentEvent.count({ where })).toBe(1);
+    expect((await renewal()).state).toBe("active");
+    remote = "attention";
+    await run();
+    expect((await renewal()).state).toBe("attention");
+    const stop = () =>
+      db.$transaction((tx) => checkoutAction(tx, admin, env, row.id, "stop"));
+    await expect(
+      checkoutAction(db, other, env, row.id, "stop"),
+    ).rejects.toMatchObject({ status: 403 });
+    await stop();
+    const org = { id: organizationId };
+    await db.organization.update({
+      where: org,
+      data: { requireAdminMfa: true },
+    });
+    await run();
+    expect(stops).toBe(0);
+    expect((await renewal()).stopSessionId).toBeNull();
+    await db.organization.update({
+      where: org,
+      data: { requireAdminMfa: false },
+    });
+    await Promise.all([stop(), stop()]);
+    await Promise.all([run(), run()]);
+    expect(stops).toBe(1);
+    const disable = transport.mock.calls.find(([url]) =>
+      url.endsWith("/disable"),
+    );
+    expect(JSON.parse(String(disable?.[1].body))).toEqual({
+      code: subscriptionCode,
+      token: secret,
+    });
+    expect((await renewal()).stopSentAt).not.toBeNull();
+    await refresh();
+    expect((await renewal()).state).toBe("attention");
+    remote = "non-renewing";
+    await refresh();
+    await stop();
+    expect(await renewal()).toMatchObject({
+      state: "nonRenewing",
+      stopSessionId: null,
+      nextPaymentAt: null,
+    });
+    expect(stops).toBe(1);
+    remote = "cancelled";
+    await notify("subscription.disable").expect(200);
+    await run();
+    remote = "active";
+    await notify("subscription.create").expect(200);
+    await run();
+    expect(await renewal()).toMatchObject({ state: "cancelled", dueAt: null });
+    expect(
+      (await db.organization.findUniqueOrThrow({ where: org })).planId,
+    ).toBe("free");
   } finally {
     vi.unstubAllGlobals();
     await deps.close();

@@ -45,6 +45,40 @@ const labels = {
   reversed: "Reversed",
   review: "Needs review",
 };
+const renewalLabels = {
+  waiting: "Awaiting subscription",
+  active: "Renewal active",
+  attention: "Payment needs attention",
+  nonRenewing: "Renewal stopped",
+  cancelled: "Subscription cancelled",
+  completed: "Subscription complete",
+  review: "Renewal needs review",
+  unstarted: "Subscription not started",
+};
+
+function RenewalDetails({
+  renewal,
+}: {
+  renewal: NonNullable<Payment["renewal"]>;
+}) {
+  return (
+    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs leading-5">
+      <span className="font-medium text-foreground" role="status">
+        {renewal.stopping
+          ? "Checking stop request…"
+          : renewalLabels[renewal.state]}
+      </span>
+      {renewal.nextPaymentAt && !renewal.stopping && (
+        <span className="text-muted-foreground">
+          Next test payment{" "}
+          <time dateTime={renewal.nextPaymentAt}>
+            {date.format(new Date(renewal.nextPaymentAt))}
+          </time>
+        </span>
+      )}
+    </div>
+  );
+}
 const active = (item: Payment) =>
   ["queued", "initializing", "pending"].includes(item.state);
 
@@ -61,10 +95,12 @@ export function TestPayments({
     formState: { isSubmitting },
   } = useForm<Selection>({
     resolver: zodResolver(checkoutSelection),
+    shouldUnregister: true,
     defaultValues: { tier: "starter", cadence: "monthly" },
   });
   const last = useRef<{ selection: string; requestKey: string } | null>(null);
   const [requestedId, setRequestedId] = useState("");
+  const [confirmId, setConfirmId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -86,10 +122,19 @@ export function TestPayments({
       if (query.state.error) return false;
       if (
         watchUntil > Date.now() ||
-        rows.some((p) => p.state === "queued" || p.state === "initializing")
+        rows.some(
+          (p) =>
+            p.renewal?.stopping ||
+            p.state === "queued" ||
+            p.state === "initializing",
+        )
       )
         return 3000;
-      return rows.some(active) ? 15000 : false;
+      return rows.some(
+        (item) => active(item) || item.renewal?.state === "waiting",
+      )
+        ? 15000
+        : false;
     },
     retry: false,
   });
@@ -103,7 +148,12 @@ export function TestPayments({
       </Card>
     );
   if (!query.data?.amountMinor) return null;
-  const { amountMinor, items } = query.data;
+  const { amountMinor, items, recurringEnabled } = query.data;
+  const managed = items.some(
+    (item) =>
+      item.renewal &&
+      ["active", "attention", "waiting", "review"].includes(item.renewal.state),
+  );
   const disabled = busy || isSubmitting;
   const requested = items.find((item) => item.id === requestedId);
   const feedback = requested
@@ -150,7 +200,7 @@ export function TestPayments({
       await query.refetch();
     });
   }
-  function action(row: Payment, op: "open" | "verify") {
+  function action(row: Payment, op: "open" | "verify" | "stop") {
     return perform(async () => {
       const response = await command(
         path + "/" + row.id + "/" + op,
@@ -163,8 +213,11 @@ export function TestPayments({
         return;
       }
       checkoutStatus.parse(response);
+      setConfirmId("");
       setMessage(
-        "Status check requested. The payment list refreshes automatically.",
+        op === "stop"
+          ? "Stop requested. Check the renewal status below for confirmation."
+          : "Status check requested. The payment list refreshes automatically.",
       );
       setWatchUntil(Date.now() + 30000);
       await query.refetch();
@@ -183,9 +236,9 @@ export function TestPayments({
           </span>
         </div>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Use Paystack test details only. Each test simulates a one-time payment
-          of {money.format(amountMinor / 100)}. Your plan stays the same. No
-          real charge or renewal.
+          Use Paystack test details only. Each simulated payment is{" "}
+          {money.format(amountMinor / 100)}. No money moves and your workspace
+          plan stays the same.
         </p>
         <form
           onSubmit={handleSubmit(start)}
@@ -213,9 +266,37 @@ export function TestPayments({
               <option value="annual">Annual</option>
             </select>
           </label>
+          {recurringEnabled && (
+            <div className="sm:col-span-full lg:col-span-2 lg:row-start-2">
+              {managed ? (
+                <p className="text-sm leading-6 text-muted-foreground">
+                  Only one-time tests are available while a recurring test is
+                  open.
+                </p>
+              ) : (
+                <label className="flex cursor-pointer items-start gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    {...register("recurring")}
+                    disabled={disabled}
+                    className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                  />
+                  <span className="grid gap-1">
+                    <span className="font-medium">
+                      Simulate recurring payments
+                    </span>
+                    <span className="text-xs leading-5 text-muted-foreground">
+                      Up to three test invoices at the selected interval. You
+                      can stop renewal below.
+                    </span>
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
           <Button
             type="submit"
-            className="min-h-11"
+            className="min-h-11 lg:col-start-3 lg:row-start-1"
             variant="primary"
             disabled={disabled}
           >
@@ -282,6 +363,7 @@ export function TestPayments({
                         {item.reference}
                       </span>
                     </p>
+                    {item.renewal && <RenewalDetails renewal={item.renewal} />}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {item.canCheck && (
@@ -294,6 +376,25 @@ export function TestPayments({
                         Check status
                       </Button>
                     )}
+                    {item.renewal &&
+                      ["active", "attention"].includes(item.renewal.state) &&
+                      !item.renewal.stopping && (
+                        <Button
+                          type="button"
+                          disabled={disabled}
+                          aria-expanded={confirmId === item.id}
+                          aria-controls={
+                            confirmId === item.id
+                              ? "stop-" + item.id
+                              : undefined
+                          }
+                          onClick={() =>
+                            setConfirmId(confirmId === item.id ? "" : item.id)
+                          }
+                        >
+                          Stop renewal
+                        </Button>
+                      )}
                     {item.canOpen && (
                       <Button
                         className="px-3"
@@ -304,6 +405,37 @@ export function TestPayments({
                       </Button>
                     )}
                   </div>
+                  {confirmId === item.id &&
+                    item.renewal &&
+                    !item.renewal.stopping &&
+                    ["active", "attention"].includes(item.renewal.state) && (
+                      <div
+                        id={"stop-" + item.id}
+                        className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-4"
+                      >
+                        <p className="text-sm leading-6">
+                          Stop future test payments for this subscription?
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={disabled}
+                            onClick={() => setConfirmId("")}
+                          >
+                            Keep renewal
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            disabled={disabled}
+                            onClick={() => action(item, "stop")}
+                          >
+                            Confirm stop
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                 </li>
               );
             })}

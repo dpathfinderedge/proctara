@@ -214,7 +214,7 @@ export function identityRoutes(
     empty.parse(req.query);
     return requestCheckout(tx, actor, env, req.body);
   });
-  for (const action of ["open", "verify"] as const) {
+  for (const action of ["open", "verify", "stop"] as const) {
     route("post", payments + "/:id/" + action, (tx, actor, req) => {
       empty.parse(req.query);
       empty.parse(req.body);
