@@ -1,3 +1,4 @@
+import { dispatchInvoiceNotices } from "./invoice-notices.js";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
 import type {
@@ -210,6 +211,7 @@ export async function reconcileCheckouts(db: PrismaClient, env: Environment) {
   });
   for (const row of due) await processDue(db, env, row);
   await reconcileRenewals(db, env);
+  await dispatchInvoiceNotices(db, env);
 }
 
 export async function startCheckoutWorker(db: PrismaClient, env: Environment) {

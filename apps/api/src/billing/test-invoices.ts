@@ -29,7 +29,7 @@ export function invoiceCanChange(
 // Called under the renewal version claim in the worker's transaction.
 export async function recordInvoices(
   tx: Tx,
-  row: TestRenewal,
+  row: TestRenewal & { checkout: TestCheckout },
   updates: InvoiceUpdate[],
 ) {
   if (!updates.length) return;
@@ -106,10 +106,24 @@ export async function recordInvoices(
       targetId = created.id;
     }
     if (item.providerId) assigned.set(item.providerId, item.invoiceCode);
-    if (prior?.state !== item.state)
+    if (prior?.state !== item.state) {
       await tx.auditEvent.create({
         data: { organizationId, targetId, action: "invoice." + item.state },
       });
+      // The first charge starts the subscription. Only later successful
+      // charges are renewals. Never queue messages from raw webhook claims.
+      if (
+        item.state === "attention" ||
+        (item.state === "pending" && item.periodStart > new Date()) ||
+        (item.state === "paid" &&
+          row.checkout.providerId &&
+          item.providerId !== row.checkout.providerId)
+      )
+        await tx.testInvoiceDispatch.createMany({
+          data: [{ organizationId, invoiceId: targetId, state: item.state }],
+          skipDuplicates: true,
+        });
+    }
   }
 }
 

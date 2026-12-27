@@ -89,6 +89,7 @@ export const noticePage = noticeCount.extend({
     z.strictObject({
       id: z.uuid(),
       message: z.string(),
+      target: z.literal("billing").optional(),
       createdAt: z.iso.datetime(),
       readAt: z.iso.datetime().nullable(),
     }),

@@ -201,7 +201,21 @@ enum TestInvoiceState {
   reversed
 }
 
+model TestInvoiceDispatch {
+  organizationId String
+  invoiceId String
+  state TestInvoiceState
+  invoice TestInvoice @relation(fields:[organizationId,invoiceId],references:[organizationId,id],onUpdate:Restrict,onDelete:Restrict)
+  afterMember String?
+  dueAt DateTime? @default(now())
+  notices Notice[]
+  @@id([organizationId,invoiceId,state])
+  @@index([dueAt])
+}
+
 model TestInvoice {
+  dispatches TestInvoiceDispatch[]
+  @@unique([organizationId,id])
   id String @id @default(uuid())
   organizationId String
   checkoutId String
@@ -331,6 +345,7 @@ model ReportExport {
 }
 
 model Membership {
+  billingNotices Notice[]
   reportExports ReportExport[]
   testCheckouts TestCheckout[]
   signalReviews SignalReview[]
@@ -586,6 +601,12 @@ model AuditEvent {
 }
 
 model Notice {
+  billingOrganizationId String?
+  billingInvoiceId String?
+  billingState TestInvoiceState?
+  billingDispatch TestInvoiceDispatch? @relation(fields:[billingOrganizationId,billingInvoiceId,billingState],references:[organizationId,invoiceId,state],onUpdate:Restrict,onDelete:Restrict,map:"Notice_billing_dispatch_fkey")
+  billingMember Membership? @relation(fields:[billingOrganizationId,userId],references:[organizationId,userId],onUpdate:Restrict,onDelete:Restrict,map:"Notice_billing_member_fkey")
+  @@unique([billingOrganizationId,billingInvoiceId,billingState,userId],map:"Notice_invoice_recipient_key")
   id String @id @default(uuid())
   userId String
   user User @relation(fields: [userId], references: [id])

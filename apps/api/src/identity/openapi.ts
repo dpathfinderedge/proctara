@@ -677,7 +677,7 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "notices",
     "get",
-    "Own notifications, newest first, with total unread count",
+    "Account and authorized workspace notifications, newest first, with total unread count",
     noticePage,
   ],
   ["notices/count", "get", "Count own unread notifications", noticeCount],
@@ -738,6 +738,15 @@ for (const [path, method, summary, output, input] of routes) {
       name: "filter",
       in: "query",
       schema: z.toJSONSchema(monitorFilter),
+    });
+  if (path.startsWith("notices"))
+    parameters.push({
+      name: "X-Proctara-Workspace",
+      in: "header",
+      required: false,
+      description:
+        "Required when the session has an active workspace. Omit otherwise.",
+      schema: { type: "string", format: "uuid" },
     });
   if (path === "notices")
     parameters.push({

@@ -8,6 +8,7 @@ import type { PrismaClient } from "../generated/prisma/client.js";
 import type { createIdentity } from "../identity/auth.js";
 import { principal, readWorkspace, type Tx } from "../identity/tenancy.js";
 import { readAuthor } from "../assessments/drafts.js";
+import { visibleNotices } from "../identity/notices.js";
 import { denied } from "../identity/errors.js";
 import { canMonitor } from "../identity/entitlements.js";
 
@@ -41,12 +42,13 @@ export async function noticeSubscription(
   // Workers commit outside this API process. Compare the latest row as well
   // as the count so a new message plus a read cannot cancel each other.
   const userId = actor.user.id;
+  const where = visibleNotices(actor);
   const latest = await tx.notice.findFirst({
-    where: { userId },
+    where,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true },
   });
-  const unread = await tx.notice.count({ where: { userId, readAt: null } });
+  const unread = await tx.notice.count({ where: { ...where, readAt: null } });
   return {
     channel: noticeRoom(userId),
     membershipId: member?.id ?? null,

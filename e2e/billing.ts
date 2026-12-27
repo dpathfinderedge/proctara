@@ -81,9 +81,60 @@ export async function checkBilling(page: Page, info: TestInfo) {
       }
     }
     await sandboxPreview(billing, info);
+    await invoiceNotificationPreview(billing, info);
   } finally {
     await billing.close();
   }
+}
+
+// Exercise the admin link without requiring Paystack credentials in CI.
+async function invoiceNotificationPreview(page: Page, info: TestInfo) {
+  await page.route(/\/api\/v1\/identity\/notices(?:\?.*)?$/, async (route) => {
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    const { data } = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        data: {
+          ...data,
+          next: null,
+          unread: 1,
+          items: [
+            {
+              id: "852b0350-de0d-4565-a484-6b56c397a2b6",
+              message:
+                "The sandbox payment for the period starting 2027-01-27 UTC needs attention. Review the invoice in Billing. No real charge or change to workspace access.",
+              target: "billing",
+              createdAt: "2027-01-27T10:00:00.000Z",
+              readAt: null,
+            },
+          ],
+        },
+      },
+    });
+  });
+  await page.goto("/account#notifications");
+  const inbox = page.getByRole("region", { name: "Notifications" });
+  const link = inbox.getByRole("link", { name: "View billing", exact: true });
+  await expect(link).toHaveAttribute("href", "/workspace/billing");
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1366, height: 930 });
+    await page.getByLabel("Appearance").selectOption(theme);
+    await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: 930 });
+      await link.focus();
+      await expect
+        .poll(() => inbox.evaluate((el) => el.scrollWidth <= el.clientWidth))
+        .toBe(true);
+      await inbox.screenshot({
+        path: info.outputPath("billing-notice-" + theme + width + ".png"),
+      });
+    }
+  }
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/workspace\/billing$/);
 }
 
 // Isolate the enabled controls. No provider credentials or checkout links

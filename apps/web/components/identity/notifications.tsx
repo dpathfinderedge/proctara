@@ -1,5 +1,11 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -15,7 +21,12 @@ import { apiRequest, contextChannel } from "@/lib/identity";
 import { Button } from "@/components/ui/button";
 import { toolsRow } from "@/components/ui/styles";
 
-const key = (userId: string) => ["notices", userId];
+const NoticeWorkspace = createContext<string | null>(null);
+const key = (userId: string, organizationId: string | null) => [
+  "notices",
+  userId,
+  organizationId,
+];
 export function NoticeProvider({
   userId,
   organizationId,
@@ -45,8 +56,9 @@ export function NoticeProvider({
       reconnectionDelayMax: 15000,
     });
     const refresh = () =>
-      void client.invalidateQueries({ queryKey: key(userId) });
-    const recheck = () => void client.resetQueries({ queryKey: key(userId) });
+      void client.invalidateQueries({ queryKey: key(userId, organizationId) });
+    const recheck = () =>
+      void client.resetQueries({ queryKey: key(userId, organizationId) });
     socket.on("connect", refresh);
     socket.on("notices:changed", refresh);
     socket.on("disconnect", (reason) => {
@@ -72,7 +84,11 @@ export function NoticeProvider({
       client.clear();
     };
   }, [client, userId, organizationId]);
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <NoticeWorkspace.Provider value={organizationId}>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </NoticeWorkspace.Provider>
+  );
 }
 
 function own<T extends { userId: string }>(data: T, userId: string) {
@@ -82,8 +98,9 @@ function own<T extends { userId: string }>(data: T, userId: string) {
 }
 
 export function NoticeBell({ userId }: { userId: string }) {
+  const organizationId = useContext(NoticeWorkspace);
   const query = useQuery({
-    queryKey: [...key(userId), "count"],
+    queryKey: [...key(userId, organizationId), "count"],
     queryFn: async ({ signal }) =>
       own(
         noticeCount.parse(
@@ -91,7 +108,7 @@ export function NoticeBell({ userId }: { userId: string }) {
             "identity/notices/count",
             "GET",
             undefined,
-            undefined,
+            organizationId ?? undefined,
             signal,
           ),
         ),
@@ -120,6 +137,7 @@ export function NoticeBell({ userId }: { userId: string }) {
 }
 
 export function Inbox({ userId }: { userId: string }) {
+  const organizationId = useContext(NoticeWorkspace);
   const client = useQueryClient();
   const [after, page] = useState<string | null>(null);
   const [unread, filter] = useState(false);
@@ -127,7 +145,7 @@ export function Inbox({ userId }: { userId: string }) {
   if (after) params.set("after", after);
   if (unread) params.set("unread", "true");
   const query = useQuery({
-    queryKey: [...key(userId), "page", after, unread],
+    queryKey: [...key(userId, organizationId), "page", after, unread],
     queryFn: async ({ signal }) =>
       own(
         noticePage.parse(
@@ -135,7 +153,7 @@ export function Inbox({ userId }: { userId: string }) {
             "identity/notices?" + params,
             "GET",
             undefined,
-            undefined,
+            organizationId ?? undefined,
             signal,
           ),
         ),
@@ -144,8 +162,14 @@ export function Inbox({ userId }: { userId: string }) {
   });
   const read = useMutation({
     mutationFn: (id: string) =>
-      apiRequest("identity/notices/" + id + "/read", "POST", {}),
-    onSuccess: () => client.invalidateQueries({ queryKey: key(userId) }),
+      apiRequest(
+        "identity/notices/" + id + "/read",
+        "POST",
+        {},
+        organizationId ?? undefined,
+      ),
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: key(userId, organizationId) }),
   });
   const data = query.data;
   return (
@@ -216,6 +240,14 @@ export function Inbox({ userId }: { userId: string }) {
                   >
                     {new Date(n.createdAt).toLocaleString()}
                   </time>
+                  {n.target === "billing" && (
+                    <Link
+                      href="/workspace/billing"
+                      className="ml-3 inline-flex min-h-6 items-center text-xs font-semibold text-primary underline-offset-4 hover:underline"
+                    >
+                      View billing
+                    </Link>
+                  )}
                 </div>
                 {n.readAt ? (
                   <span className="flex items-center gap-1 text-xs text-muted-foreground">

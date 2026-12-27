@@ -320,6 +320,16 @@ Signed [invoice events](https://paystack.com/docs/payments/subscriptions/) promp
 
 Select **Receipt** on a verified payment to download a plain-text simulation receipt. The API rechecks workspace, admin permissions and paid status, then audits the request. Reversed payments cannot issue new receipts. These files have no tax or commercial value. No test invoice changes workspace access.
 
+#### Test renewal notifications
+
+Apply `20261227000400_invoice_notices` on the development database before updating the API and worker. The additive migration creates the dispatch table, indexes the invoice identity and adds optional references to the existing notice table. Allow for brief locks on both tables. Roll back the application with the dispatch ledger intact. Drain or pause billing mail before a worker rollback so older code cannot process messages without the billing authorization check. No existing invoices are re-announced.
+
+When a matched Paystack test invoice enters a new state, the worker queues a notification for current, verified workspace administrators. A future pending period can prompt a reminder while renewal is active. A failed payment prompts an invoice review. A verified renewal payment confirms the receipt is available. The initial checkout does not count as a renewal. All three are transactional sandbox messages, independent of optional notification preferences. No test event changes access or grace periods.
+
+View the notices in **Account → Notifications** while the workspace is active. **View billing** opens Billing. The list, unread count, live updates and mark-read endpoint share the same workspace and role checks. Clients with an active workspace must send `X-Proctara-Workspace` on the notification endpoints. Account-only notifications remain available when the user has no workspace.
+
+The worker commits the in-app notice and encrypted email together in pages of 25. Before delivery it rechecks membership, address and invoice state. A stopped reminder, resolved payment problem or reversed receipt becomes ineligible. Keep `MAIL_MODE=mailpit` for local tests and inspect the local inbox. Use only synthetic addresses and an isolated database for delivery checks.
+
 ### Private exports
 
 On plans with `reportExports`, open **Export report** under Results & analytics or the admin Audit log. Choose CSV, Excel or PDF, then **Create report**. Download from the same session within one hour of requesting the report. Learners can still download a released individual result as text on any plan.
