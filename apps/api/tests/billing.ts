@@ -69,15 +69,15 @@ export async function checkBilling(
   ).rejects.toThrow(/append only/);
 
   const plan = await db.plan.create({ data: { id: randomUUID() } });
+  const revision = {
+    cadence: "monthly",
+    currency: "USD",
+    minorDigits: 2,
+    amountMinor: 1250n,
+    effectiveAt: new Date(0),
+  } as const;
   const first = await db.planPrice.create({
-    data: {
-      planId: plan.id,
-      cadence: "monthly",
-      currency: "USD",
-      minorDigits: 2,
-      amountMinor: 1250n,
-      effectiveAt: new Date(0),
-    },
+    data: { planId: plan.id, ...revision },
   });
   await expect(
     db.planPrice.update({
@@ -105,23 +105,24 @@ export async function checkBilling(
         code: "SECOND_FACTOR_REQUIRED",
       });
       await tx.organization.update({ where, data: { requireAdminMfa: false } });
-      await tx.plan.update({
-        where: { id: "proposal-starter" },
-        data: { tier: null },
-      });
-      await tx.plan.update({
-        where: { id: plan.id },
+      // Checkout history references both the plan ID and tier. Keep that
+      // identity stable even when the checkout tests have already run.
+      const starter = await tx.plan.update({
+        where: { tier: "starter" },
         data: {
-          tier: "starter",
+          proposed: false,
           memberLimit: 2,
           bankLimit: 0,
           storageLimitBytes: 9007199254740993n,
         },
       });
+      const starterPrice = await tx.planPrice.create({
+        data: { planId: starter.id, ...revision },
+      });
       const assign = () =>
         tx.organization.update({
           where,
-          data: { planId: plan.id, ...contract },
+          data: { ...contract, planId: starter.id, priceId: starterPrice.id },
         });
       await assign();
       await assign();
@@ -132,7 +133,7 @@ export async function checkBilling(
       ] as const) {
         await tx.planPrice.create({
           data: {
-            planId: plan.id,
+            planId: starter.id,
             currency: "USD",
             minorDigits: 2,
             cadence,
@@ -187,5 +188,7 @@ export async function checkBilling(
       throw rollback;
     }),
   ).rejects.toThrow(rollback.message);
-  expect((await billing(db, admin, "test")).history).toEqual(free.history);
+  const restored = await billing(db, admin, "test");
+  expect(restored.history).toEqual(free.history);
+  expect(restored.catalog).toEqual(free.catalog);
 }
