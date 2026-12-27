@@ -64,6 +64,7 @@ export function TestPayments({
     defaultValues: { tier: "starter", cadence: "monthly" },
   });
   const last = useRef<{ selection: string; requestKey: string } | null>(null);
+  const [requestedId, setRequestedId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -104,9 +105,20 @@ export function TestPayments({
   if (!query.data?.amountMinor) return null;
   const { amountMinor, items } = query.data;
   const disabled = busy || isSubmitting;
+  const requested = items.find((item) => item.id === requestedId);
+  const feedback = requested
+    ? requested.canOpen
+      ? "Your test payment is ready. Select Open Paystack to continue."
+      : requested.state === "queued" || requested.state === "initializing"
+        ? "Preparing a secure Paystack link…"
+        : requested.state === "pending"
+          ? "Waiting for Paystack to verify this test. Check its status before starting another."
+          : "Test payment status · " + labels[requested.state]
+    : message;
   async function perform(task: () => Promise<void>) {
     setError("");
     setMessage("");
+    setRequestedId("");
     setBusy(true);
     try {
       await task();
@@ -121,7 +133,7 @@ export function TestPayments({
       const selection = JSON.stringify({ ...data, amountMinor });
       if (last.current?.selection !== selection)
         last.current = { selection, requestKey: crypto.randomUUID() };
-      checkoutStatus.parse(
+      const created = checkoutStatus.parse(
         await command(
           path,
           "POST",
@@ -134,7 +146,7 @@ export function TestPayments({
         ),
       );
       last.current = null;
-      setMessage("Test requested. Open Paystack when the link is ready.");
+      setRequestedId(created.id);
       await query.refetch();
     });
   }
@@ -201,13 +213,18 @@ export function TestPayments({
               <option value="annual">Annual</option>
             </select>
           </label>
-          <Button type="submit" variant="primary" disabled={disabled}>
+          <Button
+            type="submit"
+            className="min-h-11"
+            variant="primary"
+            disabled={disabled}
+          >
             {isSubmitting ? "Requesting…" : "Start test payment"}
           </Button>
         </form>
-        {message && (
+        {feedback && (
           <p className="mt-4 text-sm text-muted-foreground" role="status">
-            {message}
+            {feedback}
           </p>
         )}
         {error && (
@@ -215,7 +232,7 @@ export function TestPayments({
             {error}
           </p>
         )}
-        <h3 className="mt-7 border-b pb-3 text-sm font-semibold">
+        <h3 className="mt-7 border-b border-border pb-3 text-sm font-semibold">
           Recent tests
         </h3>
         {items.length === 0 ? (
@@ -223,7 +240,7 @@ export function TestPayments({
             No test payments yet.
           </p>
         ) : (
-          <ul className="divide-y">
+          <ul className="divide-y divide-border">
             {items.map((item) => {
               const Icon = active(item)
                 ? Clock3
@@ -244,7 +261,7 @@ export function TestPayments({
                       <span className="tabular-nums">
                         {money.format(item.amountMinor / 100)}
                       </span>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2 py-1 text-xs font-medium">
                         <Icon
                           aria-hidden
                           size={14}
@@ -261,7 +278,7 @@ export function TestPayments({
                       <time dateTime={item.createdAt}>
                         {date.format(new Date(item.createdAt))}
                       </time>
-                      <span className="block font-mono break-all">
+                      <span className="block font-mono text-[11px] wrap-anywhere select-all sm:text-xs">
                         {item.reference}
                       </span>
                     </p>

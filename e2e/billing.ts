@@ -124,6 +124,9 @@ async function sandboxPreview(page: Page, info: TestInfo) {
   await expect(
     region.getByRole("button", { name: "Open Paystack" }),
   ).toBeEnabled();
+  await expect(region.getByRole("status")).toContainText(
+    "Your test payment is ready",
+  );
   await expect(region.getByText("Pending", { exact: true })).toBeVisible();
   await expect(region.getByText("Confirmed", { exact: true })).toHaveCount(0);
   for (const theme of ["light", "dark"]) {
@@ -141,7 +144,7 @@ async function sandboxPreview(page: Page, info: TestInfo) {
           ),
         )
         .toBe(true);
-      await region.screenshot({
+      await region.locator("..").screenshot({
         path: info.outputPath("sandbox-" + theme + width + ".png"),
       });
     }
