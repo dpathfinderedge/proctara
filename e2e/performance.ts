@@ -22,7 +22,37 @@ export async function checkPerformance(
     const exportButton = report.getByRole("button", { name: "Export report" });
     await exportButton.focus();
     await report.keyboard.press("Enter");
-    await report.getByRole("button", { name: "Create report" }).click();
+    // Commit the real request, then simulate losing the response at the proxy.
+    const endpoint = "**/api/v1/identity/organization/exports";
+    const create = report.getByRole("button", { name: "Create report" });
+    let firstBody: string | null = null;
+    let queuedId: unknown;
+    await report.route(
+      endpoint,
+      async (route) => {
+        firstBody = route.request().postData();
+        const original = await route.fetch();
+        expect(original.ok()).toBe(true);
+        queuedId = (await original.json()).data.id;
+        await route.fulfill({
+          status: 502,
+          json: { error: { message: "Report response interrupted." } },
+        });
+      },
+      { times: 1 },
+    );
+    await create.click();
+    await expect(
+      report.getByText("Report response interrupted.", { exact: true }),
+    ).toBeVisible();
+    expect(firstBody).toBeTruthy();
+    expect(queuedId).toEqual(expect.any(String));
+    const [retried] = await Promise.all([
+      report.waitForResponse(endpoint),
+      create.click(),
+    ]);
+    expect(retried.request().postData()).toBe(firstBody);
+    expect((await retried.json()).data.id).toBe(queuedId);
     const getFile = report
       .getByRole("button", { name: "Download CSV" })
       .first();
