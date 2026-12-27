@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -64,6 +64,9 @@ export function ExportPanel({
       return Math.max(30000, expiry - Date.now() + 1000);
     },
   });
+  // A successful POST can lose its response. Reuse the key only while the
+  // same request is unconfirmed in this panel, never across workspaces.
+  const pending = useRef<{ selection: string; key: string } | null>(null);
   const request = useMutation({
     mutationFn: async (format: string) => {
       const parsed = exportRequest.safeParse({
@@ -72,9 +75,23 @@ export function ExportPanel({
       });
       if (!parsed.success)
         throw Error("Check the applied filters before exporting.");
+      const selection = JSON.stringify([
+        userId,
+        organizationId,
+        parsed.data.input,
+      ]);
+      if (pending.current?.selection !== selection)
+        pending.current = { selection, key: parsed.data.requestKey };
+      const requestKey = pending.current.key;
       exportStatus.parse(
-        await command(path, "POST", parsed.data, organizationId),
+        await command(
+          path,
+          "POST",
+          { ...parsed.data, requestKey },
+          organizationId,
+        ),
       );
+      if (pending.current?.key === requestKey) pending.current = null;
     },
     onSuccess: () => list.refetch(),
   });
@@ -190,7 +207,7 @@ export function ExportPanel({
                         </div>
                         {item.state === "ready" ? (
                           <Button
-                            disabled={download.isPending}
+                            disabled={download.isPending || request.isPending}
                             onClick={() => {
                               request.reset();
                               download.mutate(item.id);
@@ -232,7 +249,9 @@ export function ExportPanel({
           <Button
             variant="ghost"
             className="justify-self-start px-1"
-            disabled={list.isFetching}
+            disabled={
+              list.isFetching || request.isPending || download.isPending
+            }
             onClick={() => {
               request.reset();
               download.reset();

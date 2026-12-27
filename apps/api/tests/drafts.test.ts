@@ -223,7 +223,19 @@ test("drafts serialize quota, ownership and stale edits across membership change
     expect(
       await db.bankQuestion.count({ where: { organizationId: org.id } }),
     ).toBe(1);
-    await expect(batch(true)).resolves.toMatchObject({ created: 5 });
+    // Two confirmations race for the last five places. No partial import or
+    // additional usage is allowed when the losing request is retried.
+    const imports = await Promise.allSettled([batch(true), batch(true)]);
+    expect(imports.find((r) => r.status === "fulfilled")).toMatchObject({
+      value: { created: 5 },
+    });
+    expect(imports.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { code: "BANK_LIMIT" },
+    });
+    await expect(batch(true)).rejects.toMatchObject({ code: "BANK_LIMIT" });
+    expect(
+      await db.bankQuestion.count({ where: { organizationId: org.id } }),
+    ).toBe(6);
     const sample = await db.$transaction((tx) =>
       selectBank(tx, first.actor, { collection: "Induction", count: 5 }),
     );

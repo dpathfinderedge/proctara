@@ -199,7 +199,36 @@ export async function checkExports(
     expect(audit).toContain("export.requested");
     expect(audit).toContain(second.id);
     expect(audit).not.toContain("downloadGranted");
-    const ids = [first.id, second.id, history.id];
+    // Losing access during the private upload must prevent publication,
+    // even if access is later restored before the cleanup sweep.
+    const interrupted = await create(admin, {
+      ...log,
+      requestKey: randomUUID(),
+    });
+    write.mockImplementationOnce(async (key, body) => {
+      objects.set(key, body);
+      await restore();
+    });
+    await run();
+    await upgrade();
+    expect(
+      await db.reportExport.findUniqueOrThrow({
+        where: { id: interrupted.id },
+      }),
+    ).toMatchObject({ state: "failed", issue: "access", attempts: 1 });
+    expect(
+      await db.auditEvent.count({
+        where: {
+          organizationId,
+          targetId: interrupted.id,
+          action: "export.ready",
+        },
+      }),
+    ).toBe(0);
+    await expect(download(admin, interrupted.id)).rejects.toMatchObject({
+      status: 403,
+    });
+    const ids = [first.id, second.id, history.id, interrupted.id];
     await db.reportExport.updateMany({
       where: { id: { in: ids } },
       data: {

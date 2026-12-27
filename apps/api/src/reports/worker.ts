@@ -7,7 +7,7 @@ import { logger } from "../logger.js";
 import { principal, audit } from "../identity/tenancy.js";
 import { IdentityError } from "../identity/errors.js";
 import { storage } from "../files/storage.js";
-import { authorizeExport, objectKey } from "./service.js";
+import { authorizeExport, lockExportWorkspace, objectKey } from "./service.js";
 import { snapshot, ReportLimit } from "./data.js";
 import { render } from "./formats.js";
 
@@ -60,6 +60,8 @@ async function generate(db: PrismaClient, env: Environment, row: ReportExport) {
     }
     const monitor = report.monitor;
     await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Session" WHERE id=${sessionId} FOR SHARE`;
+      await lockExportWorkspace(tx, organizationId);
       const actor = await principal(tx, sessionId);
       await authorizeExport(tx, actor, { ...row, monitor });
       const saved = await tx.reportExport.updateMany({

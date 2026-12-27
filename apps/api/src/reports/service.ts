@@ -85,6 +85,16 @@ function requirePlan(capabilities: string[]) {
     );
 }
 
+// Order short grants with plan and membership changes. Never hold this
+// lock while rendering a report or uploading it to storage.
+export async function lockExportWorkspace(
+  tx: Tx,
+  organizationId: string | null,
+) {
+  if (!organizationId) throw denied();
+  await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR SHARE`;
+}
+
 export async function requestExport(
   tx: Tx,
   actor: Actor,
@@ -92,13 +102,16 @@ export async function requestExport(
   env: Environment,
 ) {
   const { requestKey, input } = body;
+  await lockExportWorkspace(tx, actor.activeOrganizationId);
+  // Sessions share the same backlog. Read permissions and term deadlines
+  // after any wait for the previous request, including on a key replay.
+  await tx.$queryRaw`SELECT id FROM "Membership" WHERE "organizationId"=${actor.activeOrganizationId}
+    AND "userId"=${actor.user.id} FOR NO KEY UPDATE`;
   const m = await scope(tx, actor, input.source);
   requirePlan(m.organization.plan.capabilities);
   if (input.source === "performance")
     await reportScope(tx, actor, input.filters);
   const membershipId = m.id;
-  // Serialize requests from different sessions before enforcing the worker backlog limit.
-  await tx.$queryRaw`SELECT id FROM "Membership" WHERE id=${membershipId} AND "organizationId"=${m.organizationId} FOR UPDATE`;
   const prior = await tx.reportExport.findUnique({
     where: { membershipId_requestKey: { membershipId, requestKey } },
   });
@@ -182,6 +195,7 @@ export async function downloadExport(
   env: Environment,
 ) {
   if (!actor.activeOrganizationId) throw denied();
+  await lockExportWorkspace(tx, actor.activeOrganizationId);
   const row = await tx.reportExport.findFirst({
     where: {
       id,
