@@ -12,6 +12,26 @@ export const openApi = {
   info: { title: "Proctara API", version: "1.0.0" },
   paths: {
     ...identityPaths,
+    "/api/v1/webhooks/paystack": {
+      post: {
+        summary: "Receive test charge notifications",
+        description:
+          "Sign the exact raw JSON bytes. Configured endpoints require Paystack-Signature with a timestamp within five minutes. Legacy endpoints require X-Paystack-Signature instead.",
+        parameters: ["Paystack-Signature", "X-Paystack-Signature"].map(
+          (name) => ({ name, in: "header", schema: { type: "string" } }),
+        ),
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { type: "object" } } },
+        },
+        responses: {
+          200: { description: "Recorded or ignored" },
+          400: { description: "Invalid JSON" },
+          401: { description: "Invalid signature" },
+          404: { description: "Test payments disabled" },
+        },
+      },
+    },
     "/api/v1/health": {
       get: {
         summary: "Process liveness",

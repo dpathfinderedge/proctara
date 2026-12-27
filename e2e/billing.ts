@@ -29,7 +29,7 @@ export async function checkBilling(page: Page, info: TestInfo) {
       billing.getByRole("table", { name: /annual billing/ }),
     ).toBeVisible();
     await expect(billing.getByText("Price pending")).toHaveCount(2);
-    await expect(billing.getByText(/Checkout is off/)).toBeVisible();
+    await expect(billing.getByText(/Live checkout is off/)).toBeVisible();
     await expect(
       billing.getByRole("button", { name: /subscribe|checkout|upgrade/i }),
     ).toHaveCount(0);
@@ -76,7 +76,77 @@ export async function checkBilling(page: Page, info: TestInfo) {
         });
       }
     }
+    await sandboxPreview(billing, info);
   } finally {
     await billing.close();
+  }
+}
+
+// Isolate the enabled controls. No provider credentials or checkout links
+// are involved in this browser layout and interaction check.
+async function sandboxPreview(page: Page, info: TestInfo) {
+  const path = "**/api/v1/identity/organization/test-checkouts";
+  let created = false;
+  const item = {
+    id: "e5a9e59d-aa3e-4d11-9ed0-d00195b46934",
+    reference: "pt-test-861ebe83-5267-4a88-bb6a-b636ea54d975",
+    state: "pending",
+    tier: "professional",
+    cadence: "annual",
+    amountMinor: 10000,
+    currency: "NGN",
+    createdAt: "2026-12-26T10:00:00.000Z",
+    canCheck: true,
+    canOpen: true,
+  };
+  await page.route(path, (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({
+        tier: "professional",
+        cadence: "annual",
+        expectedAmountMinor: 10000,
+        requestKey: expect.any(String),
+      });
+      created = true;
+      return route.fulfill({ json: { data: item } });
+    }
+    return route.fulfill({
+      json: { data: { amountMinor: 10000, items: created ? [item] : [] } },
+    });
+  });
+  await page.goto("/workspace/billing?reference=untrusted");
+  const region = page.getByRole("region", { name: "Test payments" });
+  await expect(region.getByText("No test payments yet.")).toBeVisible();
+  await region.getByLabel("Test plan").selectOption("professional");
+  await region.getByLabel("Test interval").selectOption("annual");
+  await region.getByRole("button", { name: "Start test payment" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    region.getByRole("button", { name: "Open Paystack" }),
+  ).toBeEnabled();
+  await expect(region.getByRole("status")).toContainText(
+    "Your test payment is ready",
+  );
+  await expect(region.getByText("Pending", { exact: true })).toBeVisible();
+  await expect(region.getByText("Confirmed", { exact: true })).toHaveCount(0);
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1366, height: 930 });
+    await page.getByLabel("Appearance").selectOption(theme);
+    await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: 930 });
+      await expect
+        .poll(() =>
+          region.evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth &&
+              document.documentElement.scrollWidth <= innerWidth,
+          ),
+        )
+        .toBe(true);
+      await region.locator("..").screenshot({
+        path: info.outputPath("sandbox-" + theme + width + ".png"),
+      });
+    }
   }
 }

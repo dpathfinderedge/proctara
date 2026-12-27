@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  checkoutList,
+  checkoutLink,
+  checkoutRequest,
+  checkoutStatus,
   billingOverview,
   exportRequest,
   exportSource,
@@ -450,6 +454,33 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "delete",
     "Remove image and schedule private object cleanup",
     id,
+  ],
+  [
+    "organization/test-checkouts",
+    "get",
+    "Read the test amount and ten most recent test payments as admin",
+    checkoutList,
+  ],
+  [
+    "organization/test-checkouts",
+    "post",
+    "Request an idempotent one-time test payment without granting access",
+    checkoutStatus,
+    checkoutRequest,
+  ],
+  [
+    "organization/test-checkouts/{id}/open",
+    "post",
+    "Open an unexpired Paystack test link as the initiating admin",
+    checkoutLink,
+    z.strictObject({}),
+  ],
+  [
+    "organization/test-checkouts/{id}/verify",
+    "post",
+    "Schedule a test payment status check as admin",
+    checkoutStatus,
+    z.strictObject({}),
   ],
   [
     "organization/billing",

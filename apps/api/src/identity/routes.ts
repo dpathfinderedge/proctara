@@ -1,3 +1,9 @@
+import { registerWebhook } from "../billing/webhook.js";
+import {
+  listCheckouts,
+  requestCheckout,
+  checkoutAction,
+} from "../billing/checkouts.js";
 import { billing } from "../billing/overview.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
@@ -103,6 +109,7 @@ export function identityRoutes(
   api.patch("/assessments/:id/questions", express.json({ limit: "512kb" }));
   api.use("/assignments", express.json({ limit: "64kb" }));
   api.use("/question-bank", express.json({ limit: "512kb" }));
+  registerWebhook(api, db, env);
   api.use(express.json({ limit: "16kb" }));
   type Operation = (tx: Tx, actor: Actor, request: Request) => Promise<unknown>;
   function route(
@@ -197,6 +204,29 @@ export function identityRoutes(
     },
     "RepeatableRead",
   );
+  const payments = "/organization/test-checkouts";
+  const empty = z.strictObject({});
+  route("get", payments, (tx, actor, req) => {
+    empty.parse(req.query);
+    return listCheckouts(tx, actor, env);
+  });
+  route("post", payments, (tx, actor, req) => {
+    empty.parse(req.query);
+    return requestCheckout(tx, actor, env, req.body);
+  });
+  for (const action of ["open", "verify"] as const) {
+    route("post", payments + "/:id/" + action, (tx, actor, req) => {
+      empty.parse(req.query);
+      empty.parse(req.body);
+      return checkoutAction(
+        tx,
+        actor,
+        env,
+        z.uuid().parse(req.params.id),
+        action,
+      );
+    });
+  }
   registerExports(route, env);
   registerAssignments(route, env);
   registerDraftRoutes(route);

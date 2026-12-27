@@ -1,4 +1,5 @@
 "use client";
+import { TestPayments } from "./test-payments";
 import { useQuery } from "@tanstack/react-query";
 import { billingOverview } from "@proctara/contracts";
 import type { z } from "zod";
@@ -270,6 +271,11 @@ export function BillingOverview({
         <Usage data={data} />
       </div>
       <Comparison data={data} />
+      <TestPayments
+        key={organizationId + ":" + userId}
+        organizationId={organizationId}
+        userId={userId}
+      />
       <Timeline data={data} />
     </>
   );
