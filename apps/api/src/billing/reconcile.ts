@@ -3,6 +3,7 @@ import { z } from "zod";
 import type {
   PrismaClient,
   TestCheckout,
+  TestRenewal,
   CheckoutState,
 } from "../generated/prisma/client.js";
 import type { Environment } from "../config.js";
@@ -11,6 +12,8 @@ import { queueOptions } from "../queue.js";
 import { principal, workspace } from "../identity/tenancy.js";
 import { IdentityError } from "../identity/errors.js";
 import { initialize, testKey, verify } from "./paystack.js";
+import { checkTestPlan } from "./paystack-subscriptions.js";
+import { reconcileRenewals } from "./test-renewals.js";
 import { sealCode } from "./checkouts.js";
 
 async function authorized(db: PrismaClient, row: TestCheckout) {
@@ -28,17 +31,16 @@ async function authorized(db: PrismaClient, row: TestCheckout) {
   }
 }
 
+type WorkItem = TestCheckout & { renewal: TestRenewal | null };
 type Outcome = {
+  customerId?: string;
   state: CheckoutState;
   providerId?: string;
   sealedCode?: string;
   retry?: boolean;
 };
 
-async function reconcile(
-  env: Environment,
-  row: TestCheckout,
-): Promise<Outcome> {
+async function reconcile(env: Environment, row: WorkItem): Promise<Outcome> {
   const expired = row.expiresAt <= new Date();
   const payment = await verify(env, row);
   // A confirmed payment can only move to a verified reversal. Never apply
@@ -50,7 +52,11 @@ async function reconcile(
   const { status, providerId } = payment;
   if (status === "reversed") return { state: "reversed", providerId };
   if (status === "success" || row.state === "confirmed")
-    return { state: "confirmed", providerId };
+    return {
+      state: "confirmed",
+      providerId,
+      ...(payment.customerId ? { customerId: payment.customerId } : {}),
+    };
   if (status === "failed") return { state: "failed", providerId };
   if (status === "abandoned" && expired)
     return { state: "cancelled", providerId };
@@ -59,11 +65,7 @@ async function reconcile(
   return { state: "pending", providerId, retry: true };
 }
 
-async function processDue(
-  db: PrismaClient,
-  env: Environment,
-  row: TestCheckout,
-) {
+async function processDue(db: PrismaClient, env: Environment, row: WorkItem) {
   const { id, version, state, organizationId } = row;
   const first = state === "queued";
   const claimed = await db.testCheckout.updateMany({
@@ -80,10 +82,17 @@ async function processDue(
   // Never repeat an ambiguous initialization. An expired lease or timeout
   // always recovers through the same reference's read-only verify endpoint.
   let result: Outcome;
-  const allowed = !first || (await authorized(db, row));
+  let initializing = false;
   try {
-    if (!allowed) result = { state: "cancelled" };
+    if (first && !(await authorized(db, row))) result = { state: "cancelled" };
+    else if (
+      first &&
+      row.renewal &&
+      !(await checkTestPlan(env, row, row.renewal.planCode))
+    )
+      result = { state: "failed" };
     else if (first) {
+      initializing = true;
       const code = await initialize(env, row);
       result = {
         state: "pending",
@@ -94,13 +103,16 @@ async function processDue(
   } catch {
     logger.warn("Paystack test request unavailable");
     result = {
-      state: first || state === "initializing" ? "pending" : state,
+      // Only preflight reads can be safely retried before a POST.
+      state: initializing || state === "initializing" ? "pending" : state,
       retry: true,
     };
   }
 
   const exhausted =
     Date.now() - row.createdAt.getTime() >= 86400000 || row.attempts >= 48;
+  if (result.retry && exhausted && result.state === "queued")
+    result = { state: "failed" };
   if (result.retry && exhausted && result.state === "pending")
     result = { state: "review" };
   const delay = Math.min(3600000, 15000 * 2 ** Math.min(row.attempts, 8));
@@ -121,6 +133,32 @@ async function processDue(
         ...(result.providerId ? { providerId: result.providerId } : {}),
       },
     });
+    if (changed.count && row.renewal) {
+      if (result.state === "confirmed" && result.customerId) {
+        await tx.testRenewal.updateMany({
+          where: { checkoutId: id, customerId: null },
+          data: {
+            customerId: result.customerId,
+            dueAt: new Date(),
+            state: "waiting",
+          },
+        });
+      } else if (["cancelled", "failed", "reversed"].includes(result.state)) {
+        await tx.testRenewal.updateMany({
+          where: {
+            checkoutId: id,
+            state: { in: ["waiting", "review"] },
+            customerId: null,
+          },
+          data: { state: "unstarted" },
+        });
+      } else if (result.state === "review") {
+        await tx.testRenewal.updateMany({
+          where: { checkoutId: id, state: "waiting" },
+          data: { state: "review" },
+        });
+      }
+    }
     if (changed.count && result.state !== state)
       await tx.auditEvent.create({
         data: {
@@ -135,11 +173,13 @@ async function processDue(
 export async function reconcileCheckouts(db: PrismaClient, env: Environment) {
   if (!testKey(env)) return;
   const due = await db.testCheckout.findMany({
+    include: { renewal: true },
     where: { nextCheck: { lte: new Date() } },
     orderBy: { nextCheck: "asc" },
     take: 10,
   });
   for (const row of due) await processDue(db, env, row);
+  await reconcileRenewals(db, env);
 }
 
 export async function startCheckoutWorker(db: PrismaClient, env: Environment) {

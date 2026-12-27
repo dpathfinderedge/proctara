@@ -8,6 +8,18 @@ const origin = z
     "Expected an origin without a path",
   );
 const optionalSetting = (value: unknown) => (value === "" ? undefined : value);
+const planCode = z.string().regex(/^PLN_[A-Za-z0-9_-]{4,100}$/);
+const planMap = z
+  .strictObject({
+    starter_monthly: planCode,
+    starter_annual: planCode,
+    professional_monthly: planCode,
+    professional_annual: planCode,
+  })
+  .refine(
+    (mapping) => new Set(Object.values(mapping)).size === 4,
+    "Separate test plans are required",
+  );
 export const environment = z
   .object({
     APP_ENV: z.enum(["development", "test", "staging", "production"]),
@@ -32,6 +44,25 @@ export const environment = z
             ),
         ),
       ),
+    PAYSTACK_TEST_PLANS: z.preprocess(
+      optionalSetting,
+      z
+        .string()
+        .max(1024)
+        .transform((v, ctx): unknown => {
+          try {
+            return JSON.parse(v);
+          } catch {
+            ctx.addIssue({
+              code: "custom",
+              message: "Invalid test plan mapping",
+            });
+            return z.NEVER;
+          }
+        })
+        .pipe(planMap)
+        .optional(),
+    ),
     PAYSTACK_TEST_SECRET_KEY: z.preprocess(
       optionalSetting,
       z
@@ -85,7 +116,15 @@ export const environment = z
   })
   .refine(
     (v) =>
-      (!v.PAYSTACK_TEST_SECRET_KEY && !v.PAYSTACK_TEST_WEBHOOK_SECRET) ||
+      !v.PAYSTACK_TEST_PLANS ||
+      (v.PAYSTACK_TEST_AMOUNT_KOBO ?? 10000) === 10000,
+    "Recurring fixtures require NGN 100",
+  )
+  .refine(
+    (v) =>
+      (!v.PAYSTACK_TEST_SECRET_KEY &&
+        !v.PAYSTACK_TEST_WEBHOOK_SECRET &&
+        !v.PAYSTACK_TEST_PLANS) ||
       (!!v.PAYSTACK_TEST_SECRET_KEY &&
         ["development", "test"].includes(v.APP_ENV)),
     "Paystack tests require a test key and a development or test environment",

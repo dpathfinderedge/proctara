@@ -458,13 +458,13 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "organization/test-checkouts",
     "get",
-    "Read the test amount and ten most recent test payments as admin",
+    "Read the test amount and up to ten payments with open recurring tests first as admin",
     checkoutList,
   ],
   [
     "organization/test-checkouts",
     "post",
-    "Request an idempotent one-time test payment without granting access",
+    "Request an idempotent one-time or recurring test payment without granting access",
     checkoutStatus,
     checkoutRequest,
   ],
@@ -473,6 +473,13 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "post",
     "Open an unexpired Paystack test link as the initiating admin",
     checkoutLink,
+    z.strictObject({}),
+  ],
+  [
+    "organization/test-checkouts/{id}/stop",
+    "post",
+    "Request a verified stop to a sandbox renewal as admin",
+    checkoutStatus,
     z.strictObject({}),
   ],
   [

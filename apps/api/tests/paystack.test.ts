@@ -96,6 +96,35 @@ test("hosted or live credentials and orphan endpoint secrets fail startup", () =
   ).toBe(false);
 });
 
+test("recurring plans require four distinct test codes, the fixture amount and test-only credentials", () => {
+  const plans = {
+    starter_monthly: "PLN_monthly",
+    starter_annual: "PLN_annual",
+    professional_monthly: "PLN_promonth",
+    professional_annual: "PLN_proyear",
+  };
+  const mapping = { ...settings, PAYSTACK_TEST_PLANS: JSON.stringify(plans) };
+  expect(environment.parse(mapping).PAYSTACK_TEST_PLANS).toEqual(plans);
+  for (const wrong of [
+    "{",
+    "null",
+    "{}",
+    JSON.stringify({ ...plans, starter_monthly: "../invalid" }),
+    JSON.stringify({ ...plans, professional_monthly: plans.starter_monthly }),
+  ])
+    expect(
+      environment.safeParse({ ...settings, PAYSTACK_TEST_PLANS: wrong })
+        .success,
+    ).toBe(false);
+  expect(
+    environment.safeParse({ ...mapping, PAYSTACK_TEST_SECRET_KEY: "" }).success,
+  ).toBe(false);
+  expect(
+    environment.safeParse({ ...mapping, PAYSTACK_TEST_AMOUNT_KOBO: "5000" })
+      .success,
+  ).toBe(false);
+});
+
 test("signature authenticates original bytes, timestamp and rotation without legacy downgrade", () => {
   const modern = { ...env, PAYSTACK_TEST_WEBHOOK_SECRET: secret };
   const raw = Buffer.from('{ "data": 1 }');

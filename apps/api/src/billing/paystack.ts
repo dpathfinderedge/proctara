@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { checkoutLink } from "@proctara/contracts";
-import type { TestCheckout } from "../generated/prisma/client.js";
+import type { TestCheckout, TestRenewal } from "../generated/prisma/client.js";
 import type { Environment } from "../config.js";
 
 export function testKey(env: Environment) {
@@ -25,10 +25,14 @@ export const transactionId = z
   .regex(/^[1-9]\d{0,19}$/)
   .pipe(z.string().refine((id) => BigInt(id) <= 18446744073709551615n));
 
-async function request(env: Environment, path: string, body?: object) {
+export async function paystackRequest(
+  env: Environment,
+  path: string,
+  body?: object,
+) {
   const key = testKey(env);
   if (!key) throw Error("Test payments disabled");
-  const response = await fetch("https://api.paystack.co/transaction/" + path, {
+  const response = await fetch("https://api.paystack.co/" + path, {
     method: body ? "POST" : "GET",
     redirect: "error",
     headers: {
@@ -49,7 +53,7 @@ async function request(env: Environment, path: string, body?: object) {
   return parseProviderJson(Buffer.concat(chunks).toString("utf8"));
 }
 
-const customer = (row: TestCheckout) => row.reference + "@example.com";
+export const customer = (row: TestCheckout) => row.reference + "@example.com";
 const metadata = (row: TestCheckout) => ({
   binding: row.binding,
   tier: row.tier,
@@ -60,14 +64,21 @@ export function checkoutUrl(code: string) {
   return checkoutLink.parse({ url: "https://checkout.paystack.com/" + code });
 }
 
-export async function initialize(env: Environment, row: TestCheckout) {
-  const result = await request(env, "initialize", {
+type Payment = TestCheckout & { renewal?: TestRenewal | null };
+export async function initialize(env: Environment, row: Payment) {
+  const result = await paystackRequest(env, "transaction/initialize", {
+    ...(row.renewal
+      ? { plan: row.renewal.planCode, invoice_limit: 3, channels: ["card"] }
+      : {}),
     amount: String(row.amountMinor),
     currency: row.currency,
     email: customer(row),
     reference: row.reference,
     callback_url: env.WEB_ORIGIN + "/workspace/billing",
-    metadata: JSON.stringify(metadata(row)),
+    metadata: JSON.stringify({
+      ...metadata(row),
+      ...(row.renewal ? { testPlan: row.renewal.planCode } : {}),
+    }),
   });
   const { data } = z
     .object({
@@ -84,10 +95,10 @@ export async function initialize(env: Environment, row: TestCheckout) {
   return data.access_code;
 }
 
-export async function verify(env: Environment, row: TestCheckout) {
-  const result = await request(
+export async function verify(env: Environment, row: Payment) {
+  const result = await paystackRequest(
     env,
-    "verify/" + encodeURIComponent(row.reference),
+    "transaction/verify/" + encodeURIComponent(row.reference),
   );
   const { data } = z
     .object({ status: z.literal(true), data: z.unknown() })
@@ -109,7 +120,11 @@ export async function verify(env: Environment, row: TestCheckout) {
         "processing",
         "queued",
       ]),
-      customer: z.object({ email: z.literal(customer(row)) }),
+      customer: z.object({
+        email: z.literal(customer(row)),
+        id: transactionId.optional(),
+      }),
+      plan: z.unknown().optional(),
       metadata: z.unknown(),
     })
     .safeParse(data);
@@ -131,9 +146,25 @@ export async function verify(env: Environment, row: TestCheckout) {
         binding: z.literal(expected.binding),
         tier: z.literal(expected.tier),
         cadence: z.literal(expected.cadence),
+        ...(row.renewal ? { testPlan: z.literal(row.renewal.planCode) } : {}),
       })
       .safeParse(fields).success
   )
     return null;
+  if (row.renewal && payment.status === "success") {
+    const code = row.renewal.planCode;
+    if (
+      !payment.customer.id ||
+      !z
+        .union([z.literal(code), z.object({ plan_code: z.literal(code) })])
+        .safeParse(payment.plan).success
+    )
+      return null;
+    return {
+      providerId: payment.id,
+      status: payment.status,
+      customerId: payment.customer.id,
+    };
+  }
   return { providerId: payment.id, status: payment.status };
 }

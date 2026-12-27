@@ -10,7 +10,11 @@ import {
   checkoutRequest,
   checkoutStatus,
 } from "@proctara/contracts";
-import type { TestCheckout } from "../generated/prisma/client.js";
+import type {
+  TestCheckout,
+  TestRenewal,
+  TestRenewalState,
+} from "../generated/prisma/client.js";
 import type { Environment } from "../config.js";
 import { audit, workspace, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
@@ -49,7 +53,16 @@ function unsealCode(env: Environment, reference: string, encoded: string) {
   ]).toString("utf8");
 }
 
-function status(row: TestCheckout, memberId: string) {
+const openStates: TestRenewalState[] = [
+  "waiting",
+  "active",
+  "attention",
+  "review",
+];
+function status(
+  row: TestCheckout & { renewal: TestRenewal | null },
+  memberId: string,
+) {
   const {
     id,
     reference,
@@ -69,12 +82,22 @@ function status(row: TestCheckout, memberId: string) {
     amountMinor,
     currency,
     createdAt: createdAt.toISOString(),
+    renewal: row.renewal
+      ? {
+          state: row.renewal.state,
+          checkedAt: row.renewal.checkedAt?.toISOString() ?? null,
+          nextPaymentAt: row.renewal.nextPaymentAt?.toISOString() ?? null,
+          stopping: !!row.renewal.stopSessionId,
+        }
+      : null,
     canOpen:
       row.membershipId === memberId &&
       state === "pending" &&
       !!row.sealedCode &&
       row.expiresAt > new Date(),
-    canCheck: !["queued", "initializing", "reversed"].includes(state),
+    canCheck:
+      !!row.renewal?.subscriptionCode ||
+      !["queued", "initializing", "reversed"].includes(state),
   });
 }
 
@@ -89,15 +112,31 @@ const fixtureAmount = (env: Environment) =>
 
 export async function listCheckouts(tx: Tx, actor: Actor, env: Environment) {
   const member = await admin(tx, actor);
-  if (!testKey(env)) return { amountMinor: null, items: [] };
-  const rows = await tx.testCheckout.findMany({
-    where: { organizationId: member.organizationId },
+  if (!testKey(env))
+    return { amountMinor: null, recurringEnabled: false, items: [] };
+  // Keep renewal controls available even after ten more one-time payments.
+  const managed = await tx.testCheckout.findMany({
+    where: {
+      organizationId: member.organizationId,
+      renewal: { state: { in: openStates } },
+    },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    include: { renewal: true },
     take: 10,
+  });
+  const rows = await tx.testCheckout.findMany({
+    where: {
+      organizationId: member.organizationId,
+      id: { notIn: managed.map((row) => row.id) },
+    },
+    include: { renewal: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 10 - managed.length,
   });
   return checkoutList.parse({
     amountMinor: fixtureAmount(env),
-    items: rows.map((row) => status(row, member.id)),
+    recurringEnabled: !!env.PAYSTACK_TEST_PLANS,
+    items: [...managed, ...rows].map((row) => status(row, member.id)),
   });
 }
 
@@ -109,15 +148,22 @@ export async function requestCheckout(
 ) {
   const member = await admin(tx, actor);
   if (!testKey(env)) throw denied();
-  const { tier, cadence, requestKey, expectedAmountMinor } =
-    checkoutRequest.parse(input);
+  const {
+    tier,
+    cadence,
+    requestKey,
+    expectedAmountMinor,
+    recurring = false,
+  } = checkoutRequest.parse(input);
   const { organizationId } = member;
   const existing = await tx.testCheckout.findUnique({
+    include: { renewal: true },
     where: { organizationId_requestKey: { organizationId, requestKey } },
   });
   if (existing) {
     if (
       existing.membershipId !== member.id ||
+      Boolean(existing.renewal) !== recurring ||
       existing.tier !== tier ||
       existing.cadence !== cadence ||
       existing.amountMinor !== expectedAmountMinor
@@ -128,6 +174,23 @@ export async function requestCheckout(
         "Start a new test for a different selection.",
       );
     return status(existing, member.id);
+  }
+  const code = recurring
+    ? env.PAYSTACK_TEST_PLANS?.[`${tier}_${cadence}`]
+    : undefined;
+  if (recurring) {
+    if (!code) throw denied();
+    if (
+      await tx.testRenewal.findFirst({
+        where: { organizationId, state: { in: openStates } },
+        select: { checkoutId: true },
+      })
+    )
+      throw new IdentityError(
+        409,
+        "RENEWAL_EXISTS",
+        "Finish or stop the current recurring test first.",
+      );
   }
   const plan = await tx.plan.findUnique({ where: { tier } });
   if (!plan || expectedAmountMinor !== fixtureAmount(env))
@@ -147,7 +210,9 @@ export async function requestCheckout(
       900,
     );
   const row = await tx.testCheckout.create({
+    include: { renewal: true },
     data: {
+      ...(code ? { renewal: { create: { planCode: code } } } : {}),
       reference: "pt-test-" + randomUUID(),
       organizationId,
       membershipId: member.id,
@@ -169,12 +234,13 @@ export async function checkoutAction(
   actor: Actor,
   env: Environment,
   id: string,
-  action: "open" | "verify",
+  action: "open" | "verify" | "stop",
 ) {
   const member = await admin(tx, actor);
   if (!testKey(env)) throw denied();
   const { organizationId } = member;
   const row = await tx.testCheckout.findFirst({
+    include: { renewal: true },
     where: { id, organizationId },
   });
   if (!row) throw denied();
@@ -185,7 +251,53 @@ export async function checkoutAction(
     await audit(tx, actor.user.id, organizationId, "checkout.opened", id);
     return link;
   }
+  const { renewal } = row;
+  if (action === "stop") {
+    if (!renewal?.subscriptionCode) throw denied();
+    if (
+      renewal.stopSessionId ||
+      ["cancelled", "nonRenewing", "completed"].includes(renewal.state)
+    )
+      return summary;
+    if (!["active", "attention"].includes(renewal.state)) throw denied();
+    const changed = await tx.testRenewal.updateMany({
+      where: { checkoutId: id, organizationId, version: renewal.version },
+      data: {
+        stopSessionId: actor.id,
+        stopSentAt: null,
+        dueAt: new Date(),
+        version: { increment: 1 },
+      },
+    });
+    if (!changed.count)
+      throw new IdentityError(
+        409,
+        "RENEWAL_CHANGED",
+        "Refresh to check the renewal status.",
+      );
+    await audit(tx, actor.user.id, organizationId, "renewal.stopRequested", id);
+    return status(
+      { ...row, renewal: { ...renewal, stopSessionId: actor.id } },
+      member.id,
+    );
+  }
   if (!summary.canCheck) throw denied();
+  if (renewal?.customerId) {
+    const dueAt = new Date(
+      Math.max(Date.now(), (renewal.checkedAt?.getTime() ?? 0) + 15000),
+    );
+    await tx.testRenewal.updateMany({
+      where: {
+        checkoutId: id,
+        organizationId,
+        version: renewal.version,
+        state: { notIn: ["cancelled", "completed"] },
+        dueAt: { gt: dueAt },
+      },
+      data: { dueAt },
+    });
+    if (row.state === "reversed") return summary;
+  }
   // Coalesce repeated clicks and avoid interrupting an in-flight provider read.
   const nextCheck = new Date(
     Math.max(Date.now(), row.updatedAt.getTime() + 15000),
