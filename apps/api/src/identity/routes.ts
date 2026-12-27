@@ -138,6 +138,16 @@ export function identityRoutes(
           await tx.$queryRaw`SELECT id FROM "Session" WHERE id=${session.session.id} FOR UPDATE`;
           const actor = await principal(tx, session.session.id);
           if (
+            path.startsWith("/notices") &&
+            (req.header("X-Proctara-Workspace") ?? null) !==
+              actor.activeOrganizationId
+          )
+            throw new IdentityError(
+              409,
+              "CONTEXT_CHANGED",
+              "Reload to confirm the active workspace.",
+            );
+          if (
             (assessment ||
               path.startsWith("/invitations") ||
               path.startsWith("/organization/") ||

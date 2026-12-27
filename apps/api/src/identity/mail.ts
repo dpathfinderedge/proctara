@@ -4,6 +4,11 @@ import {
   hkdfSync,
   randomBytes,
 } from "node:crypto";
+import {
+  billingDelivery,
+  billingRecipient,
+} from "../billing/invoice-notice-policy.js";
+import { testKey } from "../billing/paystack.js";
 import { submissionMessage } from "../assignments/submissions.js";
 import { currentMessage } from "../assignments/messages.js";
 import nodemailer from "nodemailer";
@@ -18,6 +23,7 @@ const messageSchema = z.object({
   to: z.email(),
   subject: z.string(),
   text: z.string(),
+  billing: billingDelivery.optional(),
   assignmentMessageId: z.uuid().optional(),
   submissionAttemptId: z.uuid().optional(),
   expiry: z
@@ -92,8 +98,25 @@ export async function deliverPending(db: PrismaClient, env: Environment) {
     });
     if (!claimed.count) continue;
     try {
-      const { assignmentMessageId, submissionAttemptId, expiry, ...message } =
-        decode(env.AUTH_SECRET, row.payload);
+      const {
+        assignmentMessageId,
+        submissionAttemptId,
+        expiry,
+        billing,
+        ...message
+      } = decode(env.AUTH_SECRET, row.payload);
+      if (billing) {
+        const valid =
+          testKey(env) &&
+          (await db.notice.findFirst({
+            where: billingRecipient(billing, message.to),
+            select: { id: true },
+          }));
+        if (!valid) {
+          await db.mailDelivery.deleteMany({ where: { id: row.id } });
+          continue;
+        }
+      }
       if (expiry) {
         const allowed = await db.membership.findFirst({
           where: {

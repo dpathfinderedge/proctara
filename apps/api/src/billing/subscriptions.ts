@@ -1,3 +1,4 @@
+import { adminPage, batch } from "./admin-page.js";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
 import type { Environment } from "../config.js";
@@ -38,7 +39,6 @@ export async function expireSubscription(db: PrismaClient, id: string) {
   });
 }
 
-const batch = 25;
 export async function dispatchExpiry(
   db: PrismaClient,
   env: Environment,
@@ -68,20 +68,7 @@ export async function dispatchExpiry(
       })
     )
       return;
-    const admins = await tx.membership.findMany({
-      where: {
-        organizationId,
-        role: "admin",
-        active: true,
-        removedAt: null,
-        user: { disabled: false, emailVerified: true },
-        ...(afterMember ? { id: { gt: afterMember } } : {}),
-      },
-      select: { id: true, userId: true, user: { select: { email: true } } },
-      orderBy: { id: "asc" },
-      take: batch + 1,
-    });
-    const page = admins.slice(0, batch);
+    const { page, next } = await adminPage(tx, organizationId, afterMember);
     const message =
       "A workspace you administer has moved to Free. Exams in progress can continue. Check Billing before scheduling new exams.";
     await tx.notice.createMany({
@@ -99,10 +86,9 @@ export async function dispatchExpiry(
         },
       });
     }
-    const last = page.at(-1);
-    if (admins.length > batch && last)
+    if (next)
       await tx.subscriptionDispatch.create({
-        data: { changeId, afterMember: last.id },
+        data: { changeId, afterMember: next },
       });
   });
 }

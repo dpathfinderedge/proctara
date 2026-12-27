@@ -548,6 +548,15 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
     expect(await db.testPaymentEvent.count({ where })).toBe(1);
     expect((await renewal()).state).toBe("active");
     expect((await summary())?.state).toBe("pending");
+    const countBilling = (billingState: "attention" | "paid") =>
+      db.notice.count({
+        where: {
+          billingState,
+          billingOrganizationId: organizationId,
+          billingInvoiceId: first.id,
+        },
+      });
+    expect(await countBilling("attention")).toBe(0);
     remote = "attention";
     invoiceStatus = "attention";
     await run();
@@ -556,6 +565,7 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
     await refresh();
     expect((await summary())?.state).toBe("attention");
     expect((await renewal()).state).toBe("attention");
+    expect(await countBilling("attention")).toBe(1);
     const stop = () =>
       db.$transaction((tx) => checkoutAction(tx, admin, env, row.id, "stop"));
     await expect(
@@ -635,6 +645,7 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
       paidAt: "2027-01-27T12:02:00.000Z",
     });
     expect((await history()).items).toHaveLength(1);
+    expect(await countBilling("paid")).toBe(1);
     for (const hidden of [paymentId, invoiceCode, subscriptionCode, secret])
       expect(JSON.stringify(await history())).not.toContain(hidden);
     await expect(
