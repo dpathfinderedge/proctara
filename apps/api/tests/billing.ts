@@ -31,6 +31,7 @@ export async function checkBilling(
   });
   expect(free.usage).toEqual({
     members: 3,
+    concurrentAttempts: 0,
     cohorts: 1,
     questions: 0,
     assessments: 0,

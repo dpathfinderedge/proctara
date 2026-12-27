@@ -56,6 +56,7 @@ const features: [string, (p: Plan) => boolean][] = [
 ];
 const limits = [
   ["Members", "members"],
+  ["Concurrent attempts", "concurrentAttempts"],
   ["Assessments", "assessments"],
   ["Bank questions", "questions"],
   ["Active cohorts", "cohorts"],

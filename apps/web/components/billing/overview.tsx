@@ -5,6 +5,8 @@ import { billingOverview } from "@proctara/contracts";
 import type { z } from "zod";
 import {
   ArrowDown,
+  Timer,
+  CalendarClock,
   BookOpen,
   ClipboardList,
   HardDrive,
@@ -66,6 +68,7 @@ function description({ state, periodEnd, price }: Terms) {
 
 const rows: [keyof Data["usage"], string, LucideIcon][] = [
   ["members", "Active members", Users],
+  ["concurrentAttempts", "Exams in progress", Timer],
   ["assessments", "Active assessments", ClipboardList],
   ["questions", "Bank questions", BookOpen],
   ["cohorts", "Active cohorts", Layers3],
@@ -73,6 +76,47 @@ const rows: [keyof Data["usage"], string, LucideIcon][] = [
 ];
 function amount(value: string | number) {
   return typeof value === "string" ? size(value) : value.toLocaleString("en");
+}
+function AccessImpact({ data }: { data: Data }) {
+  if (!data.affectedAssignments.length) return null;
+  return (
+    <Card role="region" aria-label="Proctored exams to review">
+      <h2 className="flex items-center gap-2">
+        <CalendarClock size={19} aria-hidden className="text-primary" />
+        Proctored exams to review
+      </h2>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+        {data.current.periodEnd
+          ? "If access ends on " +
+            date(data.current.periodEnd) +
+            ", Free will restrict new starts for these assignments."
+          : "Free restricts new starts for these assignments."}{" "}
+        Ask instructors to review the schedule or arrange an alternative. Exams
+        already in progress can continue.
+      </p>
+      <ul className="mt-4 divide-y divide-border border-t border-border">
+        {data.affectedAssignments.map((item) => (
+          <li
+            key={item.id}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-3 pb-3 text-sm last:pb-0"
+          >
+            <span className="font-medium">
+              {item.security === "webcam" ? "Webcam" : "Browser"} ·{" "}
+              <span className="font-mono text-xs">{item.id.slice(0, 8)}</span>
+            </span>
+            <span className="text-muted-foreground">
+              {date(item.startsAt)} – {date(item.endsAt)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {data.moreAffected && (
+        <p className="mt-4 text-sm text-muted-foreground">
+          Showing the first five affected assignments.
+        </p>
+      )}
+    </Card>
+  );
 }
 function Usage({ data }: { data: Data }) {
   return (
@@ -195,8 +239,16 @@ export function BillingOverview({
   organizationId: string;
   userId: string;
 }) {
-  const query = useQuery({
+  const query = useQuery<Data>({
     queryKey: ["billing", organizationId, userId],
+    refetchInterval: ({ state }) => {
+      const end = state.data?.current.periodEnd;
+      if (!end || !state.data || state.error) return false;
+      return Math.min(
+        2147483647,
+        Math.max(1000, Date.parse(end) - Date.parse(state.data.asOf) + 250),
+      );
+    },
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) =>
@@ -270,6 +322,7 @@ export function BillingOverview({
         </Card>
         <Usage data={data} />
       </div>
+      <AccessImpact data={data} />
       <Comparison data={data} />
       <TestPayments
         key={organizationId + ":" + userId}

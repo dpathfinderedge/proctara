@@ -3,7 +3,11 @@ import { storage } from "../files/storage.js";
 import { imageFor, answerFiles, changeFile, mediaEnv } from "./exam-files.js";
 import { finalize } from "./finalization.js";
 import { recordSignal } from "./browser.js";
-import { canMonitor, unlimitedExamStorage } from "../identity/entitlements.js";
+import {
+  admitAttempt,
+  canMonitor,
+  unlimitedExamStorage,
+} from "../identity/entitlements.js";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
 import {
@@ -58,13 +62,14 @@ export async function exam(
   // A tab can outlive a change of account. Never resolve its attempt number
   // against a different learner, even when both were assigned this exam.
   if (input.expectedUserId !== actor.user.id) throw denied();
-  const { organizationId, membershipId, info, plan } = await examContext(
-    tx,
-    actor,
-    assignmentId,
-    "file" in input || "assetId" in input ? "storage" : "attempt",
-    env,
-  );
+  const { organizationId, membershipId, info, organization } =
+    await examContext(
+      tx,
+      actor,
+      assignmentId,
+      "file" in input || "assetId" in input ? "storage" : "attempt",
+      env,
+    );
   const scope = { organizationId, membershipId, assignmentId };
   const recorded = async (id: string) =>
     receipt(
@@ -107,14 +112,6 @@ export async function exam(
         JSON.stringify(info.browserControls)
     )
       conflict("Review and confirm the browser rules before entering.");
-    if (!row) {
-      if (webcam && !plan.capabilities.includes("webcamProctoring"))
-        conflict("Webcam proctoring is unavailable. Contact your instructor.");
-      if (!canMonitor(plan))
-        conflict(
-          "Browser proctoring is unavailable. Contact your instructor for an alternative.",
-        );
-    }
   }
   if (
     !row &&
@@ -144,8 +141,6 @@ export async function exam(
   const items = questions.parse(version.questions);
   const settings = draftSettings.parse(version.settings);
   if (!row) {
-    if (webcam || items.some((q) => q.image || q.type === "file"))
-      storage(mediaEnv(env)).close();
     const layout = order(items.length, settings.shuffleQuestions).map(
       (index) => {
         const q = required(items[index]);
@@ -158,7 +153,15 @@ export async function exam(
         };
       },
     );
-    const startedAt = new Date();
+    const { startedAt, plan } = await admitAttempt(tx, organization);
+    if (webcam && !plan.capabilities.includes("webcamProctoring"))
+      conflict("Webcam proctoring is unavailable. Contact your instructor.");
+    if (monitored && !canMonitor(plan))
+      conflict(
+        "Browser proctoring is unavailable. Contact your instructor for an alternative.",
+      );
+    if (webcam || items.some((q) => q.image || q.type === "file"))
+      storage(mediaEnv(env)).close();
     const durationEnd = new Date(
       startedAt.getTime() + info.durationMinutes * 60000,
     );

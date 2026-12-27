@@ -1,4 +1,4 @@
-import { reserveSeat } from "./entitlements.js";
+import { reserveSeat, effectiveOrganization } from "./entitlements.js";
 import { requireResolvedOwnership } from "../assessments/ownership.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { OrgRole, Prisma } from "../generated/prisma/client.js";
@@ -83,7 +83,10 @@ export async function readWorkspace(
     !(actor.user.twoFactorEnabled && actor.secondFactorVerified)
   )
     throw requireFactor();
-  return member;
+  return {
+    ...member,
+    organization: await effectiveOrganization(tx, member.organization),
+  };
 }
 export async function provision(
   tx: Tx,
@@ -111,12 +114,12 @@ export async function provision(
       data: { userId: actor.user.id, message: "Your Free workspace is ready." },
     });
   }
-  await workspace(tx, actor, org.id);
+  const member = await workspace(tx, actor, org.id);
   await tx.session.update({
     where: { id: actor.id },
     data: { activeOrganizationId: org.id },
   });
-  return { id: org.id, name: org.name, plan: org.planId };
+  return { id: org.id, name: org.name, plan: member.organization.planId };
 }
 export const invitationFields = {
   id: true,
@@ -226,7 +229,8 @@ export async function acceptInvitation(tx: Tx, actor: Actor, token: string) {
       where: { id: organizationId },
       include: { plan: true },
     });
-    await reserveSeat(tx, organizationId, org.plan.memberLimit);
+    const { plan } = await effectiveOrganization(tx, org);
+    await reserveSeat(tx, organizationId, plan.memberLimit);
     if (existing) {
       await tx.membership.update({
         where: { id: existing.id },

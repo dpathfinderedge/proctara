@@ -160,7 +160,7 @@ export async function examContext(
   return {
     organizationId,
     membershipId,
-    plan: member.organization.plan,
+    organization: member.organization,
     info: await scopedInstructions(tx, scope, assignmentId, env),
   };
 }

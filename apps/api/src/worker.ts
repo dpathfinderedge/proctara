@@ -1,3 +1,4 @@
+import { startSubscriptionWorker } from "./billing/subscriptions.js";
 import { startCheckoutWorker } from "./billing/reconcile.js";
 import { readEnvironment } from "./config.js";
 import { startAssignmentWorker } from "./assignments/worker.js";
@@ -16,6 +17,7 @@ const closeMail = await startMailWorker(dependencies.db, env);
 const closeAssets = await startAssetWorker(dependencies.db, env);
 const closeReports = await startReportWorker(dependencies.db, env);
 const closeCheckouts = await startCheckoutWorker(dependencies.db, env);
+const closeSubscriptions = await startSubscriptionWorker(dependencies.db, env);
 onShutdown(async () => {
   await Promise.all([
     worker.close(),
@@ -24,6 +26,7 @@ onShutdown(async () => {
     closeAssets(),
     closeReports(),
     closeCheckouts(),
+    closeSubscriptions(),
   ]);
   await dependencies.close();
 });

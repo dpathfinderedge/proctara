@@ -20,6 +20,13 @@ const messageSchema = z.object({
   text: z.string(),
   assignmentMessageId: z.uuid().optional(),
   submissionAttemptId: z.uuid().optional(),
+  expiry: z
+    .strictObject({
+      memberId: z.uuid(),
+      organizationId: z.uuid(),
+      changeId: z.string().regex(/^[1-9]\d*$/),
+    })
+    .optional(),
 });
 type Message = z.infer<typeof messageSchema>;
 function encryptionKey(secret: string) {
@@ -85,10 +92,31 @@ export async function deliverPending(db: PrismaClient, env: Environment) {
     });
     if (!claimed.count) continue;
     try {
-      const { assignmentMessageId, submissionAttemptId, ...message } = decode(
-        env.AUTH_SECRET,
-        row.payload,
-      );
+      const { assignmentMessageId, submissionAttemptId, expiry, ...message } =
+        decode(env.AUTH_SECRET, row.payload);
+      if (expiry) {
+        const allowed = await db.membership.findFirst({
+          where: {
+            id: expiry.memberId,
+            organizationId: expiry.organizationId,
+            role: "admin",
+            active: true,
+            removedAt: null,
+            user: { disabled: false, emailVerified: true, email: message.to },
+            organization: {
+              subscriptionState: "expired",
+              subscriptionChanges: {
+                none: { id: { gt: BigInt(expiry.changeId) } },
+              },
+            },
+          },
+          select: { id: true },
+        });
+        if (!allowed) {
+          await db.mailDelivery.deleteMany({ where: { id: row.id } });
+          continue;
+        }
+      }
       if (assignmentMessageId || submissionAttemptId) {
         const current = assignmentMessageId
           ? await currentMessage(db, assignmentMessageId)

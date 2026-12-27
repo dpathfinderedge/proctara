@@ -8,7 +8,10 @@ import {
   type SubscriptionState,
 } from "../generated/prisma/client.js";
 import { denied } from "../identity/errors.js";
-import { includedCapabilities } from "../identity/entitlements.js";
+import {
+  includedCapabilities,
+  activeAttempts,
+} from "../identity/entitlements.js";
 import { readWorkspace, type Actor, type Tx } from "../identity/tenancy.js";
 
 function planView(plan: Plan) {
@@ -21,6 +24,7 @@ function planView(plan: Plan) {
       ? null
       : {
           members: plan.memberLimit,
+          concurrentAttempts: plan.concurrentAttemptLimit,
           assessments: plan.assessmentLimit,
           questions: plan.bankLimit,
           cohorts: plan.cohortLimit,
@@ -110,6 +114,7 @@ export async function billing(
   const active = { organizationId, archivedAt: null };
   const [
     members,
+    concurrentAttempts,
     assessments,
     questions,
     cohorts,
@@ -119,6 +124,7 @@ export async function billing(
     price,
   ] = await Promise.all([
     tx.membership.count({ where: { organizationId, active: true } }),
+    activeAttempts(tx, organizationId, asOf),
     tx.assessmentDraft.count({ where: active }),
     tx.bankQuestion.count({ where: active }),
     tx.cohort.count({ where: active }),
@@ -139,13 +145,52 @@ export async function billing(
         })
       : null,
   ]);
+  // Include only scheduling metadata. Billing access does not grant access
+  // to the instructor's assessment content or the recipient roster.
+  const free = plans.find((plan) => plan.tier === "free");
+  const after = org.periodEnd ?? asOf;
+  const unavailable = free?.capabilities.includes("browserProctoring")
+    ? free.capabilities.includes("webcamProctoring")
+      ? []
+      : ["webcam"]
+    : ["browser", "webcam"];
+  const affected =
+    unavailable.length && (org.periodEnd || org.subscriptionState === "expired")
+      ? await tx.assignment.findMany({
+          where: {
+            organizationId,
+            security: { in: unavailable },
+            cancelledAt: null,
+            closedAt: null,
+            OR: [{ endsAt: { gt: after } }, { extendedUntil: { gt: after } }],
+            recipients: { some: { removedAt: null } },
+          },
+          select: {
+            id: true,
+            startsAt: true,
+            endsAt: true,
+            extendedUntil: true,
+            security: true,
+          },
+          orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+          take: 6,
+        })
+      : [];
   return billingOverview.parse({
+    affectedAssignments: affected.slice(0, 5).map((row) => ({
+      id: row.id,
+      security: row.security,
+      startsAt: row.startsAt.toISOString(),
+      endsAt: (row.extendedUntil ?? row.endsAt).toISOString(),
+    })),
+    moreAffected: affected.length > 5,
     current: {
       ...planView(org.plan),
       ...terms(org.planId, org.subscriptionState, org.periodEnd, price),
     },
     usage: {
       members,
+      concurrentAttempts,
       assessments,
       questions,
       cohorts,
