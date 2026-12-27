@@ -193,7 +193,32 @@ enum TestRenewalState {
   unstarted
 }
 
+enum TestInvoiceState {
+  pending
+  attention
+  unverified
+  paid
+  reversed
+}
+
+model TestInvoice {
+  id String @id @default(uuid())
+  organizationId String
+  checkoutId String
+  renewal TestRenewal @relation(fields:[organizationId,checkoutId],references:[organizationId,checkoutId],onUpdate:Restrict,onDelete:Restrict)
+  invoiceCode String @unique
+  providerId String? @unique
+  state TestInvoiceState
+  periodStart DateTime
+  periodEnd DateTime
+  paidAt DateTime?
+  checkedAt DateTime @default(now())
+  @@index([organizationId,periodStart,id])
+  @@index([checkoutId])
+}
+
 model TestRenewal {
+  invoices TestInvoice[]
   checkoutId String @id
   organizationId String
   checkout TestCheckout @relation(fields:[organizationId,checkoutId],references:[organizationId,id],onUpdate:Restrict,onDelete:Restrict)

@@ -53,6 +53,25 @@ export const checkoutList = z.strictObject({
   recurringEnabled: z.boolean(),
   items: z.array(checkoutStatus).max(10),
 });
+export const testInvoice = checkoutSelection.omit({ recurring: true }).extend({
+  id: z.uuid(),
+  reference: checkoutStatus.shape.reference,
+  amountMinor: amount,
+  currency: z.literal("NGN"),
+  state: z.enum(["pending", "attention", "unverified", "paid", "reversed"]),
+  periodStart: z.iso.datetime(),
+  periodEnd: z.iso.datetime(),
+  paidAt: z.iso.datetime().nullable(),
+  checkedAt: z.iso.datetime(),
+});
+export const testInvoicePage = z.strictObject({
+  items: z.array(testInvoice).max(10),
+  next: z.uuid().nullable(),
+});
+export const testReceipt = testInvoice.extend({
+  state: z.literal("paid"),
+  paidAt: z.iso.datetime(),
+});
 export const checkoutLink = z.strictObject({
   url: z
     .string()

@@ -17,7 +17,10 @@ export function parseProviderJson(text: string): unknown {
   return JSON.parse(
     text,
     (key: string, value: unknown, context?: { source?: string }) =>
-      key === "id" && typeof value === "number" ? context?.source : value,
+      ["id", "customer", "transaction", "subscription"].includes(key) &&
+      typeof value === "number"
+        ? context?.source
+        : value,
   );
 }
 export const transactionId = z

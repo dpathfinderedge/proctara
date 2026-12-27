@@ -134,6 +134,36 @@ async function processDue(db: PrismaClient, env: Environment, row: WorkItem) {
       },
     });
     if (changed.count && row.renewal) {
+      if (
+        result.state === "reversed" &&
+        result.providerId &&
+        state !== "reversed"
+      ) {
+        // Invalidate an in-flight subscription read before revoking the
+        // original receipt. Subsequent renewal invoices are independent.
+        await tx.testRenewal.updateMany({
+          where: { checkoutId: id, organizationId },
+          data: { version: { increment: 1 } },
+        });
+        const [revoked] = await tx.testInvoice.updateManyAndReturn({
+          where: {
+            checkoutId: id,
+            organizationId,
+            providerId: result.providerId,
+            state: "paid",
+          },
+          data: { state: "reversed", paidAt: null, checkedAt: new Date() },
+          select: { id: true },
+        });
+        if (revoked)
+          await tx.auditEvent.create({
+            data: {
+              organizationId,
+              targetId: revoked.id,
+              action: "invoice.reversed",
+            },
+          });
+      }
       if (result.state === "confirmed" && result.customerId) {
         await tx.testRenewal.updateMany({
           where: { checkoutId: id, customerId: null },

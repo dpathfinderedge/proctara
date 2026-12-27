@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 
 export async function checkBilling(page: Page, info: TestInfo) {
@@ -118,6 +119,41 @@ async function sandboxPreview(page: Page, info: TestInfo) {
       stopping: false,
     },
   });
+  const invoicesPath = "**/api/v1/identity/organization/test-invoices";
+  const paid = {
+    id: "ce5b4927-0166-4d56-9765-7a80a8417d69",
+    reference: subscription().reference,
+    tier: "professional",
+    cadence: "annual",
+    state: "paid",
+    amountMinor: 10000,
+    currency: "NGN",
+    paidAt: item.createdAt,
+    checkedAt: item.createdAt,
+    periodStart: item.createdAt,
+    periodEnd: "2027-12-26T10:00:00.000Z",
+  };
+  const failed = {
+    ...paid,
+    id: "4ee565ec-7c1e-4a55-b4f7-66cd6c5a777d",
+    state: "attention",
+    paidAt: null,
+    periodStart: "2025-12-26T10:00:00.000Z",
+    periodEnd: item.createdAt,
+  };
+  await page.route(invoicesPath, (route) =>
+    route.fulfill({
+      json: { data: { items: [paid, failed], next: failed.id } },
+    }),
+  );
+  await page.route(invoicesPath + "?after=" + failed.id, (route) =>
+    route.fulfill({
+      json: { data: { items: [{ ...failed, state: "reversed" }], next: null } },
+    }),
+  );
+  await page.route(invoicesPath + "/" + paid.id + "/receipt", (route) =>
+    route.fulfill({ json: { data: paid } }),
+  );
   await page.route(path + "/" + subscription().id + "/stop", (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toEqual({});
@@ -211,6 +247,28 @@ async function sandboxPreview(page: Page, info: TestInfo) {
   await stop.focus();
   await page.keyboard.press("Enter");
   await expect(region.getByText(/Stop future test payments/)).toBeVisible();
+  const show = region.getByRole("button", { name: "Subscription invoices" });
+  await show.focus();
+  await page.keyboard.press("Enter");
+  const history = region.getByRole("region", { name: "Subscription invoices" });
+  await expect(history.getByText("Needs attention")).toBeVisible();
+  const receipt = history.getByRole("button", { name: /Download receipt/ });
+  await expect(receipt).toHaveCount(1);
+  const saving = page.waitForEvent("download");
+  await receipt.click();
+  const file = await saving;
+  expect(file.suggestedFilename()).toBe(
+    "proctara-test-receipt-" + paid.id + ".txt",
+  );
+  const text = await readFile(await file.path(), "utf8");
+  expect(text).toContain("Simulation only");
+  expect(text).toContain("NGN 100.00");
+  expect(text).toContain(paid.reference);
+  await history.getByRole("button", { name: "Older invoices" }).click();
+  await expect(history.getByText("Reversed")).toBeVisible();
+  await expect(receipt).toHaveCount(0);
+  await history.getByRole("button", { name: "Newer invoices" }).click();
+  await expect(receipt).toBeVisible();
   for (const theme of ["light", "dark"]) {
     await page.setViewportSize({ width: 1366, height: 930 });
     await page.getByLabel("Appearance").selectOption(theme);

@@ -70,7 +70,11 @@ const subscriptionEvent = z.object({
   ]),
   data: z.object({
     domain: z.literal("test"),
-    id: transactionId,
+    id: transactionId.optional(),
+    invoice_code: z
+      .string()
+      .regex(/^INV_[a-zA-Z0-9_-]{4,100}$/)
+      .optional(),
     subscription_code: subscriptionCode.optional(),
     subscription: z.object({ subscription_code: subscriptionCode }).optional(),
   }),
@@ -83,7 +87,9 @@ async function signalSubscription(db: PrismaClient, event: unknown) {
   const code = kind.startsWith("subscription.")
     ? data.subscription_code
     : data.subscription?.subscription_code;
-  if (!code) return;
+  const isInvoice = kind.startsWith("invoice.");
+  const providerId = isInvoice ? (data.invoice_code ?? data.id) : data.id;
+  if (!code || !providerId) return;
   await db.$transaction(async (tx) => {
     // Initial discovery always comes from the verified checkout customer.
     const renewal = await tx.testRenewal.findUnique({
@@ -93,12 +99,17 @@ async function signalSubscription(db: PrismaClient, event: unknown) {
     if (!renewal) return;
     const { checkoutId } = renewal;
     const stored = await tx.testPaymentEvent.createMany({
-      data: [{ checkoutId, kind, providerId: data.id }],
+      data: [{ checkoutId, kind, providerId }],
       skipDuplicates: true,
     });
     if (stored.count)
       await tx.testRenewal.updateMany({
-        where: { checkoutId, state: { notIn: ["cancelled", "completed"] } },
+        where: {
+          checkoutId,
+          ...(isInvoice
+            ? {}
+            : { state: { notIn: ["cancelled", "completed"] } }),
+        },
         data: { dueAt: new Date(), version: { increment: 1 } },
       });
   });

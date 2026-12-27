@@ -4,6 +4,7 @@ import {
   requestCheckout,
   checkoutAction,
 } from "../billing/checkouts.js";
+import { listInvoices, invoiceReceipt } from "../billing/test-invoices.js";
 import { billing } from "../billing/overview.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
@@ -206,6 +207,16 @@ export function identityRoutes(
   );
   const payments = "/organization/test-checkouts";
   const empty = z.strictObject({});
+  route(
+    "get",
+    "/organization/test-invoices",
+    (tx, actor, req) => listInvoices(tx, actor, env, req.query),
+    "RepeatableRead",
+  );
+  route("get", "/organization/test-invoices/:id/receipt", (tx, actor, req) => {
+    empty.parse(req.query);
+    return invoiceReceipt(tx, actor, env, z.uuid().parse(req.params.id));
+  });
   route("get", payments, (tx, actor, req) => {
     empty.parse(req.query);
     return listCheckouts(tx, actor, env);

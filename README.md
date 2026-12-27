@@ -310,6 +310,16 @@ Select **Simulate recurring payments** before starting a test. Only one new recu
 
 Choose **Stop renewal** and **Confirm stop** to request cancellation. The worker checks admin access again, uses a transient provider token and [reads the subscription back](https://paystack.com/docs/api/subscription/). Wait for **Renewal stopped**, **Subscription cancelled** or **Subscription complete**. After a timeout the worker reads back the state before allowing a new stop request. If the subscription still shows active after two minutes, check its status before retrying. No test changes organization access.
 
+#### Subscription invoices and test receipts
+
+Apply `20261227000300_sandbox_invoices` before updating the development API and worker. It creates a tenant-scoped ledger and schedules a read for previously linked subscriptions that have no next check. The update can briefly lock those test renewal rows. Keep the invoice ledger on application rollback and forward-fix schema issues.
+
+In **Billing → Test payments → Subscription invoices**, administrators can page through recurring test invoices, including the first invoice and later periods. Dates use UTC. The worker reads [subscription history](https://paystack.com/docs/api/subscription/) and independently checks each linked [transaction](https://paystack.com/docs/api/transaction/) against the sandbox, customer, plan, amount and currency. Each provider invoice belongs to one checkout. A transaction can confirm only one invoice. Stored provider links allow rechecks when an older history entry omits its transaction ID. A payment without a verifiable link remains unverified. No row is matched by amount or date alone.
+
+Signed [invoice events](https://paystack.com/docs/payments/subscriptions/) prompt another read even after cancellation. A late invoice cannot restart a closed subscription. Scheduled checks can recover missed events on open subscriptions. Use **Check status** on the recurring checkout to request an earlier check, then **Refresh invoices** to read the ledger. A provider outage can delay verification.
+
+Select **Receipt** on a verified payment to download a plain-text simulation receipt. The API rechecks workspace, admin permissions and paid status, then audits the request. Reversed payments cannot issue new receipts. These files have no tax or commercial value. No test invoice changes workspace access.
+
 ### Private exports
 
 On plans with `reportExports`, open **Export report** under Results & analytics or the admin Audit log. Choose CSV, Excel or PDF, then **Create report**. Download from the same session within one hour of requesting the report. Learners can still download a released individual result as text on any plan.

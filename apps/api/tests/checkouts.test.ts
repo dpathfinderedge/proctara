@@ -10,6 +10,7 @@ import {
   requestCheckout,
   checkoutAction,
 } from "../src/billing/checkouts.js";
+import { listInvoices, invoiceReceipt } from "../src/billing/test-invoices.js";
 import { registerWebhook } from "../src/billing/webhook.js";
 import { reconcileCheckouts } from "../src/billing/reconcile.js";
 
@@ -286,6 +287,18 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
     send_sms: false,
   };
   let remote = "active";
+  const invoiceCode = "INV_" + randomUUID();
+  const paymentId = "18446744073709551555";
+  const period = {
+    period_start: "2027-01-27T12:00:00.000Z",
+    period_end: "2027-02-27T12:00:00.000Z",
+  };
+  let invoiceStatus = "pending";
+  let paymentState = "success";
+  let checkoutState = "success";
+  let invoicePrice = 10000;
+  let transactionPrice = 9900;
+  let delayed = false;
   let stops = 0;
   let starts = 0;
   let correctCustomer = false;
@@ -318,11 +331,41 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
         domain: "test",
         currency: "NGN",
         amount: 10000,
-        status: "success",
+        status: checkoutState,
         customer,
         plan: correctPlan ? plan.plan_code : plans.starter_annual,
       });
+    if (path === "/transaction/" + paymentId) {
+      if (delayed) throw Error("Timeout verifying payment");
+      return reply({
+        domain: "test",
+        id: paymentId,
+        amount: transactionPrice,
+        currency: "NGN",
+        customer,
+        reference: "renewal-test-" + transaction,
+        plan: { plan_code: plan.plan_code },
+        status: paymentState,
+        paid_at: "2027-01-27T12:02:00.000Z",
+      });
+    }
+    const invoice = {
+      invoice_code: invoiceCode,
+      domain: "test",
+      status: invoiceStatus,
+      amount: invoicePrice,
+      paid: invoiceStatus === "success",
+      ...period,
+    };
     const details = {
+      id: 8831,
+      invoices_history: [invoice],
+      most_recent_invoice: {
+        ...invoice,
+        customer: customerId,
+        subscription: 8831,
+        transaction: invoiceStatus === "success" ? paymentId : null,
+      },
       customer,
       domain: "test",
       subscription_code: subscriptionCode,
@@ -447,6 +490,24 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
       subscriptionCode,
       customerId: String(customerId),
     });
+    const history = () => listInvoices(db, admin, env, {});
+    const summary = async () => (await history()).items[0];
+    const first = await summary();
+    if (!first) throw Error("Missing pending invoice");
+    const receipt = () =>
+      db.$transaction((tx) => invoiceReceipt(tx, admin, env, first.id));
+    expect(first.state).toBe("pending");
+    expect(await listInvoices(db, other, env, {})).toEqual({
+      items: [],
+      next: null,
+    });
+    await expect(
+      listInvoices(db, other, env, { after: first.id }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      listInvoices(db, admin, env, { organizationId }),
+    ).rejects.toThrow();
+    await expect(receipt()).rejects.toMatchObject({ status: 403 });
     const panel = await listCheckouts(db, admin, env);
     expect(panel.recurringEnabled).toBe(true);
     expect(panel.items[0]?.renewal?.nextPaymentAt).toBe(
@@ -463,7 +524,9 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
         event,
         data: {
           domain,
-          id: transaction,
+          ...(event.startsWith("invoice.")
+            ? { invoice_code: invoiceCode }
+            : { id: transaction }),
           subscription: { subscription_code: subscriptionCode },
           subscription_code: subscriptionCode,
           status: "cancelled",
@@ -484,8 +547,14 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
     await notify("invoice.payment_failed").expect(200);
     expect(await db.testPaymentEvent.count({ where })).toBe(1);
     expect((await renewal()).state).toBe("active");
+    expect((await summary())?.state).toBe("pending");
     remote = "attention";
+    invoiceStatus = "attention";
     await run();
+    expect((await summary())?.state).toBe("attention");
+    invoiceStatus = "pending";
+    await refresh();
+    expect((await summary())?.state).toBe("attention");
     expect((await renewal()).state).toBe("attention");
     const stop = () =>
       db.$transaction((tx) => checkoutAction(tx, admin, env, row.id, "stop"));
@@ -499,6 +568,9 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
       data: { requireAdminMfa: true },
     });
     await run();
+    await expect(history()).rejects.toMatchObject({
+      code: "SECOND_FACTOR_REQUIRED",
+    });
     expect(stops).toBe(0);
     expect((await renewal()).stopSessionId).toBeNull();
     await db.organization.update({
@@ -534,6 +606,96 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
     await notify("subscription.create").expect(200);
     await run();
     expect(await renewal()).toMatchObject({ state: "cancelled", dueAt: null });
+    // An invoice notification can arrive after cancellation. It can wake the
+    // worker but its claimed state is never applied directly.
+    invoiceStatus = "success";
+    delayed = true;
+    await notify("invoice.update").expect(200);
+    await notify("invoice.update").expect(200);
+    await run();
+    expect((await renewal()).state).toBe("cancelled");
+    expect((await renewal()).dueAt).not.toBeNull();
+    expect((await summary())?.state).toBe("attention");
+    delayed = false;
+    invoicePrice = 10500;
+    await refresh();
+    expect((await summary())?.state).toBe("attention");
+    invoicePrice = 10000;
+    await refresh();
+    expect((await summary())?.state).toBe("unverified");
+    await expect(receipt()).rejects.toMatchObject({ status: 403 });
+    transactionPrice = 10000;
+    await refresh();
+    await refresh();
+    expect(await receipt()).toMatchObject({
+      state: "paid",
+      amountMinor: 10000,
+      id: first.id,
+      reference: row.reference,
+      paidAt: "2027-01-27T12:02:00.000Z",
+    });
+    expect((await history()).items).toHaveLength(1);
+    for (const hidden of [paymentId, invoiceCode, subscriptionCode, secret])
+      expect(JSON.stringify(await history())).not.toContain(hidden);
+    await expect(
+      invoiceReceipt(db, other, env, first.id),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(
+      await db.auditEvent.count({
+        where: { organizationId, action: "invoice.paid", targetId: first.id },
+      }),
+    ).toBe(1);
+    paymentState = "reversed";
+    await refresh();
+    await expect(receipt()).rejects.toMatchObject({ status: 403 });
+    paymentState = "success";
+    await refresh();
+    expect(await summary()).toMatchObject({
+      id: first.id,
+      state: "reversed",
+      paidAt: null,
+    });
+    expect((await renewal()).state).toBe("cancelled");
+    const original = await db.testInvoice.create({
+      data: {
+        organizationId,
+        checkoutId: row.id,
+        invoiceCode: "INV_" + randomUUID(),
+        state: "paid",
+        providerId: String(transaction),
+        paidAt: new Date("2026-12-27T12:00:00.000Z"),
+        periodStart: new Date("2026-12-27T12:00:00.000Z"),
+        periodEnd: new Date(period.period_start),
+      },
+    });
+    await expect(
+      invoiceReceipt(db, admin, env, original.id),
+    ).resolves.toMatchObject({ state: "paid" });
+    checkoutState = "reversed";
+    await check();
+    await expect(
+      invoiceReceipt(db, admin, env, original.id),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(
+      await db.testInvoice.findUniqueOrThrow({ where: { id: original.id } }),
+    ).toMatchObject({ state: "reversed", paidAt: null });
+    await db.testInvoice.createMany({
+      data: Array.from({ length: 9 }, () => ({
+        organizationId,
+        checkoutId: row.id,
+        invoiceCode: "INV_" + randomUUID(),
+        state: "pending" as const,
+        periodStart: new Date(period.period_start),
+        periodEnd: new Date(period.period_end),
+      })),
+    });
+    const page = await history();
+    expect(page.items).toHaveLength(10);
+    const more = await listInvoices(db, admin, env, { after: page.next });
+    expect(more.next).toBeNull();
+    expect(new Set([...page.items, ...more.items].map((i) => i.id)).size).toBe(
+      11,
+    );
     expect(
       (await db.organization.findUniqueOrThrow({ where: org })).planId,
     ).toBe("free");

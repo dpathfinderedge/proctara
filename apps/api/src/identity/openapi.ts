@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  testReceipt,
+  testInvoicePage,
   checkoutList,
   checkoutLink,
   checkoutRequest,
@@ -456,6 +458,18 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     id,
   ],
   [
+    "organization/test-invoices",
+    "get",
+    "Read ten recurring test invoices as admin, newest periods first",
+    testInvoicePage,
+  ],
+  [
+    "organization/test-invoices/{id}/receipt",
+    "get",
+    "Fetch a verified paid test receipt as admin",
+    testReceipt,
+  ],
+  [
     "organization/test-checkouts",
     "get",
     "Read the test amount and up to ten payments with open recurring tests first as admin",
@@ -852,7 +866,13 @@ for (const [path, method, summary, output, input] of routes) {
     });
   if (
     method === "get" &&
-    ["me", "invitations", "members", "notices"].includes(path)
+    [
+      "me",
+      "invitations",
+      "members",
+      "notices",
+      "organization/test-invoices",
+    ].includes(path)
   )
     parameters.push({
       name: "after",
