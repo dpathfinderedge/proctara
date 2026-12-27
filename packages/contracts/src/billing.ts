@@ -26,6 +26,7 @@ export const billingPlan = z.strictObject({
   limits: z
     .strictObject({
       members: count.nullable(),
+      concurrentAttempts: count.nullable(),
       assessments: count.nullable(),
       questions: count.nullable(),
       cohorts: count.nullable(),
@@ -50,6 +51,7 @@ export const billingOverview = z.strictObject({
   current: billingPlan.extend(terms.shape),
   usage: z.strictObject({
     members: count,
+    concurrentAttempts: count,
     assessments: count,
     questions: count,
     cohorts: count,
@@ -67,5 +69,16 @@ export const billingOverview = z.strictObject({
       }),
     )
     .max(10),
+  affectedAssignments: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        security: z.enum(["browser", "webcam"]),
+        startsAt: z.iso.datetime(),
+        endsAt: z.iso.datetime(),
+      }),
+    )
+    .max(5),
+  moreAffected: z.boolean(),
   asOf: z.iso.datetime(),
 });

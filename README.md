@@ -281,6 +281,14 @@ Free is permanent and needs no card. Starter, Professional and Enterprise are pr
 
 Apply `20261226000200_billing_catalog` with `pnpm db:deploy` before updating the API. The transaction adds catalog metadata, inserts three proposed plans and records one baseline per existing organization. Allow a migration window for organization and plan table locks. The baseline records the observed plan without inferring any prior start date or payment. New organizations and changes to plan, subscription state, price or period end append a subscription record in the same transaction. Existing non-catalog assignments remain manual. An expired contract uses Free. No existing plan assignments or quotas change. Roll back the application first and preserve the append-only records for a forward fix.
 
+#### Access deadlines and exam capacity
+
+Deploy `20261227000100_subscription_admission` before upgrading the API and worker. This adds nullable per-plan capacity, an expiry notification queue and indexes for deadlines and active attempts. Index creation can briefly block writes on large tables. Schedule a migration window. For rollback, pause the new worker, keep the additive schema and history and forward-fix enforcement before reopening timed plans.
+
+A non-null `periodEnd` is the last boundary for a recorded trial, active term, past-due grace period or scheduled cancellation. At that UTC instant new requests use Free unless a later term has been recorded. Untimed manual arrangements and permanent Free remain unchanged. No trial length, renewal or grace period is inferred. The worker reconciles elapsed terms every 30 seconds, appending history, an audit entry and a durable notification for current admins. The mail worker revalidates membership and the expiry before delivery. Billing identifies up to five affected proctored assignment windows without exposing learner details or question content.
+
+`Plan.concurrentAttemptLimit` is an optional simultaneous limit shared across the organization. Existing plans have no cap by default. A place is in use until submission, finalization or deadline, whichever happens first. A retry of an existing attempt uses the same place. Reducing the cap or losing a plan only restricts new admissions. Admitted exams keep their security configuration and storage allowance.
+
 #### Test payments
 
 Apply `20261226000300_paystack_test_checkouts` via `pnpm db:deploy` on the development branch before enabling the worker. It adds two tables and a unique index on the plan catalog. Allow for a brief catalog lock. Leave the ledger in place when rolling back the application and forward-fix schema issues.

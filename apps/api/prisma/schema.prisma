@@ -129,7 +129,16 @@ model PlanPrice {
   @@unique([planId,cadence,effectiveAt])
 }
 
+model SubscriptionDispatch {
+  changeId BigInt @id
+  change SubscriptionChange @relation(fields:[changeId],references:[id],onUpdate:Restrict,onDelete:Restrict)
+  afterMember String?
+  dueAt DateTime @default(now())
+  @@index([dueAt,changeId])
+}
+
 model SubscriptionChange {
+  dispatch SubscriptionDispatch?
   id BigInt @id @default(autoincrement())
   organizationId String
   organization Organization @relation(fields:[organizationId],references:[id],onUpdate:Restrict,onDelete:Restrict)
@@ -154,6 +163,7 @@ model Plan {
   bankLimit Int?
   bankImports Boolean @default(false)
   assessmentLimit Int?
+  concurrentAttemptLimit Int?
   memberLimit Int?
   cohortLimit Int?
   storageLimitBytes BigInt?
@@ -239,6 +249,7 @@ model Organization {
   cohorts Cohort[]
   assets PrivateAsset[]
   @@unique([createdBy, registrationKey])
+  @@index([periodEnd,id])
 }
 
 model ReportExport {
@@ -602,6 +613,7 @@ model ExamAttempt {
   @@index([receiptDueAt,id])
   @@unique([assignmentId,membershipId,number])
   @@index([finishedAt,deadline])
+  @@index([organizationId,finishedAt,deadline])
 }
 
 model BrowserSignal {

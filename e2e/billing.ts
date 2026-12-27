@@ -14,6 +14,9 @@ export async function checkBilling(page: Page, info: TestInfo) {
     await expect(
       billing.getByRole("link", { name: "Billing", exact: true }).first(),
     ).toBeVisible();
+    await expect(
+      billing.getByText("Exams in progress", { exact: true }),
+    ).toBeVisible();
     const compare = billing.getByRole("link", {
       name: "Compare plans",
       exact: true,
@@ -114,7 +117,39 @@ async function sandboxPreview(page: Page, info: TestInfo) {
       json: { data: { amountMinor: 10000, items: created ? [item] : [] } },
     });
   });
+  await page.route("**/api/v1/identity/organization/billing", async (route) => {
+    const response = await route.fetch();
+    const { data } = await response.json();
+    const periodEnd = new Date(Date.now() + 3600000).toISOString();
+    await route.fulfill({
+      response,
+      json: {
+        data: {
+          ...data,
+          current: {
+            ...data.current,
+            tier: "professional",
+            state: "trial",
+            periodEnd,
+          },
+          affectedAssignments: [
+            {
+              id: "42aa8ea7-b76b-4460-bc69-ef097a9d1e39",
+              security: "browser",
+              startsAt: periodEnd,
+              endsAt: new Date(Date.now() + 7200000).toISOString(),
+            },
+          ],
+        },
+      },
+    });
+  });
   await page.goto("/workspace/billing?reference=untrusted");
+  const impact = page.getByRole("region", {
+    name: "Proctored exams to review",
+  });
+  await expect(impact.getByText(/Browser ·/)).toBeVisible();
+  await expect(impact).toContainText("Exams already in progress can continue.");
   const region = page.getByRole("region", { name: "Test payments" });
   await expect(region.getByText("No test payments yet.")).toBeVisible();
   await region.getByLabel("Test plan").selectOption("professional");
@@ -144,6 +179,9 @@ async function sandboxPreview(page: Page, info: TestInfo) {
           ),
         )
         .toBe(true);
+      await impact.screenshot({
+        path: info.outputPath("expiry-" + theme + width + ".png"),
+      });
       await region.locator("..").screenshot({
         path: info.outputPath("sandbox-" + theme + width + ".png"),
       });
