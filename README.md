@@ -310,6 +310,10 @@ To enable the optional checkbox, set `PAYSTACK_TEST_PLANS` as shown in `.env.exa
 
 Select **Simulate recurring payments** before starting a test. Only one new recurring test can be in progress per organization. After a confirmed payment, Proctara looks up the [subscription](https://paystack.com/docs/payments/subscriptions/) by the verified synthetic customer and matches the plan, price, interval and currency. Signed invoice and subscription notifications for matched subscriptions trigger independent checks. The worker also polls open subscriptions hourly.
 
+If a signed `subscription.create` arrives before the subscription is linked, Proctara matches the checkout-specific test email and plan details. A match schedules verification of the original payment or, if its customer is already verified, another subscription lookup. Repeated deliveries schedule only one check. The webhook cannot confirm a payment, attach a subscription or grant access.
+
+For active subscriptions the worker also schedules a read at Paystack’s next payment time if it falls before the hourly check. If Paystack still shows that time as overdue, the worker can check again after 1, 2, 4 and 8 minutes within the first hour. These are status checks only. A scheduled date cannot generate a charge, receipt or renewal notice.
+
 Choose **Stop renewal** and **Confirm stop** to request cancellation. The worker checks admin access again, uses a transient provider token and [reads the subscription back](https://paystack.com/docs/api/subscription/). Wait for **Renewal stopped**, **Subscription cancelled** or **Subscription complete**. After a timeout the worker reads back the state before allowing a new stop request. If the subscription still shows active after two minutes, check its status before retrying. No test changes organization access.
 
 #### Subscription invoices and test receipts

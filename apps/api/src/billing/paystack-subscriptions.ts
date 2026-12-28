@@ -4,7 +4,10 @@ import type { Environment } from "../config.js";
 import type { TestCheckout, TestRenewal } from "../generated/prisma/client.js";
 import { customer, paystackRequest, transactionId } from "./paystack.js";
 
-function planIdentity(row: TestCheckout, code: string) {
+export function planIdentity(
+  row: Pick<TestCheckout, "currency" | "amountMinor" | "cadence">,
+  code: string,
+) {
   return z.object({
     plan_code: z.literal(code),
     currency: z.literal(row.currency),
@@ -39,7 +42,7 @@ export async function checkTestPlan(
     .safeParse(response).success;
 }
 
-const subscriptionCode = z.string().regex(/^SUB_[A-Za-z0-9_-]{4,100}$/);
+export const subscriptionCode = z.string().regex(/^SUB_[A-Za-z0-9_-]{4,100}$/);
 const statuses = {
   active: "active",
   attention: "attention",
