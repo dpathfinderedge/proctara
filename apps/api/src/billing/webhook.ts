@@ -5,6 +5,8 @@ import { checkoutStatus } from "@proctara/contracts";
 import type { Environment } from "../config.js";
 import type { Tx } from "../identity/tenancy.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
+import { IdentityError } from "../identity/errors.js";
+import { logger } from "../logger.js";
 import { parseProviderJson, testKey, transactionId } from "./paystack.js";
 import { planIdentity, subscriptionCode } from "./paystack-subscriptions.js";
 
@@ -122,6 +124,57 @@ const renewalCharge = z.object({
   }),
 });
 
+const transientCode = z.enum([
+  "P1001",
+  "P1002",
+  "P1017",
+  "P2024",
+  "P2034",
+  "40001",
+  "40P01",
+  "ECONNRESET",
+  "ETIMEDOUT",
+]);
+
+function persistenceFailure(error: unknown) {
+  if (error instanceof Error && error.message === "Query read timeout")
+    return "query_timeout";
+  const code = transientCode.safeParse(
+    error && typeof error === "object" && "code" in error
+      ? error.code
+      : undefined,
+  );
+  return code.success ? code.data : "unexpected";
+}
+
+async function persistSignal(
+  db: PrismaClient,
+  event: "charge.success" | z.infer<typeof subscriptionEvent>["event"],
+  write: (tx: Tx) => Promise<void>,
+) {
+  // The unique event and worker schedule commit together. Even if the
+  // connection dropped after commit, replay cannot schedule the signal twice.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await db.$transaction(write);
+    } catch (error) {
+      const reason = persistenceFailure(error);
+      const diagnostic = { event, reason, attempt };
+      if (attempt === 1 && reason !== "unexpected") {
+        logger.warn(diagnostic, "Retrying Paystack test webhook persistence");
+        continue;
+      }
+      // Never forward provider bytes or driver messages into logs or responses.
+      logger.error(diagnostic, "Paystack test webhook persistence failed");
+      throw new IdentityError(
+        reason === "unexpected" ? 500 : 503,
+        "WEBHOOK_UNAVAILABLE",
+        "Payment notification could not be recorded.",
+      );
+    }
+  }
+}
+
 async function recordSignal(
   tx: Tx,
   checkoutId: string,
@@ -175,7 +228,7 @@ async function signalCharge(
   data: z.infer<typeof renewalCharge>["data"],
 ) {
   if (data.reference === data.customer.reference) return;
-  await db.$transaction(async (tx) => {
+  await persistSignal(db, "charge.success", async (tx) => {
     const row = await tx.testCheckout.findUnique({
       where: {
         reference: data.customer.reference,
@@ -238,7 +291,7 @@ async function signalSubscription(db: PrismaClient, event: unknown) {
   const isInvoice = kind.startsWith("invoice.");
   const providerId = isInvoice ? (data.invoice_code ?? data.id) : data.id;
   if (!code || !providerId) return;
-  await db.$transaction(async (tx) => {
+  await persistSignal(db, kind, async (tx) => {
     const renewal = await tx.testRenewal.findUnique({
       where: { subscriptionCode: code },
       select: { checkoutId: true },
@@ -282,7 +335,7 @@ export function registerWebhook(
         const { event: kind, data } = parsed.data;
         // An authenticated event is a reconciliation signal only. The provider
         // lookup must independently match the immutable local checkout.
-        await db.$transaction(async (tx) => {
+        await persistSignal(db, kind, async (tx) => {
           const row = await tx.testCheckout.findUnique({
             where: { reference: data.reference },
             select: { id: true },
