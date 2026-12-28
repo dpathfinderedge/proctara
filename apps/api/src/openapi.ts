@@ -30,6 +30,8 @@ export const openApi = {
           400: { description: "Invalid JSON" },
           401: { description: "Invalid signature" },
           404: { description: "Test payments disabled" },
+          500: response("Notification persistence failed", errorResponse),
+          503: response("Transient storage failure after retry", errorResponse),
         },
       },
     },

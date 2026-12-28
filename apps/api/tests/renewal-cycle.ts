@@ -10,6 +10,8 @@ import { invoiceReceipt } from "../src/billing/test-invoices.js";
 import { registerWebhook } from "../src/billing/webhook.js";
 import { reconcileRenewals } from "../src/billing/test-renewals.js";
 import { dispatchInvoiceNotices } from "../src/billing/invoice-notices.js";
+import { createApp } from "../src/app.js";
+import { checkFailedDelivery } from "./failed-delivery.js";
 
 export async function checkRenewalCycle(
   db: PrismaClient,
@@ -85,6 +87,7 @@ export async function checkRenewalCycle(
     failed = invoice(1, null),
     final = invoice(2, later);
   const history = [initial];
+  let latest: object | undefined;
   let remote = "active";
   let scheduled = new Date(Date.now() + 600000);
   let laterAmount = 9900;
@@ -107,7 +110,7 @@ export async function checkRenewalCycle(
         status: remote,
         next_payment_date: scheduled.toISOString(),
         invoices_history: history,
-        most_recent_invoice: history.at(-1),
+        most_recent_invoice: latest ?? history.at(-1),
       });
     if (path === "/transaction/" + original)
       return ok({
@@ -133,7 +136,7 @@ export async function checkRenewalCycle(
   vi.stubGlobal("fetch", reads);
   const api = express.Router();
   registerWebhook(api, db, env);
-  const app = express().use(api);
+  const app = createApp(env.WEB_ORIGIN, async () => {}, api);
   const send = (event: string, data: object, age = 0) => {
     const raw = JSON.stringify({ event, data });
     const time = Math.floor(Date.now() / 1000) - age;
@@ -197,13 +200,69 @@ export async function checkRenewalCycle(
   await checkSchedule(0, 3600000);
   expect(await db.testInvoice.count({ where })).toBe(1);
   expect(await noticeCount("paid")).toBe(0);
+  const failure = () =>
+    send("invoice.payment_failed", {
+      ...failed,
+      subscription: { subscription_code },
+    });
+  await checkFailedDelivery(db, checkout.id, failure);
+  await run();
+  // A signed failure can race ahead of Paystack's invoice history.
+  expect((await renewal()).failures).toBe(1);
+  expect(await noticeCount("attention")).toBe(0);
+  expect(await db.testInvoice.count({ where })).toBe(1);
   history.push(failed);
   remote = "attention";
-  await send("invoice.payment_failed", {
+  scheduled = new Date(Date.now() + 600000);
+  await retry();
+  expect(await renewal()).toMatchObject({
+    state: "attention",
+    failures: 0,
+    dueAt: scheduled,
+  });
+  const declined = await db.testInvoice.findUniqueOrThrow({
+    where: { invoiceCode: failed.invoice_code },
+  });
+  expect(declined).toMatchObject({
+    state: "attention",
+    providerId: null,
+    paidAt: null,
+  });
+  await expect(
+    invoiceReceipt(db, admin, env, declined.id),
+  ).rejects.toMatchObject({ status: 403 });
+  await failure().expect(200);
+  expect((await renewal()).dueAt).toEqual(scheduled);
+  // Paystack's attention example includes a numeric paid flag and a
+  // transaction. Neither is sufficient evidence for a receipt.
+  const attention = {
     ...failed,
-    subscription: { subscription_code },
-  }).expect(200);
-  await run();
+    status: "attention",
+    transaction: String(randomInt(3000000000, 4000000000)),
+    paid: 1,
+  };
+  latest = attention;
+  await retry();
+  latest = undefined;
+  expect(
+    reads.mock.calls.some(([path]) =>
+      path.endsWith("/transaction/" + attention.transaction),
+    ),
+  ).toBe(false);
+  expect(
+    await db.auditEvent.count({
+      where: {
+        organizationId,
+        targetId: declined.id,
+        action: "invoice.attention",
+      },
+    }),
+  ).toBe(1);
+  expect(
+    await db.testInvoice.findUniqueOrThrow({ where: { id: declined.id } }),
+  ).toMatchObject({ state: "attention", providerId: null, paidAt: null });
+  scheduled = new Date(Date.now() - 30000);
+  await checkSchedule(1, 60000);
   expect(await noticeCount("attention")).toBe(1);
   remote = "complete";
   await send("subscription.disable", {

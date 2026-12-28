@@ -151,8 +151,12 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
   // The scheduled debit may pass before Paystack posts the invoice. Bound
   // quick reads to the first hour so a stale date cannot restart the burst.
   const now = Date.now();
+  // A failed collection leaves the subscription eligible for the next
+  // scheduled payment. Only Paystack initiates that debit.
   const scheduled =
-    state === "active" && !stopSessionId ? nextPaymentAt?.getTime() : undefined;
+    (state === "active" || state === "attention") && !stopSessionId
+      ? nextPaymentAt?.getTime()
+      : undefined;
   const awaitingCollection =
     scheduled !== undefined &&
     scheduled <= now &&
