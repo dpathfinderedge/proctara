@@ -28,7 +28,11 @@ export function activeAttempts(tx: Tx, organizationId: string, at: Date) {
   });
 }
 
-export async function admitAttempt(tx: Tx, org: Assigned) {
+export async function admitAttempt(tx: Tx, organizationId: string) {
+  const org = await tx.organization.findUniqueOrThrow({
+    where: { id: organizationId },
+    include: { plan: true },
+  });
   // The organization share lock orders plan changes. Only capped starts
   // contend with each other. Recheck the term after any wait for a place.
   const now = new Date();

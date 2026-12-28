@@ -48,8 +48,11 @@ export async function concurrentExams(
     const run = (
       l: (typeof learners)[number],
       action: "start" | "save" | "read" | "submit",
-    ) =>
-      db.$transaction(async (tx) => {
+      waits?: number[],
+    ) => {
+      const requested = performance.now();
+      return db.$transaction(async (tx) => {
+        waits?.push(performance.now() - requested);
         const actor = await principal(tx, l.sessionId);
         const scope = { clientId: l.clientId, expectedUserId: l.id, number: 1 };
         if (action === "save")
@@ -68,6 +71,7 @@ export async function concurrentExams(
           });
         return exam(tx, actor, assignmentId, { ...scope, action, revision: 0 });
       });
+    };
     try {
       for (const action of ["start", "save", "read", "submit"] as const) {
         const start = performance.now();
@@ -80,7 +84,18 @@ export async function concurrentExams(
             expect(before.counts.active).toBe(
               action === "start" ? 1 : learners.length + 1,
             );
-            const results = await all(learners.map((l) => run(l, action)));
+            const waits: number[] = [];
+            const results = await all(
+              learners.map((l) => run(l, action, waits)),
+            ).finally(() => {
+              console.log(
+                "Exam transactions acquired",
+                action,
+                waits.length,
+                "max wait ms",
+                Math.round(Math.max(0, ...waits)),
+              );
+            });
             const after = await read();
             expect(after.counts).toEqual(before.counts);
             expect(after.items).toEqual(before.items);

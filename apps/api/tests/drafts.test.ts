@@ -1134,7 +1134,44 @@ test("drafts serialize quota, ownership and stale edits across membership change
     await expect(runExam(candidate, second.actor)).rejects.toMatchObject({
       code: "ACCESS_DENIED",
     });
+    await expect(
+      runExam(candidate, {
+        ...learner.actor,
+        activeOrganizationId: foreign.id,
+      }),
+    ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     const [a, b] = await Promise.all([runExam(candidate), runExam(candidate)]);
+    // Each denied read rolls its fixture change back. An existing session and
+    // matching client ID cannot override membership or recipient revocation.
+    for (const change of ["inactive", "role", "withdrawn"] as const) {
+      await expect(
+        db.$transaction(async (tx) => {
+          if (change === "withdrawn") {
+            await tx.assignmentRecipient.update({
+              where: {
+                assignmentId_membershipId: {
+                  assignmentId: open.id,
+                  membershipId: learner.id,
+                },
+              },
+              data: { removedAt: new Date() },
+            });
+          } else {
+            await tx.membership.update({
+              where: { id: learner.id },
+              data:
+                change === "inactive"
+                  ? { active: false }
+                  : { role: "instructor" },
+            });
+          }
+          return exam(tx, learner.actor, open.id, {
+            ...candidate,
+            action: "read",
+          });
+        }),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    }
     expect((await overview(learner.actor)).schedule).toContainEqual(
       expect.objectContaining({ id: open.id, state: "running" }),
     );
@@ -1997,6 +2034,22 @@ test("drafts serialize quota, ownership and stale edits across membership change
     });
     const finalTry = await runExam({ ...candidate, number: 2 });
     expect(finalTry.id).not.toBe(a.id);
+    // A delayed retry of the first submission cannot submit or expose the retake.
+    await expect(runExam(submit)).resolves.toMatchObject({
+      state: "submitted",
+      id: a.id,
+      number: 1,
+      outcome: "manual",
+    });
+    await expect(
+      runExam({ ...candidate, action: "read", number: 2 }),
+    ).resolves.toMatchObject({
+      state: "active",
+      id: finalTry.id,
+      number: 2,
+      revision: 0,
+      answer: [],
+    });
     expect(await snapshot()).toMatchObject({ number: 2, answered: 0 });
     await monitoring(false);
     await expect(watch()).rejects.toMatchObject({ code: "ACCESS_DENIED" });

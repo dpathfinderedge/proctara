@@ -40,24 +40,16 @@ export function sessionQuery(
   { after, filter = "all" }: z.infer<typeof monitorQuery>,
   limit: number,
 ) {
+  // Compute flags once for the latest attempts. Without materialization a
+  // stale row estimate can trigger a full signal scan for every recipient.
   return Prisma.sql`
-WITH sessions AS (
- SELECT r."membershipId" AS id,
+WITH roster AS (
+ SELECT r."membershipId" AS id, a.id AS "attemptId",
  CASE WHEN a.id IS NULL THEN 'waiting'
       WHEN a."finishedAt" IS NOT NULL THEN 'submitted'
       WHEN a.deadline <= ${now} THEN 'finalizing'
       ELSE 'active' END AS state,
- COALESCE(a."finishedAt" IS NULL AND a.deadline > ${now} AND a."lastContactAt" < ${new Date(+now - 45000)}, false) AS uncertain,
- EXISTS (
-   SELECT 1 FROM "BrowserSignal" s
-   LEFT JOIN LATERAL (
-     SELECT decision FROM "SignalReview"
-     WHERE "organizationId"=r."organizationId" AND "signalId"=s.id
-     ORDER BY revision DESC LIMIT 1
-   ) review ON true
-   WHERE s."organizationId"=r."organizationId" AND s."attemptId"=a.id
-   AND (review.decision='followUp' OR (review.decision IS NULL AND s.kind <> 'snapshot'))
- ) AS flagged
+ COALESCE(a."finishedAt" IS NULL AND a.deadline > ${now} AND a."lastContactAt" < ${new Date(+now - 45000)}, false) AS uncertain
  FROM "AssignmentRecipient" r
  LEFT JOIN LATERAL (
    SELECT id,deadline,"finishedAt","lastContactAt" FROM "ExamAttempt"
@@ -65,6 +57,20 @@ WITH sessions AS (
    ORDER BY number DESC LIMIT 1
  ) a ON true
  WHERE r."organizationId"=${organizationId} AND r."assignmentId"=${assignmentId} AND r."removedAt" IS NULL
+), flagged_attempts AS MATERIALIZED (
+ SELECT DISTINCT s."attemptId"
+ FROM "BrowserSignal" s
+ LEFT JOIN LATERAL (
+   SELECT decision FROM "SignalReview"
+   WHERE "organizationId"=s."organizationId" AND "signalId"=s.id
+   ORDER BY revision DESC LIMIT 1
+ ) review ON true
+ WHERE s."organizationId"=${organizationId}
+   AND s."attemptId" IN (SELECT "attemptId" FROM roster WHERE "attemptId" IS NOT NULL)
+   AND (review.decision='followUp' OR (review.decision IS NULL AND s.kind <> 'snapshot'))
+), sessions AS (
+ SELECT r.id,r.state,r.uncertain, f."attemptId" IS NOT NULL AS flagged
+ FROM roster r LEFT JOIN flagged_attempts f ON f."attemptId"=r."attemptId"
 ), selected AS (
  SELECT id,flagged AS "needsReview",uncertain FROM sessions
  WHERE id > ${after ?? ""} AND (
