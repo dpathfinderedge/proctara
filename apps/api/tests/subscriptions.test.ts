@@ -156,12 +156,13 @@ test("concurrent admissions, term expiry, renewals and durable admin notificatio
       userId: string,
       action: "start" | "resume" | "submit" = "start",
       revision = 0,
+      number = 1,
     ) =>
       db.$transaction(async (tx) =>
         exam(tx, await principal(tx, userId), assignmentId, {
           expectedUserId: userId,
           clientId: userId,
-          number: 1,
+          number,
           action,
           revision,
           confirmedControls: controls,
@@ -260,6 +261,67 @@ test("concurrent admissions, term expiry, renewals and durable admin notificatio
     await dispatchExpiry(db, env, stale.id);
     expect(await db.notice.count({ where: { userId: adminId } })).toBe(1);
     expect((await overview()).current.price?.amountMinor).toBe("10000");
+
+    // Lower the cap below current usage, then move this synthetic workspace
+    // to permanent Free. A new monitored start must respect both changes.
+    const active = await run(waiting);
+    if (active.state !== "active") throw Error("Missing admitted attempt");
+    await db.plan.update({
+      where: { id: plan.id },
+      data: { concurrentAttemptLimit: 0, storageLimitBytes: 0n },
+    });
+    await expect(run(admitted, "start", 0, 2)).rejects.toMatchObject({
+      code: "ATTEMPT_CAPACITY",
+    });
+    const resumed = await run(waiting, "resume");
+    expect(resumed).toMatchObject({
+      state: "active",
+      id: active.id,
+      deadline: active.deadline,
+    });
+    if (resumed.state !== "active") throw Error("Resume failed");
+    await db.organization.update({
+      where,
+      data: {
+        planId: "free",
+        subscriptionState: null,
+        priceId: null,
+        periodEnd: null,
+      },
+    });
+    await expect(run(admitted, "start", 0, 2)).rejects.toMatchObject({
+      code: "EXAM_CONFLICT",
+    });
+    const saved = await db.$transaction(async (tx) =>
+      exam(tx, await principal(tx, waiting), assignmentId, {
+        expectedUserId: waiting,
+        clientId: waiting,
+        number: 1,
+        action: "save",
+        revision: resumed.revision,
+        answer: "Retained answer",
+        position: 0,
+      }),
+    );
+    expect(saved).toMatchObject({
+      state: "active",
+      id: active.id,
+      deadline: active.deadline,
+      answer: "Retained answer",
+    });
+    await expect(
+      run(waiting, "submit", resumed.revision + 1),
+    ).resolves.toMatchObject({
+      state: "submitted",
+      id: active.id,
+    });
+    expect(
+      await db.examAttempt.findUniqueOrThrow({ where: { id: active.id } }),
+    ).toMatchObject({
+      admissionStorageLimitBytes: 12345n,
+      answers: { "0": "Retained answer" },
+    });
+    expect((await overview()).usage.concurrentAttempts).toBe(0);
   } finally {
     await deps.close();
   }

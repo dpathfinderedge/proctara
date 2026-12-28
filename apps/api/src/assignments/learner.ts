@@ -1,3 +1,8 @@
+import type {
+  AssessmentVersion,
+  Assignment,
+  ExamAttempt,
+} from "../generated/prisma/client.js";
 import type { Environment } from "../config.js";
 import type { z } from "zod";
 import {
@@ -7,21 +12,13 @@ import {
   learnerInstructions,
   type myAssignmentsQuery,
 } from "@proctara/contracts";
-import {
-  readWorkspace,
-  workspace,
-  type Actor,
-  type Tx,
-} from "../identity/tenancy.js";
+import { workspace, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied } from "../identity/errors.js";
 import { finalize } from "./finalization.js";
 import { latest, timing } from "./service.js";
 
 export async function learnerScope(tx: Tx, actor: Actor) {
-  return learner(await workspace(tx, actor, actor.activeOrganizationId));
-}
-
-function learner(member: Awaited<ReturnType<typeof readWorkspace>>) {
+  const member = await workspace(tx, actor, actor.activeOrganizationId);
   if (member.role !== "learner" || member.removedAt) throw denied();
   return {
     organizationId: member.organizationId,
@@ -61,7 +58,7 @@ const selection = {
     },
   },
 } as const;
-type LearnerScope = ReturnType<typeof learner>;
+type LearnerScope = Awaited<ReturnType<typeof learnerScope>>;
 async function recipient(tx: Tx, scope: LearnerScope, id: string) {
   const row = await tx.assignmentRecipient.findFirst({
     where: { ...scope, assignmentId: id },
@@ -80,7 +77,7 @@ async function recipient(tx: Tx, scope: LearnerScope, id: string) {
     },
   });
   if (!row) throw denied();
-  return { ...row, scope };
+  return row;
 }
 type Saved = Awaited<ReturnType<typeof recipient>>;
 type Summary = Pick<Saved, "accommodations" | "attempts"> & {
@@ -89,25 +86,38 @@ type Summary = Pick<Saved, "accommodations" | "attempts"> & {
     "instructions" | "navigation" | "security" | "browserControls"
   >;
 };
-function overview(row: Summary, now: Date) {
-  const a = row.assignment;
-  const { title, durationMinutes } = draftSettings.parse(a.version.settings);
+type Schedule = Pick<
+  Assignment,
+  "startsAt" | "endsAt" | "attemptLimit" | "cancelledAt" | "closedAt"
+>;
+type Rules = Pick<Assignment, "security" | "navigation" | "browserControls">;
+type WindowAttempt = Pick<
+  ExamAttempt,
+  | "number"
+  | "finishedAt"
+  | "deadline"
+  | "revision"
+  | "captureIntervalSeconds"
+  | "retentionHours"
+>;
+
+function eligibility(
+  a: Schedule,
+  accommodation: Summary["accommodations"][number] | undefined,
+  last: WindowAttempt | undefined,
+  durationMinutes: number,
+  now: Date,
+) {
   const { deadline, extraMinutes } = timing(
-    row.accommodations[0],
+    accommodation,
     a.endsAt.toISOString(),
   );
-  const last = row.attempts[0];
   const active = last && !last.finishedAt && last.deadline > now;
-  return learnerAssignment.parse({
+  return {
     used: last?.number ?? 0,
     current: active
       ? { deadline: last.deadline.toISOString(), revision: last.revision }
       : null,
-    receipt: last?.finishedAt ? receipt(last) : null,
-    id: a.id,
-    title,
-    versionNumber: a.version.number,
-    startsAt: a.startsAt.toISOString(),
     deadline,
     durationMinutes: durationMinutes + extraMinutes,
     attemptLimit: a.attemptLimit,
@@ -118,16 +128,78 @@ function overview(row: Summary, now: Date) {
         : a.startsAt > now
           ? "upcoming"
           : "available",
+  };
+}
+
+function overview(row: Summary, now: Date) {
+  const a = row.assignment;
+  const { title, durationMinutes } = draftSettings.parse(a.version.settings);
+  const last = row.attempts[0];
+  return learnerAssignment.parse({
+    ...eligibility(a, row.accommodations[0], last, durationMinutes, now),
+    receipt: last?.finishedAt ? receipt(last) : null,
+    id: a.id,
+    title,
+    versionNumber: a.version.number,
+    startsAt: a.startsAt.toISOString(),
   });
 }
-export async function instructions(
-  tx: Tx,
-  actor: Actor,
-  id: string,
+
+const controls = learnerInstructions.pick({
+  security: true,
+  navigation: true,
+  browserControls: true,
+  capturePolicy: true,
+  cameraAlternative: true,
+});
+
+function policy(
+  a: Rules,
+  cameraAlternative: string | null,
+  last: WindowAttempt | undefined,
+  now: Date,
   env?: Environment,
 ) {
-  return scopedInstructions(tx, await learnerScope(tx, actor), id, env);
+  const capture =
+    a.security === "webcam" &&
+    cameraAlternative !== "approved" &&
+    cameraAlternative !== "requested" &&
+    env &&
+    ["development", "test"].includes(env.APP_ENV);
+  return controls.parse({
+    security:
+      a.security === "webcam" && cameraAlternative === "approved"
+        ? "browser"
+        : a.security,
+    navigation: a.navigation,
+    browserControls: a.browserControls,
+    ...(cameraAlternative ? { cameraAlternative } : {}),
+    ...(capture && env
+      ? {
+          capturePolicy:
+            last && !last.finishedAt && last.deadline > now
+              ? {
+                  intervalSeconds: last.captureIntervalSeconds,
+                  retentionHours: last.retentionHours,
+                }
+              : {
+                  intervalSeconds: env.WEBCAM_INTERVAL_SECONDS,
+                  retentionHours: env.EVIDENCE_RETENTION_HOURS,
+                },
+        }
+      : {}),
+  });
 }
+
+type Delivery = Schedule &
+  Rules &
+  Pick<AssessmentVersion, "draftId" | "settings" | "questions"> & {
+    membershipId: string;
+    cameraAlternative: string | null;
+    revision: number | null;
+    extraMinutes: number | null;
+    deadline: Date | null;
+  };
 
 export async function examContext(
   tx: Tx,
@@ -143,34 +215,74 @@ export async function examContext(
   // exclusive quota lock up front to avoid concurrent lock upgrades.
   if (access === "attempt")
     await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR SHARE`;
-  const member =
-    access === "storage"
-      ? await workspace(tx, actor, organizationId)
-      : await readWorkspace(tx, actor, organizationId);
-  const scope = learner(member);
-  const { membershipId } = scope;
-  // The recipient exists even before the first attempt. Lock it first so
-  // simultaneous starts cannot both observe an empty attempt history.
-  await tx.$queryRaw`SELECT "membershipId" FROM "AssignmentRecipient"
+  else
+    await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR UPDATE`;
+  // Check active learner membership after the workspace lock. The current
+  // plan is needed only when admitting a new attempt or reserving storage.
+  // Fetch the immutable version and latest accommodation with the recipient
+  // lock. Exam commands never need the full instructions or grading projection.
+  const [delivery] = await tx.$queryRaw<Delivery[]>`SELECT
+    r."membershipId", r."cameraAlternative", a."startsAt", a."endsAt", a."attemptLimit",
+    a."cancelledAt", a."closedAt", a.security, a.navigation, a."browserControls",
+    v."draftId", v.settings, v.questions, c.revision, c."extraMinutes", c.deadline
+    FROM "AssignmentRecipient" r
+    JOIN "Membership" m ON m."organizationId"=r."organizationId" AND m.id=r."membershipId"
+    JOIN "Assignment" a ON a."organizationId"=r."organizationId" AND a.id=r."assignmentId"
+    JOIN "AssessmentVersion" v ON v."organizationId"=a."organizationId" AND v.id=a."versionId"
+    LEFT JOIN LATERAL (
+      SELECT revision, "extraMinutes", deadline FROM "Accommodation"
+      WHERE "organizationId"=r."organizationId" AND "assignmentId"=r."assignmentId"
+        AND "membershipId"=r."membershipId"
+      ORDER BY revision DESC LIMIT 1
+    ) c ON true
+    WHERE r."organizationId"=${organizationId} AND r."assignmentId"=${assignmentId}
+      AND r."removedAt" IS NULL AND m."userId"=${actor.user.id}
+      AND m.active AND m.role='learner' AND m."removedAt" IS NULL
+    FOR UPDATE OF r`;
+  if (!delivery) throw denied();
+  const { membershipId } = delivery;
+  // A concurrent first start can commit while we wait for the recipient.
+  // Read the attempt in a fresh statement after the lock has been acquired.
+  const [last] = await tx.$queryRaw<ExamAttempt[]>`SELECT * FROM "ExamAttempt"
     WHERE "organizationId"=${organizationId} AND "assignmentId"=${assignmentId}
-    AND "membershipId"=${membershipId} AND "removedAt" IS NULL FOR UPDATE`;
-  await tx.$queryRaw`SELECT id FROM "ExamAttempt" WHERE "organizationId"=${organizationId}
-    AND "assignmentId"=${assignmentId} AND "membershipId"=${membershipId}
-    AND "finishedAt" IS NULL FOR UPDATE`;
+      AND "membershipId"=${membershipId}
+    ORDER BY number DESC LIMIT 1 FOR UPDATE`;
+  const { revision, extraMinutes, deadline } = delivery;
+  const accommodation =
+    revision !== null && extraMinutes !== null && deadline
+      ? { revision, extraMinutes, deadline }
+      : undefined;
+  const settings = draftSettings.parse(delivery.settings);
+  const now = new Date();
   return {
     organizationId,
     membershipId,
-    organization: member.organization,
-    info: await scopedInstructions(tx, scope, assignmentId, env),
+    last,
+    version: {
+      settings,
+      draftId: delivery.draftId,
+      questions: delivery.questions,
+    },
+    info: {
+      ...eligibility(
+        delivery,
+        accommodation,
+        last,
+        settings.durationMinutes,
+        now,
+      ),
+      ...policy(delivery, delivery.cameraAlternative, last, now, env),
+    },
   };
 }
 
-async function scopedInstructions(
+export async function instructions(
   tx: Tx,
-  scope: LearnerScope,
+  actor: Actor,
   id: string,
   env?: Environment,
 ) {
+  const scope = await learnerScope(tx, actor);
   let row = await recipient(tx, scope, id);
   const now = new Date();
   const latestAttempt = row.attempts[0];
@@ -180,7 +292,7 @@ async function scopedInstructions(
     !latestAttempt.finishedAt &&
     latestAttempt.deadline <= now
   ) {
-    const { membershipId, organizationId } = row.scope;
+    const { membershipId, organizationId } = scope;
     await finalize(
       tx,
       { kind: "expired", membershipId, organizationId, assignmentId: id },
@@ -188,39 +300,11 @@ async function scopedInstructions(
     );
     row = await recipient(tx, scope, id);
   }
-  const { instructions, navigation, security, version } = row.assignment;
+  const { instructions, version } = row.assignment;
   return learnerInstructions.parse({
     ...overview(row, now),
-    ...(security === "webcam" &&
-    row.cameraAlternative !== "approved" &&
-    row.cameraAlternative !== "requested" &&
-    env &&
-    ["development", "test"].includes(env.APP_ENV)
-      ? {
-          capturePolicy:
-            latestAttempt &&
-            !latestAttempt.finishedAt &&
-            latestAttempt.deadline > now
-              ? {
-                  intervalSeconds: latestAttempt.captureIntervalSeconds,
-                  retentionHours: latestAttempt.retentionHours,
-                }
-              : {
-                  intervalSeconds: env.WEBCAM_INTERVAL_SECONDS,
-                  retentionHours: env.EVIDENCE_RETENTION_HOURS,
-                },
-        }
-      : {}),
+    ...policy(row.assignment, row.cameraAlternative, latestAttempt, now, env),
     instructions,
-    navigation,
-    security:
-      security === "webcam" && row.cameraAlternative === "approved"
-        ? "browser"
-        : security,
-    ...(row.cameraAlternative
-      ? { cameraAlternative: row.cameraAlternative }
-      : {}),
-    browserControls: row.assignment.browserControls,
     assessmentInstructions: draftSettings.parse(version.settings).instructions,
     serverTime: now.toISOString(),
   });

@@ -10,12 +10,7 @@ import {
 } from "../identity/entitlements.js";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
-import {
-  draftSettings,
-  examAnswer,
-  examState,
-  type examCommand,
-} from "@proctara/contracts";
+import { examAnswer, examState, type examCommand } from "@proctara/contracts";
 import { fileLimits, publicationQuestions } from "../assessments/questions.js";
 import { audit, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
@@ -62,7 +57,7 @@ export async function exam(
   // A tab can outlive a change of account. Never resolve its attempt number
   // against a different learner, even when both were assigned this exam.
   if (input.expectedUserId !== actor.user.id) throw denied();
-  const { organizationId, membershipId, info, organization } =
+  const { organizationId, membershipId, info, last, version } =
     await examContext(
       tx,
       actor,
@@ -71,28 +66,36 @@ export async function exam(
       env,
     );
   const scope = { organizationId, membershipId, assignmentId };
-  const recorded = async (id: string) =>
-    receipt(
-      await tx.examAttempt.findUniqueOrThrow({
-        where: { id, ...scope },
-        select: {
-          id: true,
-          number: true,
-          outcome: true,
-          finishedAt: true,
-          gradingRequiredAt: true,
-          grade: { select: { finalizedAt: true, releasedAt: true } },
+  const recorded = async () => {
+    const submitted = await tx.examAttempt.findUnique({
+      where: {
+        organizationId,
+        assignmentId_membershipId_number: {
+          assignmentId,
+          membershipId,
+          number: input.number,
         },
-      }),
-    );
-  let row = await tx.examAttempt.findFirst({
-    where: { ...scope, number: input.number },
-  });
-  if (row?.finishedAt) return recorded(row.id);
-  if (row && row.deadline <= new Date()) {
-    await finalize(tx, { kind: "expired", ...scope });
-    return recorded(row.id);
-  }
+        finishedAt: { not: null },
+      },
+      select: {
+        id: true,
+        number: true,
+        outcome: true,
+        finishedAt: true,
+        gradingRequiredAt: true,
+        grade: { select: { finalizedAt: true, releasedAt: true } },
+      },
+    });
+    if (!submitted) conflict();
+    return receipt(submitted);
+  };
+  // A delayed replay may request the receipt of an earlier attempt while
+  // another attempt is active. Never apply that command to the newer row.
+  const expired = last && !last.finishedAt && last.deadline <= new Date();
+  if (expired) await finalize(tx, { kind: "expired", ...scope });
+  if (last && input.number < last.number) return recorded();
+  let row = last?.number === input.number ? last : null;
+  if (row && (expired || row.finishedAt)) return recorded();
   if (info.window !== "available") throw denied();
   const webcam = info.security === "webcam";
   if (webcam && (!info.capturePolicy || (row && !row.evidenceEnabled)))
@@ -132,14 +135,8 @@ export async function exam(
     if (row.evidenceEnabled) throw denied();
     conflict("Another window controls this attempt. Resume from instructions.");
   }
-  const { version } = await tx.assignment.findUniqueOrThrow({
-    where: { id: assignmentId, organizationId },
-    select: {
-      version: { select: { questions: true, settings: true, draftId: true } },
-    },
-  });
+  const { settings } = version;
   const items = questions.parse(version.questions);
-  const settings = draftSettings.parse(version.settings);
   if (!row) {
     const layout = order(items.length, settings.shuffleQuestions).map(
       (index) => {
@@ -153,7 +150,7 @@ export async function exam(
         };
       },
     );
-    const { startedAt, plan } = await admitAttempt(tx, organization);
+    const { startedAt, plan } = await admitAttempt(tx, organizationId);
     if (webcam && !plan.capabilities.includes("webcamProctoring"))
       conflict("Webcam proctoring is unavailable. Contact your instructor.");
     if (monitored && !canMonitor(plan))
@@ -169,7 +166,6 @@ export async function exam(
       Math.min(+durationEnd, Date.parse(info.deadline)),
     );
     if (deadline <= startedAt) throw denied();
-    if (info.used) await finalize(tx, { kind: "expired", ...scope }, startedAt);
     row = await tx.examAttempt.create({
       data: {
         ...scope,
@@ -264,7 +260,7 @@ export async function exam(
   const now = new Date();
   if (row.deadline <= now) {
     await finalize(tx, { kind: "expired", ...scope }, now);
-    return recorded(row.id);
+    return recorded();
   }
   if (input.action !== "read" && input.action !== "start") {
     const retry =
@@ -357,7 +353,7 @@ export async function exam(
         { kind: "manual", organizationId, id, actorId: actor.user.id },
         now,
       );
-      return recorded(id);
+      return recorded();
     }
   }
   // Display indexes only. Never copy private fields or instructor-defined option IDs.

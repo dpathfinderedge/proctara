@@ -273,6 +273,18 @@ test("monitoring keeps counts and filters stable across a large roster", async (
           const flagged = () =>
             monitor(tx, actor, assignmentId, { filter: "flagged" });
           expect((await flagged()).counts.flagged).toBe(201);
+          // Multiple open signals on one attempt still represent one learner.
+          await tx.browserSignal.create({
+            data: {
+              organizationId: prior.organizationId,
+              attemptId: prior.id,
+              kind: "hidden",
+            },
+          });
+          expect((await flagged()).counts).toMatchObject({
+            all: 1000,
+            flagged: 201,
+          });
           await tx.examAttempt.create({
             data: {
               organizationId: prior.organizationId,
