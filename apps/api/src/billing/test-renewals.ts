@@ -14,7 +14,8 @@ import {
   readSubscription,
 } from "./paystack-subscriptions.js";
 
-type Job = TestRenewal & { checkout: TestCheckout };
+type Signal = { kind: string; providerId: string };
+type Job = TestRenewal & { checkout: TestCheckout & { events: Signal[] } };
 async function authorizeStop(db: PrismaClient, row: Job, sessionId: string) {
   try {
     return await db.$transaction(async (tx) => {
@@ -116,7 +117,35 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
           i.state,
         ),
     );
-  const retry = invoices.retry || unsettled;
+  // A webhook can outrun the subscription API. Give a missing payment or
+  // invoice four quick follow-up reads, even if the subscription has ended.
+  // An already settled invoice must not regress on an older provider read.
+  const awaitingSignal =
+    row.failures < 4 &&
+    row.checkout.events.some(({ kind, providerId }) => {
+      if (kind === "subscription.disable") return !terminal;
+      if (kind === "subscription.not_renew")
+        return !terminal && state !== "nonRenewing";
+      if (kind === "renewal.charge")
+        return ![...known, ...invoices.updates].some(
+          (i) => i.providerId === providerId,
+        );
+      const code =
+        sources.find((item) => item.id === providerId)?.invoice_code ??
+        providerId;
+      const previous = known.find((i) => i.invoiceCode === code)?.state;
+      const current = invoices.updates.find(
+        (i) => i.invoiceCode === code,
+      )?.state;
+      const observed =
+        current && invoiceCanChange(previous, current) ? current : previous;
+      if (!observed) return true;
+      return (
+        kind !== "invoice.create" &&
+        (observed === "pending" || observed === "unverified")
+      );
+    });
+  const retry = invoices.retry || unsettled || awaitingSignal;
   const dueAt = retry
     ? new Date(
         Date.now() + Math.min(3600000, 60000 * 2 ** Math.min(6, row.failures)),
@@ -168,7 +197,36 @@ export async function reconcileRenewals(db: PrismaClient, env: Environment) {
       dueAt: { lte: new Date() },
       customerId: { not: null },
     },
-    include: { checkout: true },
+    // Only the three-invoice test plans are supported. Look at recent
+    // signals so old inconsistencies cannot restart a completed retry window.
+    include: {
+      checkout: {
+        include: {
+          events: {
+            where: {
+              receivedAt: { gte: new Date(Date.now() - 3600000) },
+              kind: {
+                in: [
+                  "invoice.create",
+                  "invoice.update",
+                  "invoice.payment_failed",
+                  "renewal.charge",
+                  "subscription.disable",
+                  "subscription.not_renew",
+                ],
+              },
+            },
+            select: { kind: true, providerId: true },
+            orderBy: [
+              { receivedAt: "desc" },
+              { kind: "asc" },
+              { providerId: "asc" },
+            ],
+            take: 16,
+          },
+        },
+      },
+    },
     orderBy: { dueAt: "asc" },
     take: 10,
   });

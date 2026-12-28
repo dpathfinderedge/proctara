@@ -291,8 +291,8 @@ export async function checkoutAction(
         checkoutId: id,
         organizationId,
         version: renewal.version,
-        state: { notIn: ["cancelled", "completed"] },
-        dueAt: { gt: dueAt },
+        // A completed subscription can still have a late invoice.
+        OR: [{ dueAt: null }, { dueAt: { gt: dueAt } }],
       },
       data: { dueAt },
     });

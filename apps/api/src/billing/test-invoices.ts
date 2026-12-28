@@ -55,11 +55,32 @@ export async function recordInvoices(
       .filter((i) => i.providerId)
       .map((i) => [i.providerId, i.invoiceCode]),
   );
+  // The renewal claim serializes one checkout, but payment IDs are global.
+  // Reserve new links in a stable order before checking other checkouts.
+  // Only the incoming identifiers are compared, never another tenant's data.
+  const links = [
+    ...new Set(
+      updates.flatMap((item) =>
+        item.providerId && !assigned.has(item.providerId)
+          ? [item.providerId]
+          : [],
+      ),
+    ),
+  ].sort();
+  for (const id of links)
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${id},4712))`;
+  const taken = links.length
+    ? await tx.testInvoice.findMany({
+        where: { providerId: { in: links } },
+        select: { providerId: true },
+      })
+    : [];
   for (const item of updates) {
     if (
       item.providerId &&
-      assigned.has(item.providerId) &&
-      assigned.get(item.providerId) !== item.invoiceCode
+      (taken.some((link) => link.providerId === item.providerId) ||
+        (assigned.has(item.providerId) &&
+          assigned.get(item.providerId) !== item.invoiceCode))
     ) {
       logger.warn("Test transaction is already tied to another invoice");
       continue;
