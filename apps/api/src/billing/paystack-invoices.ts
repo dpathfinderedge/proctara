@@ -19,6 +19,7 @@ const foreignKey = z
   ])
   .nullish();
 const invoice = z.object({
+  id: transactionId.optional(),
   domain: z.literal("test"),
   invoice_code: z.string().regex(/^INV_[a-zA-Z0-9_-]{4,100}$/),
   customer: foreignKey,

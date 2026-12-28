@@ -3,6 +3,7 @@ import express from "express";
 import { z } from "zod";
 import { checkoutStatus } from "@proctara/contracts";
 import type { Environment } from "../config.js";
+import type { Tx } from "../identity/tenancy.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { parseProviderJson, testKey, transactionId } from "./paystack.js";
 
@@ -80,6 +81,79 @@ const subscriptionEvent = z.object({
   }),
 });
 
+// A later charge gets its own reference. The checkout-specific synthetic
+// customer and the previously verified subscription identify the workspace.
+// No amount, status or transaction link from the callback enters the ledger.
+const renewalCharge = z.object({
+  event: z.literal("charge.success"),
+  data: z.object({
+    domain: z.literal("test"),
+    status: z.literal("success"),
+    id: transactionId,
+    reference: z.string().min(1).max(160),
+    customer: z.object({
+      id: transactionId,
+      email: z.email().endsWith("@example.com"),
+    }),
+    amount: z.int().positive(),
+    currency: z.literal("NGN"),
+    plan: z.union([
+      z.string(),
+      z.object({ plan_code: z.string() }).transform((p) => p.plan_code),
+    ]),
+  }),
+});
+
+async function wakeRenewal(
+  tx: Tx,
+  checkoutId: string,
+  kind: string,
+  providerId: string,
+  includeClosed: boolean,
+) {
+  const stored = await tx.testPaymentEvent.createMany({
+    data: [{ checkoutId, kind, providerId }],
+    skipDuplicates: true,
+  });
+  if (!stored.count) return;
+  await tx.testRenewal.updateMany({
+    where: {
+      checkoutId,
+      ...(includeClosed
+        ? {}
+        : { state: { notIn: ["cancelled", "completed"] } }),
+    },
+    data: { dueAt: new Date(), failures: 0, version: { increment: 1 } },
+  });
+}
+
+async function signalCharge(
+  db: PrismaClient,
+  data: z.infer<typeof renewalCharge>["data"],
+) {
+  const reference = checkoutStatus.shape.reference.safeParse(
+    data.customer.email.slice(0, -"@example.com".length),
+  );
+  if (!reference.success || data.reference === reference.data) return;
+  await db.$transaction(async (tx) => {
+    const row = await tx.testCheckout.findUnique({
+      where: {
+        reference: reference.data,
+        amountMinor: data.amount,
+        currency: data.currency,
+        renewal: {
+          customerId: data.customer.id,
+          planCode: data.plan,
+          subscriptionCode: { not: null },
+        },
+      },
+      select: { id: true, providerId: true },
+    });
+    if (!row?.providerId || row.providerId === data.id) return;
+    await wakeRenewal(tx, row.id, "renewal.charge", data.id, true);
+  });
+}
+
 async function signalSubscription(db: PrismaClient, event: unknown) {
   const parsed = subscriptionEvent.safeParse(event);
   if (!parsed.success) return;
@@ -97,21 +171,7 @@ async function signalSubscription(db: PrismaClient, event: unknown) {
       select: { checkoutId: true },
     });
     if (!renewal) return;
-    const { checkoutId } = renewal;
-    const stored = await tx.testPaymentEvent.createMany({
-      data: [{ checkoutId, kind, providerId }],
-      skipDuplicates: true,
-    });
-    if (stored.count)
-      await tx.testRenewal.updateMany({
-        where: {
-          checkoutId,
-          ...(isInvoice
-            ? {}
-            : { state: { notIn: ["cancelled", "completed"] } }),
-        },
-        data: { dueAt: new Date(), version: { increment: 1 } },
-      });
+    await wakeRenewal(tx, renewal.checkoutId, kind, providerId, isInvoice);
   });
 }
 
@@ -166,7 +226,11 @@ export function registerWebhook(
               data: { nextCheck: new Date(), version: { increment: 1 } },
             });
         });
-      } else await signalSubscription(db, event);
+      } else {
+        const charge = renewalCharge.safeParse(event);
+        if (charge.success) await signalCharge(db, charge.data.data);
+        else await signalSubscription(db, event);
+      }
       return res.sendStatus(200);
     },
   );

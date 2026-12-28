@@ -1,3 +1,5 @@
+import { competingInvoices } from "./competing-invoices.js";
+import { checkRenewalCycle } from "./renewal-cycle.js";
 import { createHmac, randomUUID, randomInt } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import express from "express";
@@ -36,6 +38,33 @@ async function account(db: ReturnType<typeof services>["db"], userId: string) {
   );
   return principal(db, userId);
 }
+
+test("timestamped signals recover delayed recurring charges after subscription completion", async () => {
+  const env = readEnvironment();
+  if (env.APP_ENV !== "test") throw Error("Use isolated test services");
+  const deps = services(env);
+  try {
+    await checkRenewalCycle(deps.db, env, await account(deps.db, randomUUID()));
+  } finally {
+    vi.unstubAllGlobals();
+    await deps.close();
+  }
+}, 60000);
+
+test("a recurring transaction belongs to one invoice even across competing tenants", async () => {
+  const env = readEnvironment();
+  if (env.APP_ENV !== "test") throw Error("Use isolated test services");
+  const deps = services(env);
+  try {
+    const admins = await Promise.all([
+      account(deps.db, randomUUID()),
+      account(deps.db, randomUUID()),
+    ]);
+    await competingInvoices(deps.db, env, admins);
+  } finally {
+    await deps.close();
+  }
+}, 30000);
 
 test("tenant-bound test ledger handles retries, access changes and out-of-order signals", async () => {
   const settings = readEnvironment();
@@ -288,7 +317,9 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
   };
   let remote = "active";
   const invoiceCode = "INV_" + randomUUID();
-  const paymentId = "18446744073709551555";
+  const paymentId = String(
+    18446744070000000000n + BigInt(randomInt(1, 1000000000)),
+  );
   const period = {
     period_start: "2027-01-27T12:00:00.000Z",
     period_end: "2027-02-27T12:00:00.000Z",
