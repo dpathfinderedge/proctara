@@ -504,10 +504,69 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
       state: "review",
       customerId: null,
     });
+    const api = express.Router();
+    registerWebhook(api, db, env);
+    const app = express().use(api);
+    const send = (event: string, data: object) => {
+      const body = JSON.stringify({ event, data });
+      return request(app)
+        .post("/webhooks/paystack")
+        .type("json")
+        .set(
+          "X-Paystack-Signature",
+          createHmac("sha512", key).update(body).digest("hex"),
+        )
+        .send(body);
+    };
+    // Paystack may send subscription.create before charge.success. Recover
+    // through the original verification even if the charge event never comes.
+    const created = {
+      id: 8831,
+      domain: "test",
+      subscription_code: subscriptionCode,
+      customer: { id: customerId, email: row.reference + "@example.com" },
+      amount: 10000,
+      invoice_limit: 3,
+      plan,
+    };
+    const checkout = () =>
+      db.testCheckout.findUniqueOrThrow({ where: { id: row.id } });
+    const before = await checkout();
+    expect(before.nextCheck).toBeNull();
+    for (const change of [
+      { domain: "live" },
+      { amount: 9900 },
+      { currency: "USD" },
+      { invoice_limit: 2 },
+      { plan: { ...plan, amount: 1 } },
+      { plan: { ...plan, currency: "USD" } },
+      { plan: { ...plan, interval: "annually" } },
+      { plan: { ...plan, plan_code: plans.professional_monthly } },
+      { customer: { id: customerId, email: row.reference + "@other.test" } },
+      { customer: { id: customerId, email: "other@example.com" } },
+    ])
+      await send("subscription.create", { ...created, ...change }).expect(200);
+    expect(await db.testPaymentEvent.count({ where })).toBe(0);
+    expect((await checkout()).nextCheck).toBeNull();
+    await Promise.all([
+      send("subscription.create", created).expect(200),
+      send("subscription.create", created).expect(200),
+    ]);
+    expect(await checkout()).toMatchObject({
+      state: "review",
+      providerId: null,
+      nextCheck: expect.any(Date),
+      version: before.version + 1,
+    });
+    expect(await renewal()).toMatchObject({
+      customerId: null,
+      subscriptionCode: null,
+    });
     correctPlan = true;
-    await check();
+    await run();
     expect(await renewal()).toMatchObject({
       state: "review",
+      customerId: String(customerId),
       subscriptionCode: null,
     });
     const refresh = async () => {
@@ -547,36 +606,24 @@ test("recurring tests bind a single tenant and subscription, reconcile signed in
     for (const internal of [secret, subscriptionCode, plan.plan_code])
       expect(JSON.stringify(panel)).not.toContain(internal);
     expect(JSON.stringify(await renewal())).not.toContain(secret);
-    const api = express.Router();
-    registerWebhook(api, db, env);
-    const app = express().use(api);
-    const notify = (event: string, domain = "test") => {
-      const body = JSON.stringify({
-        event,
-        data: {
-          domain,
-          ...(event.startsWith("invoice.")
-            ? { invoice_code: invoiceCode }
-            : { id: transaction }),
-          subscription: { subscription_code: subscriptionCode },
-          subscription_code: subscriptionCode,
-          status: "cancelled",
-        },
+    const notify = (event: string, domain = "test") =>
+      send(event, {
+        domain,
+        ...(event.startsWith("invoice.")
+          ? { invoice_code: invoiceCode }
+          : { id: transaction }),
+        subscription: { subscription_code: subscriptionCode },
+        subscription_code: subscriptionCode,
+        status: "cancelled",
       });
-      return request(app)
-        .post("/webhooks/paystack")
-        .type("json")
-        .set(
-          "X-Paystack-Signature",
-          createHmac("sha512", key).update(body).digest("hex"),
-        )
-        .send(body);
-    };
+    const version = (await renewal()).version;
+    await send("subscription.create", created).expect(200);
+    expect((await renewal()).version).toBe(version);
     await notify("invoice.payment_failed", "live").expect(200);
-    expect(await db.testPaymentEvent.count({ where })).toBe(0);
-    await notify("invoice.payment_failed").expect(200);
-    await notify("invoice.payment_failed").expect(200);
     expect(await db.testPaymentEvent.count({ where })).toBe(1);
+    await notify("invoice.payment_failed").expect(200);
+    await notify("invoice.payment_failed").expect(200);
+    expect(await db.testPaymentEvent.count({ where })).toBe(2);
     expect((await renewal()).state).toBe("active");
     expect((await summary())?.state).toBe("pending");
     const countBilling = (billingState: "attention" | "paid") =>

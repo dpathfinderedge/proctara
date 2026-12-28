@@ -6,6 +6,7 @@ import type { Environment } from "../config.js";
 import type { Tx } from "../identity/tenancy.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { parseProviderJson, testKey, transactionId } from "./paystack.js";
+import { planIdentity, subscriptionCode } from "./paystack-subscriptions.js";
 
 const hex = /^[a-f0-9]{128}$/;
 export function signed(
@@ -58,7 +59,6 @@ const notification = z.object({
   }),
 });
 
-const subscriptionCode = z.string().regex(/^SUB_[A-Za-z0-9_-]{4,100}$/);
 const subscriptionEvent = z.object({
   event: z.enum([
     "subscription.create",
@@ -81,6 +81,27 @@ const subscriptionEvent = z.object({
   }),
 });
 
+const checkoutCustomer = z
+  .object({
+    id: transactionId,
+    email: z
+      .email()
+      .endsWith("@example.com")
+      .transform((email) => email.slice(0, -"@example.com".length))
+      .pipe(checkoutStatus.shape.reference),
+  })
+  .transform(({ id, email }) => ({ id, reference: email }));
+
+const earlyCreation = z.object({
+  data: z.object({
+    customer: checkoutCustomer,
+    plan: z.unknown(),
+    amount: checkoutStatus.shape.amountMinor,
+    currency: checkoutStatus.shape.currency.optional(),
+    invoice_limit: z.literal(3).optional(),
+  }),
+});
+
 // A later charge gets its own reference. The checkout-specific synthetic
 // customer and the previously verified subscription identify the workspace.
 // No amount, status or transaction link from the callback enters the ledger.
@@ -91,18 +112,44 @@ const renewalCharge = z.object({
     status: z.literal("success"),
     id: transactionId,
     reference: z.string().min(1).max(160),
-    customer: z.object({
-      id: transactionId,
-      email: z.email().endsWith("@example.com"),
-    }),
-    amount: z.int().positive(),
-    currency: z.literal("NGN"),
+    customer: checkoutCustomer,
+    amount: checkoutStatus.shape.amountMinor,
+    currency: checkoutStatus.shape.currency,
     plan: z.union([
       z.string(),
       z.object({ plan_code: z.string() }).transform((p) => p.plan_code),
     ]),
   }),
 });
+
+async function recordSignal(
+  tx: Tx,
+  checkoutId: string,
+  kind: string,
+  providerId: string,
+) {
+  const stored = await tx.testPaymentEvent.createMany({
+    data: [{ checkoutId, kind, providerId }],
+    skipDuplicates: true,
+  });
+  return stored.count > 0;
+}
+
+async function wakeCheckout(
+  tx: Tx,
+  checkoutId: string,
+  kind: string,
+  providerId: string,
+) {
+  if (!(await recordSignal(tx, checkoutId, kind, providerId))) return;
+  await tx.testCheckout.updateMany({
+    where: {
+      id: checkoutId,
+      state: { notIn: ["queued", "initializing", "reversed"] },
+    },
+    data: { nextCheck: new Date(), version: { increment: 1 } },
+  });
+}
 
 async function wakeRenewal(
   tx: Tx,
@@ -111,11 +158,7 @@ async function wakeRenewal(
   providerId: string,
   includeClosed: boolean,
 ) {
-  const stored = await tx.testPaymentEvent.createMany({
-    data: [{ checkoutId, kind, providerId }],
-    skipDuplicates: true,
-  });
-  if (!stored.count) return;
+  if (!(await recordSignal(tx, checkoutId, kind, providerId))) return;
   await tx.testRenewal.updateMany({
     where: {
       checkoutId,
@@ -131,14 +174,11 @@ async function signalCharge(
   db: PrismaClient,
   data: z.infer<typeof renewalCharge>["data"],
 ) {
-  const reference = checkoutStatus.shape.reference.safeParse(
-    data.customer.email.slice(0, -"@example.com".length),
-  );
-  if (!reference.success || data.reference === reference.data) return;
+  if (data.reference === data.customer.reference) return;
   await db.$transaction(async (tx) => {
     const row = await tx.testCheckout.findUnique({
       where: {
-        reference: reference.data,
+        reference: data.customer.reference,
         amountMinor: data.amount,
         currency: data.currency,
         renewal: {
@@ -154,6 +194,40 @@ async function signalCharge(
   });
 }
 
+async function signalDiscovery(tx: Tx, event: unknown, providerId: string) {
+  // A creation event can precede the charge. Its synthetic customer can
+  // identify a checkout to recheck, never a subscription to attach.
+  const parsed = earlyCreation.safeParse(event);
+  if (!parsed.success) return;
+  const { customer, amount, plan } = parsed.data.data;
+  const row = await tx.testCheckout.findUnique({
+    where: {
+      reference: customer.reference,
+      amountMinor: amount,
+      state: { notIn: ["queued", "initializing", "reversed"] },
+      renewal: {
+        subscriptionCode: null,
+        OR: [{ customerId: null }, { customerId: customer.id }],
+      },
+    },
+    select: {
+      id: true,
+      amountMinor: true,
+      currency: true,
+      cadence: true,
+      renewal: { select: { customerId: true, planCode: true } },
+    },
+  });
+  if (
+    !row?.renewal ||
+    !planIdentity(row, row.renewal.planCode).safeParse(plan).success
+  )
+    return;
+  if (row.renewal.customerId)
+    await wakeRenewal(tx, row.id, "subscription.create", providerId, false);
+  else await wakeCheckout(tx, row.id, "subscription.create", providerId);
+}
+
 async function signalSubscription(db: PrismaClient, event: unknown) {
   const parsed = subscriptionEvent.safeParse(event);
   if (!parsed.success) return;
@@ -165,13 +239,14 @@ async function signalSubscription(db: PrismaClient, event: unknown) {
   const providerId = isInvoice ? (data.invoice_code ?? data.id) : data.id;
   if (!code || !providerId) return;
   await db.$transaction(async (tx) => {
-    // Initial discovery always comes from the verified checkout customer.
     const renewal = await tx.testRenewal.findUnique({
       where: { subscriptionCode: code },
       select: { checkoutId: true },
     });
-    if (!renewal) return;
-    await wakeRenewal(tx, renewal.checkoutId, kind, providerId, isInvoice);
+    if (renewal)
+      await wakeRenewal(tx, renewal.checkoutId, kind, providerId, isInvoice);
+    else if (kind === "subscription.create")
+      await signalDiscovery(tx, event, providerId);
   });
 }
 
@@ -212,19 +287,7 @@ export function registerWebhook(
             where: { reference: data.reference },
             select: { id: true },
           });
-          if (!row) return;
-          const stored = await tx.testPaymentEvent.createMany({
-            data: [{ checkoutId: row.id, providerId: data.id, kind }],
-            skipDuplicates: true,
-          });
-          if (stored.count)
-            await tx.testCheckout.updateMany({
-              where: {
-                id: row.id,
-                state: { notIn: ["queued", "initializing", "reversed"] },
-              },
-              data: { nextCheck: new Date(), version: { increment: 1 } },
-            });
+          if (row) await wakeCheckout(tx, row.id, kind, data.id);
         });
       } else {
         const charge = renewalCharge.safeParse(event);
