@@ -1,4 +1,6 @@
 import { billingOverview } from "@proctara/contracts";
+import { contactOverview } from "./enterprise-inquiries.js";
+import type { SalesSettings } from "./sales-destination.js";
 import { z } from "zod";
 import type { Environment } from "../config.js";
 import {
@@ -100,11 +102,7 @@ async function catalog(
   }));
 }
 
-export async function billing(
-  tx: Tx,
-  actor: Actor,
-  environment: Environment["APP_ENV"],
-) {
+export async function billing(tx: Tx, actor: Actor, env: SalesSettings) {
   const organizationId = actor.activeOrganizationId;
   if (!organizationId) throw denied();
   const member = await readWorkspace(tx, actor, organizationId, true);
@@ -132,7 +130,7 @@ export async function billing(
       where: { organizationId, sourceId: null },
       _sum: { bytes: true },
     }),
-    catalog(tx, environment, asOf),
+    catalog(tx, env.APP_ENV, asOf),
     tx.subscriptionChange.findMany({
       where: { organizationId },
       orderBy: { id: "desc" },
@@ -177,6 +175,9 @@ export async function billing(
         })
       : [];
   return billingOverview.parse({
+    enterpriseContact: plans.some((p) => p.tier === "enterprise")
+      ? await contactOverview(tx, actor, env)
+      : null,
     affectedAssignments: affected.slice(0, 5).map((row) => ({
       id: row.id,
       security: row.security,

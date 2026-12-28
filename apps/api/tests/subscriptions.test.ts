@@ -140,7 +140,7 @@ test("concurrent admissions, term expiry, renewals and durable admin notificatio
       })),
     });
     const admin = await principal(db, adminId);
-    const overview = () => billing(db, admin, "test");
+    const overview = () => billing(db, admin, env);
     const initial = await overview();
     expect(initial.current.limits?.concurrentAttempts).toBe(1);
     expect(initial.affectedAssignments).toEqual([

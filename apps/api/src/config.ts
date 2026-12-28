@@ -84,6 +84,7 @@ export const environment = z
     AUTH_SECRET: z.string().min(32),
     MAIL_MODE: z.enum(["mailpit", "resend"]).default("mailpit"),
     MAIL_FROM: z.email().default("accounts@proctara.test"),
+    ENTERPRISE_SALES_EMAIL: z.preprocess(optionalSetting, z.email().optional()),
     MAILPIT_PORT: z.coerce.number().int().min(1).max(65535).default(51025),
     RESEND_API_KEY: z.string().min(1).optional(),
     WEBCAM_INTERVAL_SECONDS: z.coerce

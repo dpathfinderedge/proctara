@@ -345,6 +345,7 @@ model ReportExport {
 }
 
 model Membership {
+  enterpriseInquiries EnterpriseInquiry[]
   billingNotices Notice[]
   reportExports ReportExport[]
   testCheckouts TestCheckout[]
@@ -616,7 +617,28 @@ model Notice {
   @@index([userId, createdAt])
 }
 
+enum InquiryState {
+  queued
+  accepted
+  failed
+}
+
+model EnterpriseInquiry {
+  id String @id @default(uuid())
+  organizationId String
+  memberId String
+  member Membership @relation(fields: [organizationId,memberId], references: [organizationId,id], onDelete: Restrict, onUpdate: Restrict)
+  requestKey String
+  deliveryId String? @unique
+  delivery MailDelivery? @relation(fields:[deliveryId], references:[id], onDelete: SetNull)
+  state InquiryState @default(queued)
+  createdAt DateTime @default(now())
+  @@unique([organizationId,requestKey])
+  @@index([organizationId,createdAt,id])
+}
+
 model MailDelivery {
+  enterpriseInquiry EnterpriseInquiry?
   id String @id @default(uuid())
   payload String
   attempts Int @default(0)

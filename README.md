@@ -283,6 +283,16 @@ Free is permanent and needs no card. Starter, Professional and Enterprise are pr
 
 Apply `20261226000200_billing_catalog` with `pnpm db:deploy` before updating the API. The transaction adds catalog metadata, inserts three proposed plans and records one baseline per existing organization. Allow a migration window for organization and plan table locks. The baseline records the observed plan without inferring any prior start date or payment. New organizations and changes to plan, subscription state, price or period end append a subscription record in the same transaction. Existing non-catalog assignments remain manual. An expired contract uses Free. No existing plan assignments or quotas change. Roll back the application first and preserve the append-only records for a forward fix.
 
+#### Enterprise sales inquiries
+
+An organization admin can choose **Contact sales** in Billing and review the verified account email before confirming. Only that email is shared with the sales inbox. The message excludes the workspace name, roster, usage and exam data. No plan, quota or payment changes. Other admins see the workspace request status without the requester's email.
+
+In development and test, set `MAIL_MODE=mailpit` and run the API and worker. **Queue preview** routes only to `sales@proctara.test` in local Mailpit. In a hosted environment this contact option requires a published Enterprise plan, Resend and the same approved `ENTERPRISE_SALES_EMAIL` on the API and worker. An unset inbox disables hosted inquiries. Never use a personal mailbox by default.
+
+`POST /api/v1/identity/organization/enterprise-inquiries` requires the active workspace header, explicit consent, the email and preview mode displayed by Billing, and a UUID request key. Reuse the key after an ambiguous response. Only one request may be pending per workspace. After transport acceptance a workspace can submit again 24 hours after the original request. Failed requests can be retried with a new key. Acceptance confirms the transport took the message, without guaranteeing inbox delivery. The worker suppresses stale or unauthorized requests. The encrypted message expires after 24 hours.
+
+Apply `20261228000100_enterprise_inquiries` with `pnpm db:deploy`. It adds an inquiry table, indexes and foreign keys to membership and pending mail. No existing rows change. Allow for brief foreign key locks. Upgrade workers before enabling the API and web changes. For rollback, stop new inquiries and drain pending inquiries with the new worker before reverting workers. Keep the additive schema and audit history for a forward fix.
+
 #### Access deadlines and exam capacity
 
 Deploy `20261227000100_subscription_admission` before upgrading the API and worker. This adds nullable per-plan capacity, an expiry notification queue and indexes for deadlines and active attempts. Index creation can briefly block writes on large tables. Schedule a migration window. For rollback, pause the new worker, keep the additive schema and history and forward-fix enforcement before reopening timed plans.
