@@ -16,6 +16,9 @@ import {
 
 type Signal = { kind: string; providerId: string };
 type Job = TestRenewal & { checkout: TestCheckout & { events: Signal[] } };
+const pollInterval = 60 * 60 * 1000;
+const quickRetries = 4;
+
 async function authorizeStop(db: PrismaClient, row: Job, sessionId: string) {
   try {
     return await db.$transaction(async (tx) => {
@@ -108,7 +111,7 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
   // A provider may send the final notification before the read API settles.
   const unsettled =
     terminal &&
-    row.failures < 4 &&
+    row.failures < quickRetries &&
     invoices.updates.some(
       (i) =>
         (i.state === "pending" || i.state === "unverified") &&
@@ -121,7 +124,7 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
   // invoice four quick follow-up reads, even if the subscription has ended.
   // An already settled invoice must not regress on an older provider read.
   const awaitingSignal =
-    row.failures < 4 &&
+    row.failures < quickRetries &&
     row.checkout.events.some(({ kind, providerId }) => {
       if (kind === "subscription.disable") return !terminal;
       if (kind === "subscription.not_renew")
@@ -145,14 +148,31 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
         (observed === "pending" || observed === "unverified")
       );
     });
-  const retry = invoices.retry || unsettled || awaitingSignal;
-  const dueAt = retry
-    ? new Date(
-        Date.now() + Math.min(3600000, 60000 * 2 ** Math.min(6, row.failures)),
-      )
-    : terminal
+  // The scheduled debit may pass before Paystack posts the invoice. Bound
+  // quick reads to the first hour so a stale date cannot restart the burst.
+  const now = Date.now();
+  const scheduled =
+    state === "active" && !stopSessionId ? nextPaymentAt?.getTime() : undefined;
+  const awaitingCollection =
+    scheduled !== undefined &&
+    scheduled <= now &&
+    scheduled > now - pollInterval &&
+    row.failures < quickRetries;
+  const retry =
+    invoices.retry || unsettled || awaitingSignal || awaitingCollection;
+  const delay = retry
+    ? Math.min(pollInterval, 60000 * 2 ** Math.min(6, row.failures))
+    : stopSessionId
+      ? 15000
+      : pollInterval;
+  const dueAt =
+    terminal && !retry
       ? null
-      : new Date(Date.now() + (stopSessionId ? 15000 : 3600000));
+      : new Date(
+          scheduled !== undefined && scheduled > now
+            ? Math.min(scheduled, now + delay)
+            : now + delay,
+        );
   await db.$transaction(async (tx) => {
     const updated = await tx.testRenewal.updateMany({
       where,
@@ -204,7 +224,7 @@ export async function reconcileRenewals(db: PrismaClient, env: Environment) {
         include: {
           events: {
             where: {
-              receivedAt: { gte: new Date(Date.now() - 3600000) },
+              receivedAt: { gte: new Date(Date.now() - pollInterval) },
               kind: {
                 in: [
                   "invoice.create",

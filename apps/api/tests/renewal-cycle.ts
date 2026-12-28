@@ -86,6 +86,7 @@ export async function checkRenewalCycle(
     final = invoice(2, later);
   const history = [initial];
   let remote = "active";
+  let scheduled = new Date(Date.now() + 600000);
   let laterAmount = 9900;
   const reference = "recurring-" + randomUUID();
   const reads = vi.fn(async (url: string, options: RequestInit) => {
@@ -104,6 +105,7 @@ export async function checkRenewalCycle(
         plan,
         id: 19,
         status: remote,
+        next_payment_date: scheduled.toISOString(),
         invoices_history: history,
         most_recent_invoice: history.at(-1),
       });
@@ -175,7 +177,25 @@ export async function checkRenewalCycle(
   expect(await renewal()).toMatchObject({
     state: "active",
     subscriptionCode: subscription_code,
+    dueAt: scheduled,
   });
+  // The due date can pass without a new invoice or a webhook. Only retry
+  // provider reads, then return to hourly polling if the date stays stale.
+  const checkSchedule = async (failures: number, delay: number) => {
+    const earliest = Date.now() + delay;
+    await retry();
+    const current = await renewal();
+    expect(current.failures).toBe(failures);
+    expect(current.dueAt?.getTime()).toBeGreaterThanOrEqual(earliest);
+    expect(current.dueAt?.getTime()).toBeLessThanOrEqual(Date.now() + delay);
+  };
+  scheduled = new Date(Date.now() - 120000);
+  for (let attempt = 1; attempt <= 4; attempt++)
+    await checkSchedule(attempt, 60000 * 2 ** (attempt - 1));
+  await checkSchedule(0, 3600000);
+  scheduled = new Date(Date.now() - 7200000);
+  await checkSchedule(0, 3600000);
+  expect(await db.testInvoice.count({ where })).toBe(1);
   expect(await noticeCount("paid")).toBe(0);
   history.push(failed);
   remote = "attention";
