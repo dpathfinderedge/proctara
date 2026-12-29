@@ -7,6 +7,8 @@ import {
   checkoutRequest,
   checkoutStatus,
   billingOverview,
+  startTrialRequest,
+  trialActivation,
   enterpriseContact,
   enterpriseInquiry,
   exportRequest,
@@ -506,6 +508,13 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     z.strictObject({}),
   ],
   [
+    "organization/trials",
+    "post",
+    "Start the one-time 14-day Professional trial as an admin of an always-Free workspace. Replays return the active deadline without extending it.",
+    trialActivation,
+    startTrialRequest,
+  ],
+  [
     "organization/enterprise-inquiries",
     "post",
     "Queue an Enterprise sales inquiry as a workspace admin with explicit consent to share the verified account email",
@@ -515,7 +524,7 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "organization/billing",
     "get",
-    "Read the admin plan, usage, available pricing, Enterprise inquiry status and last ten subscription records",
+    "Read the admin plan, usage, trial eligibility, available pricing, Enterprise inquiry status and last ten subscription records",
     billingOverview,
   ],
   [

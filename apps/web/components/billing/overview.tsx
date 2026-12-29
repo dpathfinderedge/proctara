@@ -1,6 +1,7 @@
 "use client";
 import { TestPayments } from "./test-payments";
 import { EnterpriseSales } from "./enterprise-sales";
+import { ProfessionalTrial } from "./professional-trial";
 import { useQuery } from "@tanstack/react-query";
 import { billingOverview } from "@proctara/contracts";
 import type { z } from "zod";
@@ -287,7 +288,13 @@ export function BillingOverview({
   return (
     <>
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.4fr)]">
-        <Card className="flex flex-col items-start bg-gradient-to-br from-accent/70 via-card to-card">
+        <Card
+          id="current-plan"
+          tabIndex={-1}
+          aria-label="Current plan"
+          role="region"
+          className="flex flex-col items-start bg-gradient-to-br from-accent/70 via-card to-card"
+        >
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2">
               <WalletCards size={19} className="text-primary" aria-hidden />
@@ -315,8 +322,13 @@ export function BillingOverview({
               {plan.state === "free" ? "Permanent" : states[plan.state]}
             </span>
           </div>
-          <p className="mt-3 mb-6 text-sm leading-6 text-muted-foreground">
+          <p
+            role="status"
+            className="mt-3 mb-6 text-sm leading-6 text-muted-foreground"
+          >
             {description(plan)}
+            {plan.state === "trial" &&
+              ". Your workspace returns to Free automatically, with no charge."}
           </p>
           {data.catalog.length > 1 && (
             <a
@@ -329,6 +341,14 @@ export function BillingOverview({
         </Card>
         <Usage data={data} />
       </div>
+      {data.trialOffer && (
+        <ProfessionalTrial
+          key={JSON.stringify([organizationId, userId])}
+          offer={data.trialOffer}
+          organizationId={organizationId}
+          userId={userId}
+        />
+      )}
       <AccessImpact data={data} />
       <Comparison data={data} />
       {data.enterpriseContact && (

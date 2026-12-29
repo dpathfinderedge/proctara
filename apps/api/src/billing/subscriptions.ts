@@ -39,7 +39,7 @@ export async function expireSubscription(db: PrismaClient, id: string) {
   });
 }
 
-export async function dispatchExpiry(
+export async function dispatchSubscription(
   db: PrismaClient,
   env: Environment,
   changeId: bigint,
@@ -68,18 +68,39 @@ export async function dispatchExpiry(
       })
     )
       return;
+    const { state, periodEnd } = change;
+    if (state !== "expired" && state !== "trial")
+      throw Error("Unsupported subscription dispatch");
+    if (state === "trial" && (!periodEnd || periodEnd <= new Date())) return;
     const { page, next } = await adminPage(tx, organizationId, afterMember);
     const message =
-      "A workspace you administer has moved to Free. Exams in progress can continue. Check Billing before scheduling new exams.";
-    await tx.notice.createMany({
-      data: page.map(({ userId }) => ({ userId, message })),
+      state === "trial" && periodEnd
+        ? "Your workspace started a Professional trial. It returns to Free on " +
+          periodEnd.toISOString().slice(0, 16).replace("T", " ") +
+          " UTC with no charge."
+        : "A workspace you administer has moved to Free. Exams in progress can continue. Check Billing before scheduling new exams.";
+    const notices = await tx.notice.createManyAndReturn({
+      data: page.map(({ userId }) => ({
+        userId,
+        message,
+        subscriptionOrganizationId: organizationId,
+        subscriptionChangeId: changeId,
+      })),
+      skipDuplicates: true,
+      select: { userId: true },
     });
+    const recipients = new Set(notices.map((row) => row.userId));
     for (const admin of page) {
+      if (!recipients.has(admin.userId)) continue;
       await enqueueMail(tx, env.AUTH_SECRET, {
         to: admin.user.email,
-        subject: "Workspace access has changed",
+        subject:
+          state === "trial"
+            ? "Your Professional trial has started"
+            : "Workspace access has changed",
         text: message + "\n\n" + env.WEB_ORIGIN + "/workspace/billing",
         expiry: {
+          state,
           memberId: admin.id,
           organizationId,
           changeId: String(changeId),
@@ -120,7 +141,7 @@ export async function reconcileSubscriptions(
   });
   for (const { changeId, afterMember } of pages) {
     try {
-      await dispatchExpiry(db, env, changeId);
+      await dispatchSubscription(db, env, changeId);
     } catch {
       logger.error("Subscription notice failed, retrying");
       await db.subscriptionDispatch.updateMany({

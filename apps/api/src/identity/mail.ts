@@ -28,8 +28,10 @@ const messageSchema = z.object({
   sales: z.strictObject({ email: z.email(), preview: z.boolean() }).optional(),
   assignmentMessageId: z.uuid().optional(),
   submissionAttemptId: z.uuid().optional(),
+  // Retain the encrypted outbox key for expiry messages queued by older workers.
   expiry: z
     .strictObject({
+      state: z.enum(["trial", "expired"]).optional(),
       memberId: z.uuid(),
       organizationId: z.uuid(),
       changeId: z.string().regex(/^[1-9]\d*$/),
@@ -175,6 +177,7 @@ export async function deliverPending(
         }
       }
       if (expiry) {
+        const state = expiry.state ?? "expired";
         const allowed = await db.membership.findFirst({
           where: {
             id: expiry.memberId,
@@ -183,9 +186,15 @@ export async function deliverPending(
             active: true,
             removedAt: null,
             user: { disabled: false, emailVerified: true, email: message.to },
+            OR: [
+              { organization: { requireAdminMfa: false } },
+              { user: { twoFactorEnabled: true } },
+            ],
             organization: {
-              subscriptionState: "expired",
+              subscriptionState: state,
+              ...(state === "trial" ? { periodEnd: { gt: new Date() } } : {}),
               subscriptionChanges: {
+                some: { id: BigInt(expiry.changeId), state },
                 none: { id: { gt: BigInt(expiry.changeId) } },
               },
             },

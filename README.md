@@ -283,6 +283,14 @@ Free is permanent and needs no card. Starter, Professional and Enterprise are pr
 
 Apply `20261226000200_billing_catalog` with `pnpm db:deploy` before updating the API. The transaction adds catalog metadata, inserts three proposed plans and records one baseline per existing organization. Allow a migration window for organization and plan table locks. The baseline records the observed plan without inferring any prior start date or payment. New organizations and changes to plan, subscription state, price or period end append a subscription record in the same transaction. Existing non-catalog assignments remain manual. An expired contract uses Free. No existing plan assignments or quotas change. Roll back the application first and preserve the append-only records for a forward fix.
 
+#### Optional Professional trial
+
+An organization admin can choose **Review trial** in Billing, then confirm **Start 14-day trial**. The offer requires a published Professional plan and a complete record of continuous Free access since workspace creation. A historical baseline alone cannot prove eligibility. Proposed plans stay unavailable for activation. Isolated test fixtures temporarily publish Professional without a price and restore the catalog afterward.
+
+`GET /api/v1/identity/organization/billing` includes a nullable `trialOffer`. Send its tier and duration with `confirm: true` to `POST /api/v1/identity/organization/trials` using the active workspace header. The server serializes activation and returns the UTC deadline. Repeating the request during the trial keeps the same deadline. The trial starts immediately, lasts 14 full days and returns to Free without a card, payment or automatic renewal. Existing exams can finish. New admissions follow the effective plan even when the worker is offline.
+
+Apply `20261229000100_subscription_notices` with `pnpm db:deploy`. It adds nullable workspace and change references, tenant-bound foreign keys and unique indexes. Schedule time for index creation and constraint checks. Existing generic account messages have no reliable workspace identifier and stay unchanged. Pause subscription dispatch during rollout, upgrade all API readers and workers together, then enable the web changes. Older readers cannot scope new notices. For rollback, disable new trial starts, keep the updated notice readers, expiry and mail workers and preserve the schema and immutable history for a forward fix.
+
 #### Enterprise sales inquiries
 
 An organization admin can choose **Contact sales** in Billing and review the verified account email before confirming. Only that email is shared with the sales inbox. The message excludes the workspace name, roster, usage and exam data. No plan, quota or payment changes. Other admins see the workspace request status without the requester's email.

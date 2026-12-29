@@ -1,5 +1,6 @@
 import { billingOverview } from "@proctara/contracts";
 import { contactOverview } from "./enterprise-inquiries.js";
+import { trialOffer } from "./trials.js";
 import type { SalesSettings } from "./sales-destination.js";
 import { z } from "zod";
 import type { Environment } from "../config.js";
@@ -175,6 +176,12 @@ export async function billing(tx: Tx, actor: Actor, env: SalesSettings) {
         })
       : [];
   return billingOverview.parse({
+    trialOffer:
+      org.planId === "free" &&
+      org.subscriptionState === null &&
+      plans.some((p) => p.tier === "professional" && !p.proposed)
+        ? await trialOffer(tx, organizationId)
+        : null,
     enterpriseContact: plans.some((p) => p.tier === "enterprise")
       ? await contactOverview(tx, actor, env)
       : null,

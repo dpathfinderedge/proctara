@@ -7,6 +7,7 @@ import {
 import { listInvoices, invoiceReceipt } from "../billing/test-invoices.js";
 import { billing } from "../billing/overview.js";
 import { requestInquiry } from "../billing/enterprise-inquiries.js";
+import { startTrial } from "../billing/trials.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
 import { includedCapabilities } from "./entitlements.js";
@@ -216,6 +217,10 @@ export function identityRoutes(
     },
     "RepeatableRead",
   );
+  route("post", "/organization/trials", (tx, actor, req) => {
+    z.strictObject({}).parse(req.query);
+    return startTrial(tx, actor, req.body);
+  });
   route("post", "/organization/enterprise-inquiries", (tx, actor, req) => {
     z.strictObject({}).parse(req.query);
     return requestInquiry(tx, actor, env, req.body);
