@@ -9,7 +9,7 @@ import {
   Clock3,
   CircleAlert,
 } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
 import {
@@ -104,7 +104,94 @@ function RenewalDetails({
   );
 }
 const active = (item: Payment) =>
-  ["queued", "initializing", "pending"].includes(item.state);
+  ["queued", "initializing"].includes(item.state) ||
+  (item.state === "pending" && !item.startsAt);
+
+function ScheduleChange({
+  item,
+  startsAt,
+  amountMinor,
+  disabled,
+  submit,
+  cancel,
+}: {
+  item: Payment;
+  startsAt: string;
+  amountMinor: number;
+  disabled: boolean;
+  submit: (selection: Selection) => Promise<void>;
+  cancel: () => void;
+}) {
+  const {
+    register,
+    control: fields,
+    handleSubmit,
+  } = useForm<Selection>({
+    resolver: zodResolver(checkoutSelection),
+    defaultValues: { tier: item.tier, cadence: item.cadence },
+  });
+  const [tier, cadence] = useWatch({
+    control: fields,
+    name: ["tier", "cadence"],
+  });
+  const same = tier === item.tier && cadence === item.cadence;
+  return (
+    <form
+      id={"change-" + item.id}
+      onSubmit={handleSubmit(submit)}
+      aria-label="Change test subscription"
+      className="grid w-full gap-4 rounded-xl border border-border bg-muted/40 p-4 text-sm sm:grid-cols-2"
+    >
+      <div className="sm:col-span-2">
+        <h4 className="font-semibold">Change at period end</h4>
+        <p className="mt-1 leading-6 text-muted-foreground">
+          The first {money.format(amountMinor / 100)} test payment is due on{" "}
+          <time className="font-medium text-foreground" dateTime={startsAt}>
+            {date.format(new Date(startsAt))} UTC
+          </time>
+          . Paystack will reuse the test card for up to three payments. No
+          charge or credit applies today.
+        </p>
+      </div>
+      <label className="grid gap-2 font-medium">
+        New plan
+        <select className={control} {...register("tier")} disabled={disabled}>
+          <option value="starter">Starter</option>
+          <option value="professional">Professional</option>
+        </select>
+      </label>
+      <label className="grid gap-2 font-medium">
+        New interval
+        <select
+          className={control}
+          {...register("cadence")}
+          disabled={disabled}
+        >
+          <option value="monthly">Monthly</option>
+          <option value="annual">Annual</option>
+        </select>
+      </label>
+      <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
+        {same && (
+          <p className="mr-auto text-xs text-muted-foreground">
+            Select a different plan or interval.
+          </p>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={cancel}
+          disabled={disabled}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" disabled={same || disabled}>
+          Confirm change
+        </Button>
+      </div>
+    </form>
+  );
+}
 
 export function TestPayments({
   organizationId,
@@ -161,9 +248,9 @@ export function TestPayments({
       if (!query.state.data) return false;
       const asOf = Date.parse(query.state.data.asOf);
       const deadlines = rows.flatMap((row) =>
-        row.renewal?.period?.periodEnd
-          ? [Date.parse(row.renewal.period.periodEnd)]
-          : [],
+        [row.renewal?.period?.periodEnd, row.startsAt].flatMap((value) =>
+          value && Date.parse(value) > asOf ? [Date.parse(value)] : [],
+        ),
       );
       if (!deadlines.length) return false;
       return Math.min(
@@ -187,13 +274,19 @@ export function TestPayments({
   const disabled = busy || isSubmitting;
   const requested = items.find((item) => item.id === requestedId);
   const feedback = requested
-    ? requested.canOpen
-      ? "Your test payment is ready. Select Open Paystack to continue."
-      : requested.state === "queued" || requested.state === "initializing"
-        ? "Preparing a secure Paystack link…"
-        : requested.state === "pending"
-          ? "Waiting for Paystack to verify this test. Check its status before starting another."
-          : "Test payment status · " + labels[requested.state]
+    ? requested.startsAt && (active(requested) || requested.state === "review")
+      ? requested.state === "review"
+        ? "The change needs verification. Check status before trying again."
+        : "Checking the scheduled change with Paystack…"
+      : requested.startsAt && requested.state === "pending"
+        ? "Change scheduled. Payment is due at the end of the current period."
+        : requested.canOpen
+          ? "Your test payment is ready. Select Open Paystack to continue."
+          : requested.state === "queued" || requested.state === "initializing"
+            ? "Preparing a secure Paystack link…"
+            : requested.state === "pending"
+              ? "Waiting for Paystack to verify this test. Check its status before starting another."
+              : "Test payment status · " + labels[requested.state]
     : message;
   async function perform(task: () => Promise<void>) {
     setError("");
@@ -208,9 +301,12 @@ export function TestPayments({
       setBusy(false);
     }
   }
-  function start(data: Selection) {
+  function start(
+    data: Selection,
+    replacement?: { checkoutId: string; startsAt: string },
+  ) {
     return perform(async () => {
-      const selection = JSON.stringify({ ...data, amountMinor });
+      const selection = JSON.stringify({ ...data, amountMinor, replacement });
       if (last.current?.selection !== selection)
         last.current = { selection, requestKey: crypto.randomUUID() };
       const created = checkoutStatus.parse(
@@ -219,6 +315,7 @@ export function TestPayments({
           "POST",
           {
             ...data,
+            ...(replacement ? { replacement, recurring: true } : {}),
             expectedAmountMinor: amountMinor,
             requestKey: last.current.requestKey,
           },
@@ -226,6 +323,7 @@ export function TestPayments({
         ),
       );
       last.current = null;
+      setConfirmId("");
       setRequestedId(created.id);
       await query.refetch();
     });
@@ -271,7 +369,7 @@ export function TestPayments({
           plan stays the same.
         </p>
         <form
-          onSubmit={handleSubmit(start)}
+          onSubmit={handleSubmit((data) => start(data))}
           className="mt-5 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]"
         >
           <label className="grid gap-2 text-sm font-medium">
@@ -300,9 +398,8 @@ export function TestPayments({
             <div className="sm:col-span-full lg:col-span-2 lg:row-start-2">
               {recurringBlocked ? (
                 <p className="text-sm leading-6 text-muted-foreground">
-                  Only one-time tests are available until renewal stops and the
-                  paid period ends. Check the subscription below if dates are
-                  missing.
+                  Only one-time tests are available here while a subscription is
+                  open or paid. Manage renewal and plan changes below.
                 </p>
               ) : (
                 <label className="flex cursor-pointer items-start gap-3 text-sm">
@@ -383,7 +480,9 @@ export function TestPayments({
                               : "text-primary"
                           }
                         />
-                        {labels[item.state]}
+                        {item.startsAt && item.state === "pending"
+                          ? "Scheduled"
+                          : labels[item.state]}
                       </span>
                     </div>
                     <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
@@ -397,6 +496,23 @@ export function TestPayments({
                     {item.renewal && <RenewalDetails renewal={item.renewal} />}
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    {item.canReplace && (
+                      <Button
+                        type="button"
+                        disabled={disabled}
+                        aria-expanded={confirmId === item.id}
+                        aria-controls={
+                          confirmId === item.id
+                            ? "change-" + item.id
+                            : undefined
+                        }
+                        onClick={() =>
+                          setConfirmId(confirmId === item.id ? "" : item.id)
+                        }
+                      >
+                        Change plan
+                      </Button>
+                    )}
                     {item.canCheck && (
                       <Button
                         className="px-2.5"
@@ -436,6 +552,23 @@ export function TestPayments({
                       </Button>
                     )}
                   </div>
+                  {confirmId === item.id &&
+                    item.canReplace &&
+                    item.renewal?.period?.periodEnd && (
+                      <ScheduleChange
+                        item={item}
+                        amountMinor={amountMinor}
+                        disabled={disabled}
+                        startsAt={item.renewal.period.periodEnd}
+                        cancel={() => setConfirmId("")}
+                        submit={(data) =>
+                          start(data, {
+                            checkoutId: item.id,
+                            startsAt: item.renewal?.period?.periodEnd ?? "",
+                          })
+                        }
+                      />
+                    )}
                   {confirmId === item.id &&
                     item.renewal &&
                     !item.renewal.stopping &&

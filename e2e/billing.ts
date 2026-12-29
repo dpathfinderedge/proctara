@@ -214,6 +214,7 @@ async function sandboxPreview(page: Page, info: TestInfo) {
   let stopped = false;
   let ended = false;
   let overdue = false;
+  let scheduled = false;
   const item = {
     renewal: null,
     id: "e5a9e59d-aa3e-4d11-9ed0-d00195b46934",
@@ -229,6 +230,7 @@ async function sandboxPreview(page: Page, info: TestInfo) {
   };
   const subscription = () => ({
     ...item,
+    canReplace: stopped && !overdue && !ended && !scheduled,
     id: "2331883e-6688-4931-a7bd-edd4db86df7e",
     reference: "pt-test-62141a57-3122-4338-acba-c3458816bdcf",
     canOpen: false,
@@ -249,6 +251,21 @@ async function sandboxPreview(page: Page, info: TestInfo) {
     },
   });
   const invoicesPath = "**/api/v1/identity/organization/test-invoices";
+  const next = () => ({
+    ...item,
+    id: "af088447-05e4-46e2-83a5-6bf01020aa93",
+    reference: "pt-test-7dd6c3c4-dc04-4498-b2cf-17bd0e2d3502",
+    tier: "starter",
+    cadence: "monthly",
+    canOpen: false,
+    startsAt: "2027-12-26T10:00:00.000Z",
+    renewal: {
+      ...subscription().renewal,
+      state: "active",
+      period: null,
+      nextPaymentAt: "2027-12-26T10:00:00.000Z",
+    },
+  });
   const paid = {
     id: "ce5b4927-0166-4d56-9765-7a80a8417d69",
     reference: subscription().reference,
@@ -291,6 +308,21 @@ async function sandboxPreview(page: Page, info: TestInfo) {
   });
   await page.route(path, (route) => {
     if (route.request().method() === "POST") {
+      if (stopped) {
+        expect(route.request().postDataJSON()).toEqual({
+          tier: "starter",
+          cadence: "monthly",
+          recurring: true,
+          expectedAmountMinor: 10000,
+          requestKey: expect.any(String),
+          replacement: {
+            checkoutId: subscription().id,
+            startsAt: next().startsAt,
+          },
+        });
+        scheduled = true;
+        return route.fulfill({ json: { data: next() } });
+      }
       expect(route.request().postDataJSON()).toEqual({
         tier: "professional",
         cadence: "annual",
@@ -312,7 +344,13 @@ async function sandboxPreview(page: Page, info: TestInfo) {
           asOf: ended || overdue ? "2027-12-26T10:00:00.000Z" : item.createdAt,
           recurringBlocked: recurring && !ended,
           recurringEnabled: true,
-          items: recurring ? [subscription(), item] : created ? [item] : [],
+          items: scheduled
+            ? [next(), subscription(), item]
+            : recurring
+              ? [subscription(), item]
+              : created
+                ? [item]
+                : [],
         },
       },
     });
@@ -429,6 +467,48 @@ async function sandboxPreview(page: Page, info: TestInfo) {
   await expect(toggle).toHaveCount(0);
   await expect(region.getByText(/Test access ends/)).toContainText("UTC");
   await expect(region.getByText(/Only one-time tests/)).toBeVisible();
+  const change = region.getByRole("button", {
+    name: "Change plan",
+    exact: true,
+  });
+  await change.focus();
+  await page.keyboard.press("Enter");
+  const form = region.getByRole("form", { name: "Change test subscription" });
+  const confirm = form.getByRole("button", { name: "Confirm change" });
+  await expect(confirm).toBeDisabled();
+  await form.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(scheduled).toBe(false);
+  await change.click();
+  await form.getByLabel("New plan").selectOption("starter");
+  await form.getByLabel("New interval").selectOption("monthly");
+  await expect(form).toContainText("26 Dec 2027, 10:00 UTC");
+  for (const [theme, width] of [
+    ["dark", 390],
+    ["light", 1366],
+    ["dark", 1366],
+    ["light", 390],
+  ] as const) {
+    await page.setViewportSize({ width, height: 930 });
+    await page.getByLabel("Appearance").selectOption(theme);
+    await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+    expect(
+      await form.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await form.screenshot({
+      path: info.outputPath("change-" + theme + width + ".png"),
+    });
+  }
+  await confirm.focus();
+  await page.keyboard.press("Enter");
+  await expect(region.getByText("Scheduled", { exact: true })).toBeVisible();
+  await expect(change).toHaveCount(0);
+  await page.reload();
+  await expect(region.getByText("Scheduled", { exact: true })).toBeVisible();
+  scheduled = false;
   ended = true;
   await page.reload();
   await expect(region.getByText(/Simulated access ended/)).toBeVisible();

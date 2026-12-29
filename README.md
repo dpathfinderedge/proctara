@@ -338,7 +338,17 @@ The webhook receiver retries its database transaction once for recognized transi
 
 Choose **Stop renewal** and **Confirm stop** to request cancellation. The worker checks admin access again, uses a transient provider token and [reads the subscription back](https://paystack.com/docs/api/subscription/). Wait for **Renewal stopped**, **Subscription cancelled** or **Subscription complete**. After a timeout the worker reads back the state before allowing a new stop request. If the subscription still shows active after two minutes, check its status before retrying. No test changes organization access.
 
-Stopping renewal preserves the verified paid period. Before switching test tiers or intervals, wait for that period to end. If a confirmed subscription has no verified invoice dates, use **Check status** and review the invoice history. A recurring request is checked again at initialization and when opening the link. One-time tests remain available. Proctara does not automatically create replacements, prorate a charge or issue credit.
+Stopping renewal preserves the verified paid period. If a confirmed subscription has no verified invoice dates, use **Check status** and review the invoice history. A recurring checkout is checked again at initialization and when opening the link. One-time tests remain available.
+
+#### Schedule a sandbox plan change
+
+Apply `20261229000200_scheduled_test_subscriptions` with Prisma before updating the API and worker. The migration adds three nullable columns, two indexes and a same-workspace foreign key on the sandbox ledger. Index creation can briefly block writes. Pause old checkout workers before accepting scheduled changes. On rollback, keep the migration and keep older workers paused until all outstanding changes have been reconciled. Older workers cannot distinguish a scheduled subscription from a new checkout.
+
+After **Renewal stopped**, choose **Change plan** on a verified paid subscription with more than two minutes left. Select a new test tier or interval, review the UTC date and confirm. The original payment remains intact. No proration applies. The new test subscription uses the same synthetic customer and reusable test card for up to three invoices. **Stop renewal** on the new subscription can stop it before the first test payment.
+
+The existing test checkout POST accepts `recurring: true` with an optional `replacement` containing the stopped `checkoutId` and the exact `startsAt` returned as the prior paid period end. Use a fresh request key per change and reuse it on retries. The API checks the workspace, current term and target selection. The worker checks the requesting session, paid invoice, stopped subscription and configured target plan before sending a single [Paystack subscription request](https://paystack.com/docs/api/subscription/) with a future `start_date`. No reusable authorization is stored.
+
+**Scheduled** means the provider confirmed the subscription and date. Payment still requires a verified invoice. After an uncertain submission, automatic retries and **Check status** only read provider records. If status remains **Needs review**, reconcile the test customer in Paystack before taking further action. Ambiguous matches block further recurring requests. No test changes commercial access.
 
 The test checkout list includes the server time (`asOf`), the workspace-wide `recurringBlocked` flag and the simulated `renewal.period` when available. Billing shows UTC deadlines. A failed renewal must match the period immediately after a verified payment. The three-day grace period starts when paid coverage ends, even if verification arrives late. Repeated signals cannot extend it. Sandbox dates never activate a paid workspace plan.
 

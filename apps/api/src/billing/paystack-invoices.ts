@@ -67,6 +67,7 @@ export function invoiceSources(value: unknown, row: Renewal) {
     }
     const entry = parsed.data;
     if (
+      (row.checkout.startsAt && entry.period_start < row.checkout.startsAt) ||
       entry.amount !== row.checkout.amountMinor ||
       (entry.currency !== undefined &&
         entry.currency !== row.checkout.currency) ||

@@ -137,7 +137,7 @@ export async function recordInvoices(
         item.state === "attention" ||
         (item.state === "pending" && item.periodStart > new Date()) ||
         (item.state === "paid" &&
-          row.checkout.providerId &&
+          (row.checkout.providerId || row.checkout.replacesId) &&
           item.providerId !== row.checkout.providerId)
       )
         await tx.testInvoiceDispatch.createMany({

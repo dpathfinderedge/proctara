@@ -17,6 +17,7 @@ import { checkTestPlan } from "./paystack-subscriptions.js";
 import { reconcileRenewals } from "./test-renewals.js";
 import { sealCode } from "./checkouts.js";
 import { hasOtherRenewal } from "./renewal-period.js";
+import { processChange } from "./schedule.js";
 
 async function authorized(db: PrismaClient, row: WorkItem) {
   if (row.expiresAt <= new Date()) return false;
@@ -215,7 +216,10 @@ export async function reconcileCheckouts(db: PrismaClient, env: Environment) {
     orderBy: { nextCheck: "asc" },
     take: 10,
   });
-  for (const row of due) await processDue(db, env, row);
+  for (const row of due) {
+    if (row.replacesId) await processChange(db, env, row);
+    else await processDue(db, env, row);
+  }
   await reconcileRenewals(db, env);
   await dispatchInvoiceNotices(db, env);
 }

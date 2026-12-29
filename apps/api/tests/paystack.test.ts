@@ -22,6 +22,9 @@ const settings = {
 };
 const env = environment.parse(settings);
 const row: TestCheckout = {
+  replacesId: null,
+  startsAt: null,
+  customerReference: null,
   id: randomUUID(),
   reference: "pt-test-" + randomUUID(),
   binding: randomUUID(),

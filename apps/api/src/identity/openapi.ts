@@ -482,7 +482,7 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "organization/test-checkouts",
     "post",
-    "Request an idempotent sandbox payment without granting access. Overlapping recurring tests return 409.",
+    "Request a sandbox payment or schedule a recurring replacement for a verified stopped checkout at its paid boundary. Conflicts return 409. Test payments cannot grant access.",
     checkoutStatus,
     checkoutRequest,
   ],

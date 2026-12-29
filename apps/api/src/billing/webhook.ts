@@ -198,6 +198,7 @@ async function wakeCheckout(
   await tx.testCheckout.updateMany({
     where: {
       id: checkoutId,
+      replacesId: null,
       state: { notIn: ["queued", "initializing", "reversed"] },
     },
     data: { nextCheck: new Date(), version: { increment: 1 } },
@@ -229,9 +230,12 @@ async function signalCharge(
 ) {
   if (data.reference === data.customer.reference) return;
   await persistSignal(db, "charge.success", async (tx) => {
-    const row = await tx.testCheckout.findUnique({
+    const rows = await tx.testCheckout.findMany({
       where: {
-        reference: data.customer.reference,
+        OR: [
+          { reference: data.customer.reference },
+          { customerReference: data.customer.reference },
+        ],
         amountMinor: data.amount,
         currency: data.currency,
         renewal: {
@@ -240,10 +244,17 @@ async function signalCharge(
           subscriptionCode: { not: null },
         },
       },
-      select: { id: true, providerId: true },
+      orderBy: { createdAt: "desc" },
+      take: 4,
+      select: { id: true, providerId: true, replacesId: true },
     });
-    if (!row?.providerId || row.providerId === data.id) return;
-    await wakeRenewal(tx, row.id, "renewal.charge", data.id, true);
+    // A switch reuses the same synthetic customer. Only a matching invoice
+    // on an independently verified subscription can confirm this payment.
+    for (const row of rows) {
+      if ((!row.providerId && !row.replacesId) || row.providerId === data.id)
+        continue;
+      await wakeRenewal(tx, row.id, "renewal.charge", data.id, true);
+    }
   });
 }
 

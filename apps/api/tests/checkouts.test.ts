@@ -1,5 +1,6 @@
 import { competingInvoices } from "./competing-invoices.js";
 import { checkReplacement } from "./replacement.js";
+import { checkSchedule } from "./schedule.js";
 import { checkRenewalCycle } from "./renewal-cycle.js";
 import { createHmac, randomUUID, randomInt } from "node:crypto";
 import { expect, test, vi } from "vitest";
@@ -39,6 +40,28 @@ async function account(db: ReturnType<typeof services>["db"], userId: string) {
   );
   return principal(db, userId);
 }
+
+test.each(["success", "timeout", "logout"] as const)(
+  "schedules a stopped subscription change safely on %s",
+  async (mode) => {
+    const env = readEnvironment();
+    if (env.APP_ENV !== "test") throw Error("Use isolated test services");
+    const deps = services(env);
+    try {
+      await checkSchedule(
+        deps.db,
+        env,
+        await account(deps.db, randomUUID()),
+        await account(deps.db, randomUUID()),
+        mode,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      await deps.close();
+    }
+  },
+  60000,
+);
 
 test("recurring checkouts respect existing periods and recheck late settlements", async () => {
   const env = readEnvironment();

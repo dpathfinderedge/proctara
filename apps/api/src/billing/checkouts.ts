@@ -18,6 +18,8 @@ import { checkoutUrl, testKey } from "./paystack.js";
 import {
   blockingRenewal,
   hasOtherRenewal,
+  stoppedSource,
+  switchDate,
   renewalPeriod,
 } from "./renewal-period.js";
 
@@ -69,6 +71,7 @@ function status(
     createdAt,
   } = row;
   return checkoutStatus.parse({
+    ...(row.startsAt && { startsAt: row.startsAt.toISOString() }),
     id,
     reference,
     state,
@@ -90,9 +93,10 @@ function status(
       state === "pending" &&
       !!row.sealedCode &&
       row.expiresAt > new Date(),
-    canCheck:
-      !!row.renewal?.subscriptionCode ||
-      !["queued", "initializing", "reversed"].includes(state),
+    canCheck: row.replacesId
+      ? !!row.renewal?.subscriptionCode || state === "review"
+      : !!row.renewal?.subscriptionCode ||
+        !["queued", "initializing", "reversed"].includes(state),
   });
 }
 
@@ -173,6 +177,11 @@ export async function listCheckouts(tx: Tx, actor: Actor, env: Environment) {
             ? term
             : { state: term.state, periodEnd: term.periodEnd.toISOString() });
         if (managed.some((other) => other.id !== row.id)) item.canOpen = false;
+        item.canReplace =
+          !!env.PAYSTACK_TEST_PLANS &&
+          managed.length === 1 &&
+          managed[0]?.id === row.id &&
+          !!switchDate(row, now);
       }
       return item;
     }),
@@ -193,7 +202,9 @@ export async function requestCheckout(
     requestKey,
     expectedAmountMinor,
     recurring = false,
+    replacement,
   } = checkoutRequest.parse(input);
+  if (replacement && !recurring) throw denied();
   const { organizationId } = member;
   const existing = await tx.testCheckout.findUnique({
     include: { renewal: true },
@@ -202,6 +213,8 @@ export async function requestCheckout(
   if (existing) {
     if (
       existing.membershipId !== member.id ||
+      existing.replacesId !== (replacement?.checkoutId ?? null) ||
+      existing.startsAt?.toISOString() !== replacement?.startsAt ||
       Boolean(existing.renewal) !== recurring ||
       existing.tier !== tier ||
       existing.cadence !== cadence ||
@@ -224,9 +237,28 @@ export async function requestCheckout(
   const code = recurring
     ? env.PAYSTACK_TEST_PLANS?.[`${tier}_${cadence}`]
     : undefined;
+  const source = replacement
+    ? await stoppedSource(
+        tx,
+        organizationId,
+        replacement.checkoutId,
+        new Date(replacement.startsAt),
+      )
+    : null;
+  if (
+    replacement &&
+    (!source ||
+      (source.tier === tier && source.cadence === cadence) ||
+      source.renewal.planCode === code)
+  )
+    throw new IdentityError(
+      409,
+      "RENEWAL_CHANGED",
+      "Choose a different plan or interval and check the paid period before scheduling.",
+    );
   if (recurring) {
     if (!code) throw denied();
-    if (await hasOtherRenewal(tx, organizationId))
+    if (!source && (await hasOtherRenewal(tx, organizationId)))
       throw new IdentityError(
         409,
         "RENEWAL_EXISTS",
@@ -253,6 +285,13 @@ export async function requestCheckout(
   const row = await tx.testCheckout.create({
     include: { renewal: true },
     data: {
+      ...(source && replacement
+        ? {
+            replacesId: source.id,
+            startsAt: new Date(replacement.startsAt),
+            customerReference: source.customerReference ?? source.reference,
+          }
+        : {}),
       ...(code ? { renewal: { create: { planCode: code } } } : {}),
       reference: "pt-test-" + randomUUID(),
       organizationId,
@@ -266,7 +305,13 @@ export async function requestCheckout(
       expiresAt: new Date(Date.now() + 1800000),
     },
   });
-  await audit(tx, actor.user.id, organizationId, "checkout.requested", row.id);
+  await audit(
+    tx,
+    actor.user.id,
+    organizationId,
+    source ? "renewal.changeRequested" : "checkout.requested",
+    row.id,
+  );
   return status(row, member.id);
 }
 
@@ -343,7 +388,7 @@ export async function checkoutAction(
       },
       data: { dueAt },
     });
-    if (row.state === "reversed") return summary;
+    if (row.state === "reversed" || row.replacesId) return summary;
   }
   // Coalesce repeated clicks and avoid interrupting an in-flight provider read.
   const nextCheck = new Date(
