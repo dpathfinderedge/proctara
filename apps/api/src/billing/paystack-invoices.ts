@@ -42,6 +42,39 @@ export type InvoiceUpdate = {
   paidAt: Date | null;
 };
 
+// Paystack can label a scheduled month-end debit with the 28th. Keep the
+// provider's dates on the receipt and the requested switch on the checkout.
+export function monthEndPeriod(
+  startsAt: Date,
+  cadence: TestCheckout["cadence"],
+) {
+  if (
+    startsAt.getUTCDate() <= 28 ||
+    startsAt.getUTCSeconds() ||
+    startsAt.getUTCMilliseconds()
+  )
+    return null;
+  const periodStart = new Date(startsAt);
+  periodStart.setUTCDate(28);
+  const next = new Date(periodStart);
+  next.setUTCMonth(next.getUTCMonth() + (cadence === "annual" ? 12 : 1));
+  return { periodStart, periodEnd: new Date(next.getTime() - 1000) };
+}
+
+function matchesPeriod(entry: Source, row: Renewal, subscriptionId: string) {
+  const { startsAt, cadence } = row.checkout;
+  if (!startsAt || entry.period_start >= startsAt) return true;
+  const period = monthEndPeriod(startsAt, cadence);
+  return (
+    !!period &&
+    entry.subscription === subscriptionId &&
+    !!row.customerId &&
+    entry.customer === row.customerId &&
+    entry.period_start.getTime() === period.periodStart.getTime() &&
+    entry.period_end.getTime() === period.periodEnd.getTime()
+  );
+}
+
 // The subscription detail includes historical invoice records and a separate
 // latest record. Only the latter consistently contains the transaction link.
 export function invoiceSources(value: unknown, row: Renewal) {
@@ -67,7 +100,7 @@ export function invoiceSources(value: unknown, row: Renewal) {
     }
     const entry = parsed.data;
     if (
-      (row.checkout.startsAt && entry.period_start < row.checkout.startsAt) ||
+      !matchesPeriod(entry, row, data.id) ||
       entry.amount !== row.checkout.amountMinor ||
       (entry.currency !== undefined &&
         entry.currency !== row.checkout.currency) ||
@@ -141,6 +174,13 @@ async function checkInvoice(
   )
     return { ...base, state: "reversed", providerId: id };
   if (item.status !== "success" || !item.paid || !payment.paid_at) return base;
+  if (
+    checkout.startsAt &&
+    (payment.paid_at < checkout.startsAt ||
+      (item.period_start < checkout.startsAt &&
+        (payment.paid_at > new Date() || payment.paid_at > item.period_end)))
+  )
+    return base;
   return { ...base, state: "paid", providerId: id, paidAt: payment.paid_at };
 }
 

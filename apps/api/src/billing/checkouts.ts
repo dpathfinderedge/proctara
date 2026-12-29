@@ -170,6 +170,7 @@ export async function listCheckouts(tx: Tx, actor: Actor, env: Environment) {
           row.renewal.state,
           row.renewal.invoices,
           now,
+          row.startsAt,
         );
         item.renewal.period =
           term &&

@@ -193,8 +193,9 @@ async function schedule(db: PrismaClient, env: Environment, row: Change) {
     if (initial || !elapsed) throw Error("Unexpected payment date");
     // A creation timestamp alone cannot establish which checkout was paid.
     // Verify the matching first invoice against the separate transaction API.
+    // The adapter rejects earlier periods except a fully matched 28th.
     const first = remote.invoices.filter(
-      (invoice) => invoice.period_start.getTime() === startsAt.getTime(),
+      (invoice) => invoice.period_start <= startsAt,
     );
     if (first.length !== 1) throw Error("Unconfirmed first invoice");
     const { updates } = await checkInvoices(env, candidate, first, new Map());
@@ -256,16 +257,17 @@ export async function processChange(
     )
       result = null;
     else {
-      // After the short retries, allow one read just after the first debit.
-      // If that also fails, leave manual status checks available to admins.
-      const afterStart = row.startsAt
-        ? new Date(row.startsAt.getTime() + 60000)
-        : null;
+      // Collection can post several minutes late. Keep these reads anchored
+      // to the original switch so manual checks cannot restart the window.
+      const start = row.startsAt?.getTime();
+      const now = Date.now();
       const nextCheck =
         row.attempts < 5
-          ? new Date(Date.now() + 15000 * 2 ** row.attempts)
-          : afterStart && afterStart > new Date()
-            ? afterStart
+          ? new Date(now + 15000 * 2 ** row.attempts)
+          : start !== undefined
+            ? ([1, 5, 15]
+                .map((minutes) => new Date(start + minutes * 60000))
+                .find((date) => date.getTime() > now) ?? null)
             : null;
       await db.testCheckout.updateMany({
         where: { id, version: version + 1 },

@@ -27,11 +27,17 @@ export function renewalPeriod(
   state: TestRenewalState,
   invoices: Invoice[],
   at: Date,
+  startsAt?: Date | null,
 ) {
+  if (startsAt && at < startsAt) return null;
   const paid = invoices
     .filter(
       (i) =>
-        i.state === "paid" && i.paidAt && i.providerId && i.periodStart <= at,
+        i.state === "paid" &&
+        i.paidAt &&
+        i.paidAt <= at &&
+        i.providerId &&
+        i.periodStart <= at,
     )
     .sort((a, b) => b.periodEnd.getTime() - a.periodEnd.getTime())[0];
   if (!paid) return null;
@@ -124,7 +130,7 @@ export function switchDate(
     )
   )
     return null;
-  const term = renewalPeriod(r.state, r.invoices, now);
+  const term = renewalPeriod(r.state, r.invoices, now, row.startsAt);
   return term?.state === "cancelling" &&
     term.periodEnd.getTime() > now.getTime() + 120000
     ? term.periodEnd

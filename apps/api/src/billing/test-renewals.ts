@@ -1,4 +1,4 @@
-import { checkInvoices } from "./paystack-invoices.js";
+import { checkInvoices, monthEndPeriod } from "./paystack-invoices.js";
 import { invoiceCanChange, recordInvoices } from "./test-invoices.js";
 import type { Environment } from "../config.js";
 import type {
@@ -195,11 +195,18 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
     if (!updated.count) return;
     await recordInvoices(tx, row, invoices.updates);
     if (row.checkout.startsAt) {
+      const adjusted = monthEndPeriod(
+        row.checkout.startsAt,
+        row.checkout.cadence,
+      );
       const first = await tx.testInvoice.findFirst({
         where: {
           organizationId,
           checkoutId,
-          periodStart: row.checkout.startsAt,
+          OR: [
+            { periodStart: row.checkout.startsAt },
+            ...(adjusted ? [adjusted] : []),
+          ],
           state: { in: ["paid", "reversed", "attention"] },
         },
         select: { state: true },

@@ -15,7 +15,7 @@ export async function checkSchedule(
   settings: Environment,
   admin: Actor,
   outsider: Actor,
-  mode: "success" | "timeout" | "logout" | "late",
+  mode: "success" | "timeout" | "logout" | "late" | "month-end",
 ) {
   const org = admin.activeOrganizationId;
   if (!org) throw Error("Missing organization");
@@ -45,7 +45,12 @@ export async function checkSchedule(
   const oldCode = "SUB_" + randomUUID(),
     newCode = "SUB_" + randomUUID();
   const now = Date.now();
-  const end = new Date(Math.floor(now / 60000) * 60000 + 3600000);
+  const monthEnd = mode === "month-end";
+  const delayed = mode === "late" || monthEnd;
+  const year = new Date(now).getUTCFullYear() + 1;
+  const end = monthEnd
+    ? new Date(Date.UTC(year, 11, 29, 9, 39))
+    : new Date(Math.floor(now / 60000) * 60000 + 3600000);
   const startsAt = end.toISOString();
   const invoice = {
     transaction: id(),
@@ -138,17 +143,25 @@ export async function checkSchedule(
     },
     invoices_history: [invoice],
   };
+  const futureId = id();
+  const next = monthEnd
+    ? new Date(Date.UTC(year + 1, 11, 28, 9, 39))
+    : new Date(end.getTime() + 31536000000);
   const later = {
     ...invoice,
+    customer: customer.id,
+    subscription: futureId,
     transaction: id(),
     invoice_code: "INV_" + randomUUID(),
-    period_start: startsAt,
-    period_end: new Date(end.getTime() + 31536000000).toISOString(),
+    period_start: monthEnd
+      ? new Date(Date.UTC(year, 11, 28, 9, 39)).toISOString()
+      : startsAt,
+    period_end: new Date(next.getTime() - 1000).toISOString(),
   };
   const future = {
     ...prior,
     createdAt: new Date().toISOString(),
-    id: id(),
+    id: futureId,
     subscription_code: newCode,
     plan: target,
     status: "active",
@@ -157,7 +170,7 @@ export async function checkSchedule(
   };
   const posts: string[] = [];
   let sent = false;
-  let visible = mode !== "late";
+  let visible = !delayed;
   let duplicate = false;
   let paymentCustomer = customer;
   let paymentTime = startsAt;
@@ -196,7 +209,7 @@ export async function checkSchedule(
         start_date: startsAt,
       });
       sent = true;
-      if (mode === "timeout" || mode === "late") throw Error("Response lost");
+      if (mode === "timeout" || delayed) throw Error("Response lost");
       return reply({ subscription_code: newCode });
     }
     if (path === "subscription/disable") {
@@ -232,7 +245,7 @@ export async function checkSchedule(
     return;
   }
   expect(posts).toEqual(["subscription"]);
-  if (mode === "late") {
+  if (delayed) {
     // The provider took the first payment while the schedule was unlinked.
     // Its next payment date no longer identifies the original switch.
     const retry = async () => {
@@ -246,7 +259,7 @@ export async function checkSchedule(
       nextCheck: new Date(end.getTime() + 60000),
     });
     visible = true;
-    future.next_payment_date = later.period_end;
+    future.next_payment_date = next.toISOString();
     const actualCreation = future.createdAt;
     future.createdAt = new Date(now - 86400000).toISOString();
     future.invoices_history = [later];
@@ -264,6 +277,9 @@ export async function checkSchedule(
       vi.setSystemTime(end.getTime() + 61000);
       await run();
       await unlinked();
+      expect((await read()).nextCheck).toEqual(
+        new Date(end.getTime() + 300000),
+      );
       future.createdAt = actualCreation;
       duplicate = true;
       await retry();
@@ -285,13 +301,38 @@ export async function checkSchedule(
       paymentTime = new Date(end.getTime() - 1000).toISOString();
       await retry();
       await unlinked();
-      paymentTime = startsAt;
+      if (monthEnd) {
+        paymentTime = new Date(end.getTime() + 389000).toISOString();
+        vi.setSystemTime(end.getTime() + 300000);
+        await run();
+        await unlinked();
+        expect((await read()).nextCheck).toEqual(
+          new Date(end.getTime() + 900000),
+        );
+        vi.setSystemTime(end.getTime() + 900000);
+        for (const invalid of [
+          {
+            period_start: new Date(
+              Date.parse(later.period_start) - 1000,
+            ).toISOString(),
+          },
+          { period_end: next.toISOString() },
+          { subscription: id() },
+          { customer: id() },
+        ]) {
+          future.invoices_history = [{ ...later, ...invalid }];
+          await retry();
+          await unlinked();
+          expect((await read()).nextCheck).toBeNull();
+        }
+        future.invoices_history = [later];
+      } else paymentTime = startsAt;
       await retry();
       expect(await read()).toMatchObject({
         state: "confirmed",
         renewal: {
           subscriptionCode: newCode,
-          nextPaymentAt: new Date(later.period_end),
+          nextPaymentAt: next,
         },
       });
       expect(
@@ -299,6 +340,21 @@ export async function checkSchedule(
           where: { checkoutId: first.id, state: "paid" },
         }),
       ).toBe(1);
+      const saved = await db.testInvoice.findFirstOrThrow({
+        where: { checkoutId: first.id },
+      });
+      expect(saved.periodStart).toEqual(new Date(later.period_start));
+      expect(saved.periodEnd).toEqual(new Date(later.period_end));
+      expect(saved.paidAt).toEqual(new Date(paymentTime));
+      const term = async () =>
+        (await panel()).items.find((item) => item.id === first.id)?.renewal
+          ?.period;
+      expect(await term()).toMatchObject({
+        state: "active",
+        periodEnd: next.toISOString(),
+      });
+      vi.setSystemTime(end.getTime() - 1);
+      expect(await term()).toBeNull();
       expect(posts).toEqual(["subscription"]);
     } finally {
       vi.useRealTimers();
