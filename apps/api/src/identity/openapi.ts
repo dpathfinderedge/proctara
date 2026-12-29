@@ -638,7 +638,12 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     organizationInput,
   ],
   ["context", "post", "Select a verified membership", org, org],
-  ["workspace", "get", "Active workspace and entitlement", workspaceResponse],
+  [
+    "workspace",
+    "get",
+    "Active workspace with effective plan tier and trial indicator for admins",
+    workspaceResponse,
+  ],
   [
     "workspace",
     "patch",

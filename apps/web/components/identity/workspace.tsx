@@ -193,7 +193,10 @@ export function WorkspacePanel({
                   : workspace.role}{" "}
                 {workspace.plan && (
                   <>
-                    · {workspace.plan === "free" ? "Free plan" : workspace.plan}
+                    ·{" "}
+                    {workspace.plan.charAt(0).toUpperCase() +
+                      workspace.plan.slice(1)}{" "}
+                    {workspace.trial ? "trial" : "plan"}
                   </>
                 )}
               </p>

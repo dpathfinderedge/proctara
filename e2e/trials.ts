@@ -70,6 +70,12 @@ export async function checkTrial(
     });
     // Exercise the real dispatch immediately instead of waiting for the 30s schedule.
     await dispatchSubscription(db, env, change.id);
+    await billing.goto("/workspace");
+    await expect(
+      billing.getByText("Organization Admin · Professional trial", {
+        exact: true,
+      }),
+    ).toBeVisible();
     await billing.goto("/workspace/cohorts");
     await expect(
       billing.getByLabel("Cohort name", { exact: true }),

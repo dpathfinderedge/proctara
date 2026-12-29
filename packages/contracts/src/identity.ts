@@ -69,6 +69,7 @@ export const workspaceResponse = z.object({
   name: z.string(),
   role: orgRole,
   plan: z.string().nullable(),
+  trial: z.literal(true).optional(),
   capabilities: z.array(planCapability),
   requireAdminMfa: z.boolean(),
   memberCount: z.number().nullable(),

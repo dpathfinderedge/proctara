@@ -324,7 +324,9 @@ export function identityRoutes(
       id: org.id,
       name: org.name,
       role: m.role,
-      plan: m.role === "admin" ? org.planId : null,
+      plan: m.role === "admin" ? (org.plan.tier ?? "custom") : null,
+      ...(m.role === "admin" &&
+        org.subscriptionState === "trial" && { trial: true }),
       capabilities: m.role === "admin" ? includedCapabilities(org.plan) : [],
       requireAdminMfa: org.requireAdminMfa,
       memberCount:
