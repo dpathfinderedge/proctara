@@ -2,6 +2,8 @@ import { createHmac, randomUUID } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
 import { environment } from "../src/config.js";
 import { signed } from "../src/billing/webhook.js";
+import { monthEndPeriod } from "../src/billing/paystack-invoices.js";
+import { renewalPeriod } from "../src/billing/renewal-period.js";
 import {
   initialize,
   verify,
@@ -61,6 +63,32 @@ const payment = {
 const reply = (data: unknown) => Response.json({ status: true, data });
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+test("month-end coverage waits for both the agreed switch and payment", () => {
+  const startsAt = new Date("2026-12-31T09:39:00Z");
+  const period = monthEndPeriod(startsAt, "monthly");
+  const periodEnd = new Date("2027-01-28T09:39:00Z");
+  expect(period).toEqual({
+    periodStart: new Date("2026-12-28T09:39:00Z"),
+    periodEnd: new Date(periodEnd.getTime() - 1000),
+  });
+  if (!period) throw Error("Missing monthly period");
+  expect(monthEndPeriod(period.periodStart, "monthly")).toBeNull();
+  const offMinute = new Date(startsAt.getTime() + 1);
+  expect(monthEndPeriod(offMinute, "monthly")).toBeNull();
+  const paidAt = new Date(startsAt.getTime() + 389000);
+  const coverage = (at: Date, settled = paidAt) =>
+    renewalPeriod(
+      "active",
+      [{ ...period, state: "paid", providerId: payment.id, paidAt: settled }],
+      at,
+      startsAt,
+    );
+  expect(coverage(period.periodStart, period.periodStart)).toBeNull();
+  expect(coverage(startsAt)).toBeNull();
+  expect(coverage(paidAt)).toEqual({ state: "active", periodEnd });
+  expect(coverage(periodEnd)).toEqual({ state: "expired", periodEnd: null });
 });
 
 test("hosted or live credentials and orphan endpoint secrets fail startup", () => {
