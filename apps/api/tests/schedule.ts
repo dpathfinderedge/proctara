@@ -242,6 +242,13 @@ export async function checkSchedule(
       renewal: { state: "nonRenewing" },
     });
   } else {
+    future.invoices_history = [{ ...later, paid: false, status: "failed" }];
+    await db.testRenewal.update({
+      where: { checkoutId: first.id },
+      data: { dueAt: new Date() },
+    });
+    await run();
+    expect((await read()).state).toBe("failed");
     future.invoices_history = [later];
     await db.testRenewal.update({
       where: { checkoutId: first.id },

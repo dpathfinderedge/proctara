@@ -200,7 +200,7 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
           organizationId,
           checkoutId,
           periodStart: row.checkout.startsAt,
-          state: { in: ["paid", "reversed"] },
+          state: { in: ["paid", "reversed", "attention"] },
         },
         select: { state: true },
         orderBy: { checkedAt: "desc" },
@@ -210,9 +210,11 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
           ? "confirmed"
           : first?.state === "reversed"
             ? "reversed"
-            : terminal || state === "nonRenewing"
-              ? "cancelled"
-              : null;
+            : first?.state === "attention"
+              ? "failed"
+              : terminal || state === "nonRenewing"
+                ? "cancelled"
+                : null;
       if (payment && row.checkout.state !== payment) {
         const settled = await tx.testCheckout.updateMany({
           where: { id: checkoutId, organizationId, state: row.checkout.state },

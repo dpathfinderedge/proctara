@@ -128,6 +128,7 @@ async function schedule(db: PrismaClient, env: Environment, row: Change) {
       prior.boundary?.getTime() !== startsAt.getTime() ||
       paid?.status !== "success" ||
       !paid.paid ||
+      paid.period_start.getTime() !== current.periodStart.getTime() ||
       paid.period_end.getTime() !== current.periodEnd.getTime() ||
       (paid.transaction && paid.transaction !== current.providerId) ||
       matching.length ||
@@ -138,6 +139,7 @@ async function schedule(db: PrismaClient, env: Environment, row: Change) {
             s.status,
           ),
       ) ||
+      (row.tier !== "starter" && row.tier !== "professional") ||
       env.PAYSTACK_TEST_PLANS?.[`${row.tier}_${row.cadence}`] !==
         renewal.planCode ||
       !(await checkTestPlan(env, row, renewal.planCode)) ||
