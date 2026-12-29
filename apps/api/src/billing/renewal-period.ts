@@ -6,7 +6,9 @@ import type {
 import type { Tx } from "../identity/tenancy.js";
 import type { TestCheckout, TestRenewal } from "../generated/prisma/client.js";
 
-const graceMs = 3 * 24 * 60 * 60 * 1000;
+export function graceDeadline(paidEnd: Date) {
+  return new Date(paidEnd.getTime() + 72 * 60 * 60 * 1000);
+}
 const second = 1000;
 type Invoice = Pick<
   TestInvoice,
@@ -53,7 +55,7 @@ export function renewalPeriod(
   const failed = invoices.some(
     (i) => i.state === "attention" && i.periodStart.getTime() === end.getTime(),
   );
-  const graceEnd = new Date(end.getTime() + graceMs);
+  const graceEnd = graceDeadline(end);
   if (failed && at < graceEnd)
     return { state: "pastDue" as const, periodEnd: graceEnd };
   return { state: "expired" as const, periodEnd: null };

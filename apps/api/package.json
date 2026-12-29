@@ -12,7 +12,7 @@
     "start:worker": "node dist/worker.js",
     "test": "vitest run tests/app.test.ts tests/scanner.test.ts tests/questions.test.ts tests/exports.test.ts tests/paystack.test.ts",
     "verify:evidence": "tsx tests/development-evidence.ts",
-    "test:services": "vitest run tests/services.test.ts tests/identity.test.ts tests/members.test.ts tests/organization.test.ts tests/scanner-service.test.ts tests/assets.test.ts tests/drafts.test.ts tests/monitoring.test.ts tests/checkouts.test.ts tests/export-quota.test.ts tests/invoice-notices.test.ts tests/subscriptions.test.ts tests/enterprise-inquiries.test.ts && vitest run tests/trials.test.ts",
+    "test:services": "vitest run tests/services.test.ts tests/identity.test.ts tests/members.test.ts tests/organization.test.ts tests/scanner-service.test.ts tests/assets.test.ts tests/drafts.test.ts tests/monitoring.test.ts tests/checkouts.test.ts tests/export-quota.test.ts tests/invoice-notices.test.ts tests/subscriptions.test.ts tests/enterprise-inquiries.test.ts && vitest run tests/trials.test.ts tests/paid-periods.test.ts --no-file-parallelism",
     "db:generate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
     "db:migrate": "prisma migrate dev"

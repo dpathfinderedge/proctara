@@ -1,4 +1,5 @@
 import { adminPage, batch } from "./admin-page.js";
+import { recordTransition } from "./paid-periods.js";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
 import type { Environment } from "../config.js";
@@ -21,20 +22,7 @@ export async function expireSubscription(db: PrismaClient, id: string) {
       data: expiredTerms,
     });
     if (!ended.count) return false;
-    const change = await tx.subscriptionChange.findFirstOrThrow({
-      where: { organizationId: id },
-      orderBy: { id: "desc" },
-      select: { id: true, state: true },
-    });
-    if (change.state !== "expired") throw Error("Subscription history missing");
-    await tx.auditEvent.create({
-      data: {
-        organizationId: id,
-        action: "subscription.expired",
-        targetId: String(change.id),
-      },
-    });
-    await tx.subscriptionDispatch.create({ data: { changeId: change.id } });
+    await recordTransition(tx, id, "expired");
     return true;
   });
 }
@@ -69,16 +57,21 @@ export async function dispatchSubscription(
     )
       return;
     const { state, periodEnd } = change;
-    if (state !== "expired" && state !== "trial")
+    if (state !== "expired" && state !== "trial" && state !== "pastDue")
       throw Error("Unsupported subscription dispatch");
-    if (state === "trial" && (!periodEnd || periodEnd <= new Date())) return;
+    if (state !== "expired" && (!periodEnd || periodEnd <= new Date())) return;
     const { page, next } = await adminPage(tx, organizationId, afterMember);
+    const until = periodEnd?.toISOString().slice(0, 16).replace("T", " ");
     const message =
-      state === "trial" && periodEnd
-        ? "Your workspace started a Professional trial. It returns to Free on " +
-          periodEnd.toISOString().slice(0, 16).replace("T", " ") +
-          " UTC with no charge."
-        : "A workspace you administer has moved to Free. Exams in progress can continue. Check Billing before scheduling new exams.";
+      state === "pastDue"
+        ? "Your workspace renewal payment failed. Paid features remain available until " +
+          until +
+          " UTC. Review Billing before then to avoid returning to Free. Exams in progress can continue."
+        : state === "trial"
+          ? "Your workspace started a Professional trial. It returns to Free on " +
+            until +
+            " UTC with no charge."
+          : "A workspace you administer has moved to Free. Exams in progress can continue. Check Billing before scheduling new exams.";
     const notices = await tx.notice.createManyAndReturn({
       data: page.map(({ userId }) => ({
         userId,
@@ -95,9 +88,11 @@ export async function dispatchSubscription(
       await enqueueMail(tx, env.AUTH_SECRET, {
         to: admin.user.email,
         subject:
-          state === "trial"
-            ? "Your Professional trial has started"
-            : "Workspace access has changed",
+          state === "pastDue"
+            ? "Your workspace renewal payment failed"
+            : state === "trial"
+              ? "Your Professional trial has started"
+              : "Workspace access has changed",
         text: message + "\n\n" + env.WEB_ORIGIN + "/workspace/billing",
         expiry: {
           state,

@@ -138,6 +138,7 @@ model SubscriptionDispatch {
 }
 
 model SubscriptionChange {
+  payment SubscriptionPayment?
   notices Notice[]
   @@unique([organizationId,id])
   dispatch SubscriptionDispatch?
@@ -153,6 +154,16 @@ model SubscriptionChange {
   price PlanPrice? @relation(fields:[planId,priceId],references:[planId,id],onUpdate:Restrict,onDelete:Restrict)
   periodEnd DateTime?
   @@index([organizationId,id])
+}
+
+model SubscriptionPayment {
+  providerId String @id
+  organizationId String
+  changeId BigInt
+  change SubscriptionChange @relation(fields:[organizationId,changeId],references:[organizationId,id],onUpdate:Restrict,onDelete:Restrict)
+  periodStart DateTime
+  paidAt DateTime
+  @@unique([organizationId,changeId])
 }
 
 model Plan {
