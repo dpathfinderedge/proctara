@@ -50,11 +50,9 @@ export async function checkTrial(
         expect(
           await offer.evaluate((el) => el.scrollWidth <= el.clientWidth),
         ).toBe(true);
-        await offer
-          .locator("..")
-          .screenshot({
-            path: info.outputPath("trial-" + theme + width + ".png"),
-          });
+        await offer.locator("..").screenshot({
+          path: info.outputPath("trial-" + theme + width + ".png"),
+        });
       }
     }
     const activate = offer.getByRole("button", { name: "Start 14-day trial" });
