@@ -338,6 +338,10 @@ The webhook receiver retries its database transaction once for recognized transi
 
 Choose **Stop renewal** and **Confirm stop** to request cancellation. The worker checks admin access again, uses a transient provider token and [reads the subscription back](https://paystack.com/docs/api/subscription/). Wait for **Renewal stopped**, **Subscription cancelled** or **Subscription complete**. After a timeout the worker reads back the state before allowing a new stop request. If the subscription still shows active after two minutes, check its status before retrying. No test changes organization access.
 
+Stopping renewal preserves the verified paid period. Before switching test tiers or intervals, wait for that period to end. If a confirmed subscription has no verified invoice dates, use **Check status** and review the invoice history. A recurring request is checked again at initialization and when opening the link. One-time tests remain available. Proctara does not automatically create replacements, prorate a charge or issue credit.
+
+The test checkout list includes the server time (`asOf`), the workspace-wide `recurringBlocked` flag and the simulated `renewal.period` when available. Billing shows UTC deadlines. A failed renewal must match the period immediately after a verified payment. The three-day grace period starts when paid coverage ends, even if verification arrives late. Repeated signals cannot extend it. Sandbox dates never activate a paid workspace plan.
+
 #### Subscription invoices and test receipts
 
 Apply `20261227000300_sandbox_invoices` before updating the development API and worker. It creates a tenant-scoped ledger and schedules a read for previously linked subscriptions that have no next check. The update can briefly lock those test renewal rows. Keep the invoice ledger on application rollback and forward-fix schema issues.

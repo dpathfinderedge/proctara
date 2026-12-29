@@ -12,6 +12,16 @@ export const checkoutRequest = checkoutSelection.extend({
   expectedAmountMinor: amount,
 });
 export const renewalStatus = z.strictObject({
+  period: z
+    .discriminatedUnion("state", [
+      z.strictObject({
+        state: z.enum(["active", "cancelling", "pastDue"]),
+        periodEnd: z.iso.datetime(),
+      }),
+      z.strictObject({ state: z.literal("expired"), periodEnd: z.null() }),
+    ])
+    .nullable()
+    .optional(),
   state: z.enum([
     "waiting",
     "active",
@@ -49,6 +59,8 @@ export const checkoutStatus = checkoutSelection
     canCheck: z.boolean(),
   });
 export const checkoutList = z.strictObject({
+  recurringBlocked: z.boolean(),
+  asOf: z.iso.datetime(),
   amountMinor: amount.nullable(),
   recurringEnabled: z.boolean(),
   items: z.array(checkoutStatus).max(10),

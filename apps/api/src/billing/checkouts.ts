@@ -10,15 +10,16 @@ import {
   checkoutRequest,
   checkoutStatus,
 } from "@proctara/contracts";
-import type {
-  TestCheckout,
-  TestRenewal,
-  TestRenewalState,
-} from "../generated/prisma/client.js";
+import type { TestCheckout, TestRenewal } from "../generated/prisma/client.js";
 import type { Environment } from "../config.js";
 import { audit, workspace, type Actor, type Tx } from "../identity/tenancy.js";
 import { denied, IdentityError } from "../identity/errors.js";
 import { checkoutUrl, testKey } from "./paystack.js";
+import {
+  blockingRenewal,
+  hasOtherRenewal,
+  renewalPeriod,
+} from "./renewal-period.js";
 
 function codeKey(env: Environment, reference: string) {
   return Buffer.from(
@@ -53,12 +54,6 @@ function unsealCode(env: Environment, reference: string, encoded: string) {
   ]).toString("utf8");
 }
 
-const openStates: TestRenewalState[] = [
-  "waiting",
-  "active",
-  "attention",
-  "review",
-];
 function status(
   row: TestCheckout & { renewal: TestRenewal | null },
   memberId: string,
@@ -112,16 +107,42 @@ const fixtureAmount = (env: Environment) =>
 
 export async function listCheckouts(tx: Tx, actor: Actor, env: Environment) {
   const member = await admin(tx, actor);
+  const now = new Date();
+  const asOf = now.toISOString();
   if (!testKey(env))
-    return { amountMinor: null, recurringEnabled: false, items: [] };
+    return {
+      amountMinor: null,
+      recurringEnabled: false,
+      recurringBlocked: false,
+      asOf,
+      items: [],
+    };
+  const include = {
+    renewal: {
+      include: {
+        invoices: {
+          // Configured recurring tests have at most three invoice periods.
+          orderBy: { periodStart: "desc" as const },
+          take: 3,
+          select: {
+            state: true,
+            periodStart: true,
+            periodEnd: true,
+            paidAt: true,
+            providerId: true,
+          },
+        },
+      },
+    },
+  };
   // Keep renewal controls available even after ten more one-time payments.
   const managed = await tx.testCheckout.findMany({
     where: {
       organizationId: member.organizationId,
-      renewal: { state: { in: openStates } },
+      renewal: blockingRenewal(now),
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    include: { renewal: true },
+    include,
     take: 10,
   });
   const rows = await tx.testCheckout.findMany({
@@ -129,14 +150,32 @@ export async function listCheckouts(tx: Tx, actor: Actor, env: Environment) {
       organizationId: member.organizationId,
       id: { notIn: managed.map((row) => row.id) },
     },
-    include: { renewal: true },
+    include,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 10 - managed.length,
   });
   return checkoutList.parse({
+    asOf,
+    recurringBlocked: managed.length > 0,
     amountMinor: fixtureAmount(env),
     recurringEnabled: !!env.PAYSTACK_TEST_PLANS,
-    items: [...managed, ...rows].map((row) => status(row, member.id)),
+    items: [...managed, ...rows].map((row) => {
+      const item = status(row, member.id);
+      if (item.renewal && row.renewal) {
+        const term = renewalPeriod(
+          row.renewal.state,
+          row.renewal.invoices,
+          now,
+        );
+        item.renewal.period =
+          term &&
+          (term.state === "expired"
+            ? term
+            : { state: term.state, periodEnd: term.periodEnd.toISOString() });
+        if (managed.some((other) => other.id !== row.id)) item.canOpen = false;
+      }
+      return item;
+    }),
   });
 }
 
@@ -173,23 +212,25 @@ export async function requestCheckout(
         "CHECKOUT_CONFLICT",
         "Start a new test for a different selection.",
       );
-    return status(existing, member.id);
+    const previous = status(existing, member.id);
+    if (
+      previous.canOpen &&
+      recurring &&
+      (await hasOtherRenewal(tx, organizationId, existing.id))
+    )
+      previous.canOpen = false;
+    return previous;
   }
   const code = recurring
     ? env.PAYSTACK_TEST_PLANS?.[`${tier}_${cadence}`]
     : undefined;
   if (recurring) {
     if (!code) throw denied();
-    if (
-      await tx.testRenewal.findFirst({
-        where: { organizationId, state: { in: openStates } },
-        select: { checkoutId: true },
-      })
-    )
+    if (await hasOtherRenewal(tx, organizationId))
       throw new IdentityError(
         409,
         "RENEWAL_EXISTS",
-        "Finish or stop the current recurring test first.",
+        "Check the existing subscription and wait for its paid period to end before starting another recurring test.",
       );
   }
   const plan = await tx.plan.findUnique({ where: { tier } });
@@ -247,6 +288,12 @@ export async function checkoutAction(
   const summary = status(row, member.id);
   if (action === "open") {
     if (!summary.canOpen || !row.sealedCode) throw denied();
+    if (row.renewal && (await hasOtherRenewal(tx, organizationId, row.id)))
+      throw new IdentityError(
+        409,
+        "RENEWAL_EXISTS",
+        "Another recurring test is still open or paid through a future date.",
+      );
     const link = checkoutUrl(unsealCode(env, row.reference, row.sealedCode));
     await audit(tx, actor.user.id, organizationId, "checkout.opened", id);
     return link;

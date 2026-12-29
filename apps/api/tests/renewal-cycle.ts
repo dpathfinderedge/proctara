@@ -12,6 +12,8 @@ import { reconcileRenewals } from "../src/billing/test-renewals.js";
 import { dispatchInvoiceNotices } from "../src/billing/invoice-notices.js";
 import { createApp } from "../src/app.js";
 import { checkFailedDelivery } from "./failed-delivery.js";
+import { renewalPeriod } from "../src/billing/renewal-period.js";
+import { effectiveOrganization } from "../src/identity/entitlements.js";
 
 export async function checkRenewalCycle(
   db: PrismaClient,
@@ -162,6 +164,16 @@ export async function checkRenewalCycle(
     db.notice.count({
       where: { billingOrganizationId: organizationId, billingState },
     });
+  const coverage = async (iso: string) =>
+    renewalPeriod(
+      (await renewal()).state,
+      await db.testInvoice.findMany({
+        where,
+        take: 3,
+        orderBy: { periodStart: "desc" },
+      }),
+      new Date(iso),
+    );
   const created = { ...pay, plan, id: 19, subscription_code };
   const before = await renewal();
   await send("subscription.create", {
@@ -211,6 +223,10 @@ export async function checkRenewalCycle(
   expect((await renewal()).failures).toBe(1);
   expect(await noticeCount("attention")).toBe(0);
   expect(await db.testInvoice.count({ where })).toBe(1);
+  expect(await coverage(failed.period_start)).toEqual({
+    state: "expired",
+    periodEnd: null,
+  });
   history.push(failed);
   remote = "attention";
   scheduled = new Date(Date.now() + 600000);
@@ -231,6 +247,18 @@ export async function checkRenewalCycle(
   await expect(
     invoiceReceipt(db, admin, env, declined.id),
   ).rejects.toMatchObject({ status: 403 });
+  const graceEnd = new Date("2027-02-04T00:00:00.000Z");
+  const grace = await coverage(failed.period_start);
+  expect(grace).toEqual({ state: "pastDue", periodEnd: graceEnd });
+  expect(await coverage("2027-01-31T23:59:59.999Z")).toEqual({
+    state: "active",
+    periodEnd: new Date(failed.period_start),
+  });
+  expect(await coverage("2027-02-03T23:59:59.999Z")).toEqual(grace);
+  expect(await coverage(graceEnd.toISOString())).toEqual({
+    state: "expired",
+    periodEnd: null,
+  });
   await failure().expect(200);
   expect((await renewal()).dueAt).toEqual(scheduled);
   // Paystack's attention example includes a numeric paid flag and a
@@ -265,6 +293,7 @@ export async function checkRenewalCycle(
   await checkSchedule(1, 60000);
   expect(await noticeCount("attention")).toBe(1);
   remote = "complete";
+  expect(await coverage(failed.period_start)).toEqual(grace);
   await send("subscription.disable", {
     domain: "test",
     subscription_code,
@@ -366,6 +395,55 @@ export async function checkRenewalCycle(
   expect((await renewal()).dueAt).toBeNull();
   expect(await db.testInvoice.count({ where })).toBe(3);
   expect(await noticeCount("paid")).toBe(1);
+  const restored = await coverage(final.period_start);
+  expect(restored).toEqual({
+    state: "cancelling",
+    periodEnd: new Date(final.period_end),
+  });
+  // Only the isolated fixture applies the projected terms to the real
+  // entitlement checks. A test checkout cannot grant commercial access.
+  if (grace?.state !== "pastDue" || restored?.state !== "cancelling")
+    throw Error("Missing periods");
+  const rollback = Error("Undo entitlement fixture");
+  await expect(
+    db.$transaction(async (tx) => {
+      const plan = await tx.plan.create({
+        data: { id: randomUUID(), capabilities: ["cohortManagement"] },
+      });
+      const price = await tx.planPrice.create({
+        data: {
+          planId: plan.id,
+          cadence: "monthly",
+          amountMinor: 10000n,
+          minorDigits: 2,
+          currency: "NGN",
+          effectiveAt: new Date(0),
+        },
+      });
+      for (const period of [grace, restored]) {
+        const org = await tx.organization.update({
+          where: { id: organizationId },
+          data: {
+            periodEnd: period.periodEnd,
+            subscriptionState: period.state,
+            planId: plan.id,
+            priceId: price.id,
+          },
+          include: { plan: true },
+        });
+        const before = await effectiveOrganization(
+          tx,
+          org,
+          new Date(period.periodEnd.getTime() - 1),
+        );
+        expect(before.plan.capabilities).toContain("cohortManagement");
+        const after = await effectiveOrganization(tx, org, period.periodEnd);
+        expect(after.planId).toBe("free");
+        expect(after.plan.capabilities).not.toContain("cohortManagement");
+      }
+      throw rollback;
+    }),
+  ).rejects.toBe(rollback);
   expect(
     (await db.organization.findUniqueOrThrow({ where: { id: organizationId } }))
       .planId,

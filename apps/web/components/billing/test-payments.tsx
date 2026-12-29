@@ -33,6 +33,7 @@ const money = new Intl.NumberFormat("en-NG", {
 const date = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeStyle: "short",
+  timeZone: "UTC",
 });
 type Payment = z.infer<typeof checkoutStatus>;
 type Selection = z.infer<typeof checkoutSelection>;
@@ -73,8 +74,30 @@ function RenewalDetails({
         <span className="text-muted-foreground">
           Next test payment{" "}
           <time dateTime={renewal.nextPaymentAt}>
-            {date.format(new Date(renewal.nextPaymentAt))}
+            {date.format(new Date(renewal.nextPaymentAt))} UTC
           </time>
+        </span>
+      )}
+      {renewal.period && (
+        <span className="basis-full text-muted-foreground">
+          {renewal.period.state === "expired" ? (
+            "Simulated access ended. The workspace plan is unchanged."
+          ) : (
+            <>
+              {renewal.period.state === "pastDue"
+                ? "Three-day test grace period ends "
+                : renewal.period.state === "cancelling"
+                  ? "Test access ends "
+                  : "Test period ends "}
+              <time
+                className="font-medium text-foreground"
+                dateTime={renewal.period.periodEnd}
+              >
+                {date.format(new Date(renewal.period.periodEnd))} UTC
+              </time>
+              .
+            </>
+          )}
         </span>
       )}
     </div>
@@ -131,11 +154,22 @@ export function TestPayments({
         )
       )
         return 3000;
-      return rows.some(
-        (item) => active(item) || item.renewal?.state === "waiting",
+      if (
+        rows.some((item) => active(item) || item.renewal?.state === "waiting")
       )
-        ? 15000
-        : false;
+        return 15000;
+      if (!query.state.data) return false;
+      const asOf = Date.parse(query.state.data.asOf);
+      const deadlines = rows.flatMap((row) =>
+        row.renewal?.period?.periodEnd
+          ? [Date.parse(row.renewal.period.periodEnd)]
+          : [],
+      );
+      if (!deadlines.length) return false;
+      return Math.min(
+        2147483647,
+        Math.max(1000, Math.min(...deadlines) - asOf + 250),
+      );
     },
     retry: false,
   });
@@ -149,12 +183,7 @@ export function TestPayments({
       </Card>
     );
   if (!query.data?.amountMinor) return null;
-  const { amountMinor, items, recurringEnabled } = query.data;
-  const managed = items.some(
-    (item) =>
-      item.renewal &&
-      ["active", "attention", "waiting", "review"].includes(item.renewal.state),
-  );
+  const { amountMinor, items, recurringEnabled, recurringBlocked } = query.data;
   const disabled = busy || isSubmitting;
   const requested = items.find((item) => item.id === requestedId);
   const feedback = requested
@@ -269,10 +298,11 @@ export function TestPayments({
           </label>
           {recurringEnabled && (
             <div className="sm:col-span-full lg:col-span-2 lg:row-start-2">
-              {managed ? (
+              {recurringBlocked ? (
                 <p className="text-sm leading-6 text-muted-foreground">
-                  Only one-time tests are available while a recurring test is
-                  open.
+                  Only one-time tests are available until renewal stops and the
+                  paid period ends. Check the subscription below if dates are
+                  missing.
                 </p>
               ) : (
                 <label className="flex cursor-pointer items-start gap-3 text-sm">
@@ -358,7 +388,7 @@ export function TestPayments({
                     </div>
                     <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
                       <time dateTime={item.createdAt}>
-                        {date.format(new Date(item.createdAt))}
+                        {date.format(new Date(item.createdAt))} UTC
                       </time>
                       <span className="block font-mono text-[11px] wrap-anywhere select-all sm:text-xs">
                         {item.reference}
@@ -415,7 +445,9 @@ export function TestPayments({
                         className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-4"
                       >
                         <p className="text-sm leading-6">
-                          Stop future test payments for this subscription?
+                          Stop future test payments for this subscription? The
+                          paid period stays in place. No automatic prorated
+                          charge or credit applies.
                         </p>
                         <div className="flex flex-wrap gap-2">
                           <Button
