@@ -8,6 +8,9 @@ export const checkoutSelection = z.strictObject({
   recurring: z.boolean().optional(),
 });
 export const checkoutRequest = checkoutSelection.extend({
+  replacement: z
+    .strictObject({ checkoutId: z.uuid(), startsAt: z.iso.datetime() })
+    .optional(),
   requestKey: z.uuid(),
   expectedAmountMinor: amount,
 });
@@ -39,6 +42,8 @@ export const renewalStatus = z.strictObject({
 export const checkoutStatus = checkoutSelection
   .omit({ recurring: true })
   .extend({
+    startsAt: z.iso.datetime().optional(),
+    canReplace: z.boolean().optional(),
     renewal: renewalStatus.nullable(),
     id: z.uuid(),
     reference: z.string().regex(/^pt-test-[a-f0-9-]{36}$/),

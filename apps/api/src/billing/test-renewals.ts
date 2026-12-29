@@ -194,6 +194,42 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
     });
     if (!updated.count) return;
     await recordInvoices(tx, row, invoices.updates);
+    if (row.checkout.startsAt) {
+      const first = await tx.testInvoice.findFirst({
+        where: {
+          organizationId,
+          checkoutId,
+          periodStart: row.checkout.startsAt,
+          state: { in: ["paid", "reversed", "attention"] },
+        },
+        select: { state: true },
+        orderBy: { checkedAt: "desc" },
+      });
+      const payment =
+        first?.state === "paid"
+          ? "confirmed"
+          : first?.state === "reversed"
+            ? "reversed"
+            : first?.state === "attention"
+              ? "failed"
+              : terminal || state === "nonRenewing"
+                ? "cancelled"
+                : null;
+      if (payment && row.checkout.state !== payment) {
+        const settled = await tx.testCheckout.updateMany({
+          where: { id: checkoutId, organizationId, state: row.checkout.state },
+          data: { state: payment },
+        });
+        if (settled.count)
+          await tx.auditEvent.create({
+            data: {
+              organizationId,
+              targetId: checkoutId,
+              action: "checkout." + payment,
+            },
+          });
+      }
+    }
     if (
       row.state !== state ||
       row.nextPaymentAt?.getTime() !== nextPaymentAt?.getTime()

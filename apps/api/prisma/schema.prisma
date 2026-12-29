@@ -234,6 +234,7 @@ model TestInvoice {
 }
 
 model TestRenewal {
+  replacements TestCheckout[] @relation("Replacement")
   invoices TestInvoice[]
   checkoutId String @id
   organizationId String
@@ -254,6 +255,12 @@ model TestRenewal {
 }
 
 model TestCheckout {
+  replacesId String?
+  replaces TestRenewal? @relation("Replacement",fields:[organizationId,replacesId],references:[organizationId,checkoutId],onDelete:Restrict,onUpdate:Restrict)
+  customerReference String?
+  startsAt DateTime?
+  @@index([organizationId,replacesId])
+  @@index([customerReference])
   renewal TestRenewal?
   @@unique([organizationId,id])
   id String @id @default(uuid())

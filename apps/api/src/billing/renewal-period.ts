@@ -4,6 +4,7 @@ import type {
   TestRenewalState,
 } from "../generated/prisma/client.js";
 import type { Tx } from "../identity/tenancy.js";
+import type { TestCheckout, TestRenewal } from "../generated/prisma/client.js";
 
 const graceMs = 3 * 24 * 60 * 60 * 1000;
 const second = 1000;
@@ -85,14 +86,71 @@ export async function hasOtherRenewal(
   tx: Tx,
   organizationId: string,
   except?: string,
+  replacing?: string,
 ) {
   const existing = await tx.testRenewal.findFirst({
     where: {
       organizationId,
-      ...(except && { checkoutId: { not: except } }),
+      checkoutId: {
+        notIn: [except, replacing].filter((id) => id !== undefined),
+      },
       ...blockingRenewal(new Date()),
     },
     select: { checkoutId: true },
   });
   return !!existing;
+}
+
+// Keep a buffer for provider round trips. A past start_date must never
+// turn a requested future switch into an immediate debit.
+export function switchDate(
+  row: TestCheckout & {
+    renewal: (TestRenewal & { invoices: Invoice[] }) | null;
+  },
+  now: Date,
+) {
+  const r = row.renewal;
+  if (
+    row.state !== "confirmed" ||
+    r?.state !== "nonRenewing" ||
+    !r.customerId ||
+    !r.subscriptionCode ||
+    r.stopSessionId ||
+    r.invoices.some(
+      (i) =>
+        i.state === "unverified" ||
+        i.state === "pending" ||
+        i.periodStart > now,
+    )
+  )
+    return null;
+  const term = renewalPeriod(r.state, r.invoices, now);
+  return term?.state === "cancelling" &&
+    term.periodEnd.getTime() > now.getTime() + 120000
+    ? term.periodEnd
+    : null;
+}
+
+export async function stoppedSource(
+  tx: Tx,
+  organizationId: string,
+  id: string,
+  startsAt: Date,
+  except?: string,
+) {
+  const source = await tx.testCheckout.findFirst({
+    where: { organizationId, id },
+    include: {
+      renewal: {
+        include: { invoices: { orderBy: { periodStart: "desc" }, take: 3 } },
+      },
+    },
+  });
+  if (
+    !source?.renewal ||
+    switchDate(source, new Date())?.getTime() !== startsAt.getTime() ||
+    (await hasOtherRenewal(tx, organizationId, id, except))
+  )
+    return null;
+  return { ...source, renewal: source.renewal };
 }

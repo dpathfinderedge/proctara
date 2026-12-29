@@ -56,7 +56,8 @@ export async function paystackRequest(
   return parseProviderJson(Buffer.concat(chunks).toString("utf8"));
 }
 
-export const customer = (row: TestCheckout) => row.reference + "@example.com";
+export const customer = (row: TestCheckout) =>
+  (row.customerReference ?? row.reference) + "@example.com";
 const metadata = (row: TestCheckout) => ({
   binding: row.binding,
   tier: row.tier,

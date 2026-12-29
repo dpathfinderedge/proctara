@@ -107,6 +107,7 @@ export async function readSubscription(env: Environment, row: Renewal) {
         ]),
         next_payment_date: z.iso.datetime({ offset: true }).nullish(),
         email_token: z.string().min(1).max(512).nullish(),
+        authorization: z.unknown().optional(),
       }),
     })
     .safeParse(result);
@@ -124,6 +125,14 @@ export async function readSubscription(env: Environment, row: Renewal) {
         ? new Date(data.next_payment_date)
         : null,
     token: data.email_token,
+    authorization: z
+      .object({
+        channel: z.literal("card"),
+        reusable: z.literal(true),
+        authorization_code: z.string().regex(/^AUTH_[a-zA-Z0-9_-]{4,128}$/),
+      })
+      .safeParse(data.authorization).data?.authorization_code,
+    boundary: data.next_payment_date ? new Date(data.next_payment_date) : null,
   };
 }
 
