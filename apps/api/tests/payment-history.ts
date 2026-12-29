@@ -30,6 +30,9 @@ export async function checkPaymentHistory(
   const { receiptId } = item;
   const where = { id: organizationId };
   const denied = { code: "ACCESS_DENIED" };
+  const unscoped = { ...admin, activeOrganizationId: null };
+  await expect(list(unscoped)).rejects.toMatchObject(denied);
+  await expect(receipt(unscoped, receiptId)).rejects.toMatchObject(denied);
   await expect(list(admin, { after: "bad" })).rejects.toThrow();
   await expect(list(admin, { organizationId })).rejects.toThrow();
   expect((await list(other)).items).toHaveLength(0);

@@ -12,6 +12,7 @@ import { priceView } from "./overview.js";
 import { PaymentReceipt } from "./receipt.js";
 
 async function scope(tx: Tx, actor: Actor) {
+  if (!actor.activeOrganizationId) throw denied();
   const member = await readWorkspace(
     tx,
     actor,
