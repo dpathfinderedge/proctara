@@ -366,7 +366,7 @@ export function BillingOverview({
         />
       )}
       <PaymentHistory
-        key={JSON.stringify([organizationId, userId])}
+        key={JSON.stringify(["payments", organizationId, userId])}
         organizationId={organizationId}
         userId={userId}
       />
