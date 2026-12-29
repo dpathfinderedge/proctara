@@ -8,25 +8,49 @@ import type { noticeQuery } from "@proctara/contracts";
 import { denied } from "./errors.js";
 import type { Actor, Tx } from "./tenancy.js";
 
-// Existing account messages remain available across workspaces. Invoice
+// Existing account messages remain available across workspaces. Billing
 // messages require current admin access in the active workspace on every read.
 export function visibleNotices(actor: Actor): Prisma.NoticeWhereInput {
   const { activeOrganizationId, user, secondFactorVerified } = actor;
-  const account = { billingOrganizationId: null };
+  const account = {
+    billingOrganizationId: null,
+    subscriptionOrganizationId: null,
+  };
   if (!activeOrganizationId) return { userId: user.id, ...account };
+  const admin = {
+    ...billingAdmin,
+    ...(user.twoFactorEnabled && secondFactorVerified
+      ? {}
+      : { organization: { requireAdminMfa: false } }),
+  };
   return {
     userId: user.id,
     OR: [
       account,
       {
         billingOrganizationId: activeOrganizationId,
-        billingMember: {
-          ...billingAdmin,
-          ...(user.twoFactorEnabled && secondFactorVerified
-            ? {}
-            : { organization: { requireAdminMfa: false } }),
-        },
+        billingMember: admin,
         billingDispatch: currentInvoiceNotice(new Date()),
+      },
+      {
+        subscriptionOrganizationId: activeOrganizationId,
+        subscriptionMember: admin,
+        subscriptionChange: {
+          OR: [
+            {
+              state: "expired",
+              organization: { subscriptionState: "expired" },
+            },
+            {
+              state: "trial",
+              periodEnd: { gt: new Date() },
+              organization: {
+                subscriptionState: "trial",
+                periodEnd: { gt: new Date() },
+              },
+            },
+          ],
+        },
       },
     ],
   };
@@ -66,14 +90,19 @@ export async function notices(
       createdAt: true,
       readAt: true,
       billingInvoiceId: true,
+      subscriptionChangeId: true,
     },
   });
   return {
     ...(await noticeCount(tx, actor)),
-    items: rows.slice(0, 10).map(({ billingInvoiceId, ...item }) => ({
-      ...item,
-      ...(billingInvoiceId ? { target: "billing" as const } : {}),
-    })),
+    items: rows
+      .slice(0, 10)
+      .map(({ billingInvoiceId, subscriptionChangeId, ...item }) => ({
+        ...item,
+        ...(billingInvoiceId || subscriptionChangeId
+          ? { target: "billing" as const }
+          : {}),
+      })),
     next: rows.length > 10 ? rows[9]?.id : null,
   };
 }

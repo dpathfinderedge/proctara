@@ -47,6 +47,17 @@ const terms = z.strictObject({
   periodEnd: z.iso.datetime().nullable(),
   price: billingPrice.nullable(),
 });
+export const professionalTrial = z.strictObject({
+  tier: z.literal("professional"),
+  days: z.literal(14),
+});
+export const startTrialRequest = professionalTrial.extend({
+  confirm: z.literal(true),
+});
+export const trialActivation = professionalTrial.extend({
+  periodEnd: z.iso.datetime(),
+});
+
 export const enterpriseInquiry = z.strictObject({
   requestKey: z.uuid(),
   preview: z.boolean(),
@@ -66,6 +77,7 @@ export const enterpriseContact = z.strictObject({
 });
 
 export const billingOverview = z.strictObject({
+  trialOffer: professionalTrial.nullable(),
   enterpriseContact: enterpriseContact.nullable(),
   current: billingPlan.extend(terms.shape),
   usage: z.strictObject({

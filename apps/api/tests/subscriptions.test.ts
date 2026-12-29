@@ -6,7 +6,7 @@ import { readEnvironment } from "../src/config.js";
 import { billing } from "../src/billing/overview.js";
 import {
   expireSubscription,
-  dispatchExpiry,
+  dispatchSubscription,
 } from "../src/billing/subscriptions.js";
 import { principal, readWorkspace } from "../src/identity/tenancy.js";
 import { exam } from "../src/assignments/exam.js";
@@ -209,7 +209,7 @@ test("concurrent admissions, term expiry, renewals and durable admin notificatio
     const record = await db.subscriptionChange.findFirstOrThrow({
       where: { organizationId, state: "expired" },
     });
-    const notify = () => dispatchExpiry(db, env, record.id);
+    const notify = () => dispatchSubscription(db, env, record.id);
     await Promise.all([notify(), notify()]);
     expect(await db.notice.count({ where: { userId: { in: users } } })).toBe(1);
     expect(await db.notice.count({ where: { userId: adminId } })).toBe(1);
@@ -258,7 +258,7 @@ test("concurrent admissions, term expiry, renewals and durable admin notificatio
       where,
       data: { ...contract, subscriptionState: "active", periodEnd: future },
     });
-    await dispatchExpiry(db, env, stale.id);
+    await dispatchSubscription(db, env, stale.id);
     expect(await db.notice.count({ where: { userId: adminId } })).toBe(1);
     expect((await overview()).current.price?.amountMinor).toBe("10000");
 

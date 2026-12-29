@@ -7,6 +7,7 @@ import {
 import { listInvoices, invoiceReceipt } from "../billing/test-invoices.js";
 import { billing } from "../billing/overview.js";
 import { requestInquiry } from "../billing/enterprise-inquiries.js";
+import { startTrial } from "../billing/trials.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
 import { includedCapabilities } from "./entitlements.js";
@@ -216,6 +217,10 @@ export function identityRoutes(
     },
     "RepeatableRead",
   );
+  route("post", "/organization/trials", (tx, actor, req) => {
+    z.strictObject({}).parse(req.query);
+    return startTrial(tx, actor, req.body);
+  });
   route("post", "/organization/enterprise-inquiries", (tx, actor, req) => {
     z.strictObject({}).parse(req.query);
     return requestInquiry(tx, actor, env, req.body);
@@ -319,7 +324,9 @@ export function identityRoutes(
       id: org.id,
       name: org.name,
       role: m.role,
-      plan: m.role === "admin" ? org.planId : null,
+      plan: m.role === "admin" ? (org.plan.tier ?? "custom") : null,
+      ...(m.role === "admin" &&
+        org.subscriptionState === "trial" && { trial: true }),
       capabilities: m.role === "admin" ? includedCapabilities(org.plan) : [],
       requireAdminMfa: org.requireAdminMfa,
       memberCount:

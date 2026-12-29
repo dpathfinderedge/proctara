@@ -138,6 +138,8 @@ model SubscriptionDispatch {
 }
 
 model SubscriptionChange {
+  notices Notice[]
+  @@unique([organizationId,id])
   dispatch SubscriptionDispatch?
   id BigInt @id @default(autoincrement())
   organizationId String
@@ -345,6 +347,7 @@ model ReportExport {
 }
 
 model Membership {
+  subscriptionNotices Notice[] @relation("SubscriptionRecipient")
   enterpriseInquiries EnterpriseInquiry[]
   billingNotices Notice[]
   reportExports ReportExport[]
@@ -602,6 +605,11 @@ model AuditEvent {
 }
 
 model Notice {
+  subscriptionOrganizationId String?
+  subscriptionChangeId BigInt?
+  subscriptionChange SubscriptionChange? @relation(fields:[subscriptionOrganizationId,subscriptionChangeId],references:[organizationId,id],onUpdate:Restrict,onDelete:Restrict,map:"Notice_subscription_change_fkey")
+  subscriptionMember Membership? @relation("SubscriptionRecipient",fields:[subscriptionOrganizationId,userId],references:[organizationId,userId],onUpdate:Restrict,onDelete:Restrict,map:"Notice_subscription_member_fkey")
+  @@unique([subscriptionChangeId,userId],map:"Notice_subscription_recipient_key")
   billingOrganizationId String?
   billingInvoiceId String?
   billingState TestInvoiceState?
