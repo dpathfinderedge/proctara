@@ -15,7 +15,7 @@ export async function checkSchedule(
   settings: Environment,
   admin: Actor,
   outsider: Actor,
-  mode: "success" | "timeout" | "logout",
+  mode: "success" | "timeout" | "logout" | "late",
 ) {
   const org = admin.activeOrganizationId;
   if (!org) throw Error("Missing organization");
@@ -147,6 +147,7 @@ export async function checkSchedule(
   };
   const future = {
     ...prior,
+    createdAt: new Date().toISOString(),
     id: id(),
     subscription_code: newCode,
     plan: target,
@@ -156,12 +157,26 @@ export async function checkSchedule(
   };
   const posts: string[] = [];
   let sent = false;
+  let visible = mode !== "late";
+  let duplicate = false;
+  let paymentCustomer = customer;
+  let paymentTime = startsAt;
   vi.stubGlobal("fetch", async (address: string, options: RequestInit) => {
     const path = address.slice("https://api.paystack.co/".length);
     const reply = (data: unknown) => Response.json({ status: true, data });
     if (options.method === "POST") posts.push(path);
     if (path.startsWith("subscription?customer=" + customer.id + "&"))
-      return reply(sent ? [future, prior] : [prior]);
+      return reply(
+        sent && visible
+          ? [
+              future,
+              prior,
+              ...(duplicate
+                ? [{ ...future, subscription_code: "SUB_" + randomUUID() }]
+                : []),
+            ]
+          : [prior],
+      );
     if (path === "subscription/" + oldCode) return reply(prior);
     if (path === "subscription/" + newCode) return reply(future);
     if (path === "plan/PLN_profyear")
@@ -181,7 +196,7 @@ export async function checkSchedule(
         start_date: startsAt,
       });
       sent = true;
-      if (mode === "timeout") throw Error("Response lost");
+      if (mode === "timeout" || mode === "late") throw Error("Response lost");
       return reply({ subscription_code: newCode });
     }
     if (path === "subscription/disable") {
@@ -195,9 +210,9 @@ export async function checkSchedule(
         amount: 10000,
         currency: "NGN",
         status: "success",
-        customer,
+        customer: paymentCustomer,
         plan: target,
-        paid_at: startsAt,
+        paid_at: paymentTime,
         reference: "renewal-test",
       });
     throw Error("Unexpected test transport");
@@ -217,6 +232,83 @@ export async function checkSchedule(
     return;
   }
   expect(posts).toEqual(["subscription"]);
+  if (mode === "late") {
+    // The provider took the first payment while the schedule was unlinked.
+    // Its next payment date no longer identifies the original switch.
+    const retry = async () => {
+      await db.testCheckout.update({ where, data: { nextCheck: new Date() } });
+      await run();
+    };
+    for (let i = 0; i < 5; i++) await retry();
+    const pending = await read();
+    expect(pending).toMatchObject({
+      state: "review",
+      nextCheck: new Date(end.getTime() + 60000),
+    });
+    visible = true;
+    future.next_payment_date = later.period_end;
+    const actualCreation = future.createdAt;
+    future.createdAt = new Date(now - 86400000).toISOString();
+    future.invoices_history = [later];
+    const unlinked = async () => {
+      expect(await read()).toMatchObject({
+        state: "review",
+        renewal: { subscriptionCode: null },
+      });
+      expect(
+        await db.testInvoice.count({ where: { checkoutId: first.id } }),
+      ).toBe(0);
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(end.getTime() + 61000);
+      await run();
+      await unlinked();
+      future.createdAt = actualCreation;
+      duplicate = true;
+      await retry();
+      await unlinked();
+      duplicate = false;
+      future.invoices_history = [
+        {
+          ...later,
+          period_start: new Date(end.getTime() + 1000).toISOString(),
+        },
+      ];
+      await retry();
+      await unlinked();
+      future.invoices_history = [later];
+      paymentCustomer = { ...customer, id: id() };
+      await retry();
+      await unlinked();
+      paymentCustomer = customer;
+      paymentTime = new Date(end.getTime() - 1000).toISOString();
+      await retry();
+      await unlinked();
+      paymentTime = startsAt;
+      await retry();
+      expect(await read()).toMatchObject({
+        state: "confirmed",
+        renewal: {
+          subscriptionCode: newCode,
+          nextPaymentAt: new Date(later.period_end),
+        },
+      });
+      expect(
+        await db.testInvoice.count({
+          where: { checkoutId: first.id, state: "paid" },
+        }),
+      ).toBe(1);
+      expect(posts).toEqual(["subscription"]);
+    } finally {
+      vi.useRealTimers();
+      await db.testRenewal.updateMany({
+        where: { organizationId: org },
+        data: { dueAt: null },
+      });
+    }
+    return;
+  }
   if (mode === "timeout") {
     expect((await read()).state).toBe("review");
     await db.testCheckout.update({ where, data: { nextCheck: new Date() } });
