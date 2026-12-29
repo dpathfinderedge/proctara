@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import type { PrismaClient } from "../apps/api/src/generated/prisma/client";
 import { readEnvironment } from "../apps/api/src/config";
+import { validatePdf } from "../apps/api/src/files/pdf";
 
 export async function checkReceipts(
   page: Page,
@@ -121,9 +121,10 @@ export async function checkReceipts(
     const id = result.url().split("/").at(-2);
     if (!id) throw Error("Missing receipt id");
     expect(file.suggestedFilename()).toBe("proctara-receipt-" + id + ".pdf");
-    const pdf = await file.path();
-    expect((await readFile(pdf)).subarray(0, 5).toString()).toBe("%PDF-");
-    if (process.env.CI) execFileSync("qpdf", ["--check", pdf]);
+    const pdf = await readFile(await file.path());
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    // The validator gives qpdf its own temporary copy of the downloaded bytes.
+    if (process.env.CI || env.QPDF_PATH) await validatePdf(pdf, env.QPDF_PATH);
     expect(
       await db.auditEvent.count({
         where: { organizationId, action: "payment.receipt", targetId: id },
