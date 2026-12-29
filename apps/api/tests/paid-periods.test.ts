@@ -170,7 +170,7 @@ test("paid history survives conflicting renewals, expiry, delayed failure and a 
 
     // The worker expires the prior term before the provider reports failure.
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(end.getTime() + hour);
+    vi.setSystemTime(end.getTime() + 60 * hour);
     expect(await expireSubscription(db, organizationId)).toBe(true);
     const expired = await latest();
     expect((await Promise.all([fail(), fail()])).sort()).toEqual([false, true]);
@@ -232,6 +232,15 @@ test("paid history survives conflicting renewals, expiry, delayed failure and a 
     expect(renewed).toBe(true);
     expect(await fail()).toBe(false);
     expect((await overview()).current.state).toBe("active");
+    // The alert is due and only 12 hours old. Recovery must suppress it
+    // before the independent 24-hour delivery timeout applies.
+    for (const message of queued) {
+      await deliverPending(db, env, message.id);
+      expect(
+        await db.mailDelivery.findUnique({ where: { id: message.id } }),
+      ).toBeNull();
+    }
+    expect(send).not.toHaveBeenCalled();
     const renewedChange = await latest();
     const stop = () =>
       applyRenewalStatus(db, {
@@ -296,14 +305,6 @@ test("paid history survives conflicting renewals, expiry, delayed failure and a 
         where: { organizationId, action: "subscription.pastDue" },
       }),
     ).toBe(1);
-    vi.useRealTimers();
-    for (const message of queued) {
-      await deliverPending(db, env, message.id);
-      expect(
-        await db.mailDelivery.findUnique({ where: { id: message.id } }),
-      ).toBeNull();
-    }
-    expect(send).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
     send.mockRestore();
