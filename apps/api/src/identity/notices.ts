@@ -42,6 +42,14 @@ export function visibleNotices(actor: Actor): Prisma.NoticeWhereInput {
               organization: { subscriptionState: "expired" },
             },
             {
+              state: "pastDue",
+              periodEnd: { gt: new Date() },
+              organization: {
+                subscriptionState: "pastDue",
+                periodEnd: { gt: new Date() },
+              },
+            },
+            {
               state: "trial",
               periodEnd: { gt: new Date() },
               organization: {

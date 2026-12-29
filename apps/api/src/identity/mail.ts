@@ -31,7 +31,7 @@ const messageSchema = z.object({
   // Retain the encrypted outbox key for expiry messages queued by older workers.
   expiry: z
     .strictObject({
-      state: z.enum(["trial", "expired"]).optional(),
+      state: z.enum(["trial", "expired", "pastDue"]).optional(),
       memberId: z.uuid(),
       organizationId: z.uuid(),
       changeId: z.string().regex(/^[1-9]\d*$/),
@@ -192,7 +192,7 @@ export async function deliverPending(
             ],
             organization: {
               subscriptionState: state,
-              ...(state === "trial" ? { periodEnd: { gt: new Date() } } : {}),
+              ...(state !== "expired" ? { periodEnd: { gt: new Date() } } : {}),
               subscriptionChanges: {
                 some: { id: BigInt(expiry.changeId), state },
                 none: { id: { gt: BigInt(expiry.changeId) } },

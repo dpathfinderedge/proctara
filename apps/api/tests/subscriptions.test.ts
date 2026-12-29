@@ -1,9 +1,13 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { browserControls } from "@proctara/contracts";
 import { services } from "../src/services.js";
 import { readEnvironment } from "../src/config.js";
 import { billing } from "../src/billing/overview.js";
+import {
+  applyPaidPeriod,
+  applyRenewalStatus,
+} from "../src/billing/paid-periods.js";
 import {
   expireSubscription,
   dispatchSubscription,
@@ -249,15 +253,40 @@ test("concurrent admissions, term expiry, renewals and durable admin notificatio
     expect(await expire()).toBe(false);
     await expect(run(waiting)).resolves.toMatchObject({ state: "active" });
     await db.organization.update({ where, data: { periodEnd: past } });
+    const previous = await db.subscriptionChange.findFirstOrThrow({
+      where: { organizationId },
+      orderBy: { id: "desc" },
+    });
     expect(await expire()).toBe(true);
     const stale = await db.subscriptionChange.findFirstOrThrow({
       where: { organizationId },
       orderBy: { id: "desc" },
     });
-    await db.organization.update({
-      where,
-      data: { ...contract, subscriptionState: "active", periodEnd: future },
-    });
+    // A verified failure and a late settlement both arrive while the
+    // learner's previously admitted attempt is active.
+    const source = {
+      domain: "live",
+      organizationId,
+      changeId: previous.id,
+    } as const;
+    expect(await applyRenewalStatus(db, { ...source, kind: "failed" })).toBe(
+      true,
+    );
+    expect((await overview()).current.state).toBe("pastDue");
+    expect(
+      await applyPaidPeriod(db, {
+        ...source,
+        kind: "renew",
+        providerId: String(randomInt(10000000000, 90000000000)),
+        priceId: price.id,
+        amountMinor: price.amountMinor,
+        currency: "NGN",
+        cadence: price.cadence,
+        periodStart: past,
+        paidAt: new Date(),
+        periodEnd: future,
+      }),
+    ).toBe(true);
     await dispatchSubscription(db, env, stale.id);
     expect(await db.notice.count({ where: { userId: adminId } })).toBe(1);
     expect((await overview()).current.price?.amountMinor).toBe("10000");
