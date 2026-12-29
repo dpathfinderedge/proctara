@@ -41,7 +41,7 @@ async function account(db: ReturnType<typeof services>["db"], userId: string) {
   return principal(db, userId);
 }
 
-test.each(["success", "timeout", "logout"] as const)(
+test.each(["success", "timeout", "logout", "late"] as const)(
   "schedules a stopped subscription change safely on %s",
   async (mode) => {
     const env = readEnvironment();

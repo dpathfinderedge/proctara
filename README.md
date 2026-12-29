@@ -350,6 +350,8 @@ The existing test checkout POST accepts `recurring: true` with an optional `repl
 
 **Scheduled** means the provider confirmed the subscription and date. Payment still requires a verified invoice. After an uncertain submission, automatic retries and **Check status** only read provider records. If status remains **Needs review**, reconcile the test customer in Paystack before taking further action. Ambiguous matches block further recurring requests. No test changes commercial access.
 
+If the short retries finish before the scheduled switch, the worker schedules one more read a minute after the expected first payment. Once Paystack advances the next payment date, recovery requires a single matching subscription created during the request window. The first invoice must start at the agreed UTC boundary and its independently verified payment must belong to that customer and plan. Missing or conflicting evidence leaves the request in review. Recovery never initiates another debit.
+
 The test checkout list includes the server time (`asOf`), the workspace-wide `recurringBlocked` flag and the simulated `renewal.period` when available. Billing shows UTC deadlines. A failed renewal must match the period immediately after a verified payment. The three-day grace period starts when paid coverage ends, even if verification arrives late. Repeated signals cannot extend it. Sandbox dates never activate a paid workspace plan.
 
 #### Subscription invoices and test receipts

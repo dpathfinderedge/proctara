@@ -8,6 +8,7 @@ import type {
 import { principal, workspace } from "../identity/tenancy.js";
 import { IdentityError } from "../identity/errors.js";
 import { customer, paystackRequest, transactionId } from "./paystack.js";
+import { checkInvoices } from "./paystack-invoices.js";
 import {
   readSubscription,
   checkTestPlan,
@@ -77,6 +78,7 @@ async function subscriptions(env: Environment, id: string) {
             status: z.string(),
             subscription_code: subscriptionCode,
             next_payment_date: z.iso.datetime({ offset: true }).nullish(),
+            createdAt: z.iso.datetime({ offset: true }).optional(),
           }),
         )
         .max(19),
@@ -104,13 +106,28 @@ async function schedule(db: PrismaClient, env: Environment, row: Change) {
     throw Error("Missing source");
   const { customerId } = source.renewal;
   const list = await subscriptions(env, customerId);
-  const matching = list.filter(
-    (s) =>
-      s.customer.email === customer(row) &&
-      s.plan.plan_code === renewal.planCode &&
-      s.next_payment_date &&
-      new Date(s.next_payment_date).getTime() === startsAt.getTime(),
-  );
+  const elapsed = startsAt.getTime() <= Date.now();
+  const matching = list.filter((s) => {
+    if (
+      s.customer.email !== customer(row) ||
+      s.plan.plan_code !== renewal.planCode
+    )
+      return false;
+    if (initial || !elapsed)
+      return (
+        !!s.next_payment_date &&
+        Date.parse(s.next_payment_date) === startsAt.getTime()
+      );
+    // After collection the next debit moves forward. Only consider records
+    // created during this request, allowing for provider second precision.
+    if (!s.createdAt) return false;
+    const created = Date.parse(s.createdAt);
+    return (
+      created >= Math.floor(row.createdAt.getTime() / 1000) * 1000 &&
+      created <= row.expiresAt.getTime() &&
+      created < startsAt.getTime()
+    );
+  });
   let code: string;
   if (initial) {
     const prior = await readSubscription(env, {
@@ -163,18 +180,45 @@ async function schedule(db: PrismaClient, env: Environment, row: Change) {
       throw Error("Unconfirmed switch");
     code = matching[0].subscription_code;
   }
-  const remote = await readSubscription(env, {
+  const candidate = {
     ...renewal,
     checkout: row,
     customerId,
     subscriptionCode: code,
-  });
-  if (
-    !remote ||
-    remote.code === source.renewal.subscriptionCode ||
-    remote.boundary?.getTime() !== startsAt.getTime()
-  )
+  };
+  const remote = await readSubscription(env, candidate);
+  if (!remote || remote.code === source.renewal.subscriptionCode)
     throw Error("Unconfirmed schedule");
+  if (remote.boundary?.getTime() !== startsAt.getTime()) {
+    if (initial || !elapsed) throw Error("Unexpected payment date");
+    // A creation timestamp alone cannot establish which checkout was paid.
+    // Verify the matching first invoice against the separate transaction API.
+    const first = remote.invoices.filter(
+      (invoice) => invoice.period_start.getTime() === startsAt.getTime(),
+    );
+    if (first.length !== 1) throw Error("Unconfirmed first invoice");
+    const { updates } = await checkInvoices(env, candidate, first, new Map());
+    const payment = updates[0];
+    if (
+      payment?.state !== "paid" ||
+      !payment.providerId ||
+      !payment.paidAt ||
+      payment.paidAt < startsAt ||
+      payment.paidAt > new Date() ||
+      (await db.testInvoice.findUnique({
+        where: { providerId: payment.providerId },
+        select: { id: true },
+      }))
+    )
+      throw Error("Unconfirmed first payment");
+  }
+  if (
+    await db.testRenewal.findUnique({
+      where: { subscriptionCode: code },
+      select: { checkoutId: true },
+    })
+  )
+    throw Error("Subscription already linked");
   return { remote, customerId };
 }
 
@@ -212,14 +256,22 @@ export async function processChange(
     )
       result = null;
     else {
-      const retry = row.attempts < 5;
+      // After the short retries, allow one read just after the first debit.
+      // If that also fails, leave manual status checks available to admins.
+      const afterStart = row.startsAt
+        ? new Date(row.startsAt.getTime() + 60000)
+        : null;
+      const nextCheck =
+        row.attempts < 5
+          ? new Date(Date.now() + 15000 * 2 ** row.attempts)
+          : afterStart && afterStart > new Date()
+            ? afterStart
+            : null;
       await db.testCheckout.updateMany({
         where: { id, version: version + 1 },
         data: {
           state: current.state === "queued" ? "queued" : "review",
-          nextCheck: retry
-            ? new Date(Date.now() + 15000 * 2 ** row.attempts)
-            : null,
+          nextCheck,
         },
       });
       return;
