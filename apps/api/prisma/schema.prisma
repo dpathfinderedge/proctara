@@ -158,12 +158,15 @@ model SubscriptionChange {
 
 model SubscriptionPayment {
   providerId String @id
+  receiptId String @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceName String?
   organizationId String
   changeId BigInt
   change SubscriptionChange @relation(fields:[organizationId,changeId],references:[organizationId,id],onUpdate:Restrict,onDelete:Restrict)
   periodStart DateTime
   paidAt DateTime
   @@unique([organizationId,changeId])
+  @@index([organizationId,paidAt,receiptId])
 }
 
 model Plan {

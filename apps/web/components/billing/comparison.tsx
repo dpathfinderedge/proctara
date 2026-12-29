@@ -1,11 +1,8 @@
 import { control } from "@/components/ui/styles";
 import { useState } from "react";
 import type { z } from "zod";
-import type {
-  billingOverview,
-  billingPrice,
-  billingTier,
-} from "@proctara/contracts";
+import type { billingOverview, billingTier } from "@proctara/contracts";
+import { formatBillingAmount as money } from "@proctara/contracts";
 import { Check, Minus } from "lucide-react";
 import { Card } from "@/components/ui/card";
 
@@ -16,18 +13,7 @@ export const names: Record<z.infer<typeof billingTier>, string> = {
   enterprise: "Enterprise",
   custom: "Custom",
 };
-export function money(price: z.infer<typeof billingPrice>) {
-  // Preserve the exact amount even when the minor-unit value exceeds JS safe integer precision.
-  const amount = price.amountMinor.padStart(price.minorDigits + 1, "0");
-  const offset = amount.length - price.minorDigits;
-  const whole = BigInt(amount.slice(0, offset)).toLocaleString("en");
-  return (
-    price.currency +
-    " " +
-    whole +
-    (price.minorDigits ? "." + amount.slice(offset) : "")
-  );
-}
+export { money };
 export function size(value: string) {
   const bytes = BigInt(value);
   const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];

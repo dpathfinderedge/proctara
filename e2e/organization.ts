@@ -1,5 +1,6 @@
 import { checkBilling } from "./billing";
 import { checkTrial } from "./trials";
+import { checkReceipts } from "./receipts";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { services } from "../apps/api/src/services";
@@ -16,6 +17,7 @@ export async function checkOrganization(page: Page, info: TestInfo) {
   try {
     await checkBilling(page, info);
     await checkTrial(page, info, deps.db, organizationId);
+    await checkReceipts(page, info, deps.db, organizationId);
     await page.goto("/workspace/learners");
     await expect(page.getByText("No eligible learners match.")).toBeVisible();
     for (const theme of ["dark", "light"]) {

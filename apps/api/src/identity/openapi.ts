@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  paymentPage,
   testReceipt,
   testInvoicePage,
   checkoutList,
@@ -124,7 +125,7 @@ import {
   scheduleRequest,
   stopRequest,
 } from "@proctara/contracts";
-const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
+const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
   [
     "assessments/{id}/questions",
     "get",
@@ -460,6 +461,18 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     "delete",
     "Remove image and schedule private object cleanup",
     id,
+  ],
+  [
+    "organization/payments",
+    "get",
+    "Read up to ten settled workspace payments as admin, newest payments first",
+    paymentPage,
+  ],
+  [
+    "organization/payments/{id}/receipt",
+    "get",
+    "Download a paid receipt by receipt UUID as admin and audit the access",
+    "pdf",
   ],
   [
     "organization/test-invoices",
@@ -903,6 +916,7 @@ for (const [path, method, summary, output, input] of routes) {
       "invitations",
       "members",
       "notices",
+      "organization/payments",
       "organization/test-invoices",
     ].includes(path)
   )
@@ -952,7 +966,14 @@ for (const [path, method, summary, output, input] of routes) {
     responses: {
       200: {
         description: "Success",
-        content: json(z.object({ data: output })),
+        content:
+          output === "pdf"
+            ? {
+                "application/pdf": {
+                  schema: { type: "string", format: "binary" },
+                },
+              }
+            : json(z.object({ data: output })),
       },
       ...(path === "assignments/mine/{id}/evidence"
         ? {

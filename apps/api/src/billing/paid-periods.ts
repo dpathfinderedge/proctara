@@ -161,8 +161,9 @@ export async function applyPaidPeriod(
       return false;
     const now = new Date();
     if (periodStart > paidAt || paidAt > now || periodEnd <= now) return false;
-    await tx.organization.update({
+    const workspace = await tx.organization.update({
       where: { id: organizationId },
+      select: { name: true },
       data: {
         planId: price.planId,
         priceId,
@@ -176,7 +177,14 @@ export async function applyPaidPeriod(
       kind === "start" ? "started" : kind === "renew" ? "renewed" : "replaced",
     );
     await tx.subscriptionPayment.create({
-      data: { providerId, organizationId, changeId, periodStart, paidAt },
+      data: {
+        providerId,
+        organizationId,
+        changeId,
+        periodStart,
+        paidAt,
+        workspaceName: workspace.name,
+      },
     });
     return true;
   });
