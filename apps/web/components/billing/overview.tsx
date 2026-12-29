@@ -1,5 +1,6 @@
 "use client";
 import { TestPayments } from "./test-payments";
+import { EnterpriseSales } from "./enterprise-sales";
 import { useQuery } from "@tanstack/react-query";
 import { billingOverview } from "@proctara/contracts";
 import type { z } from "zod";
@@ -242,11 +243,17 @@ export function BillingOverview({
   const query = useQuery<Data>({
     queryKey: ["billing", organizationId, userId],
     refetchInterval: ({ state }) => {
-      const end = state.data?.current.periodEnd;
-      if (!end || !state.data || state.error) return false;
+      if (!state.data || state.error) return false;
+      const now = Date.parse(state.data.asOf);
+      const end = state.data.current.periodEnd;
+      const inquiry = state.data.enterpriseContact?.latest;
+      const checking =
+        inquiry?.state === "queued" &&
+        now - Date.parse(inquiry.createdAt) < 60000;
+      if (!end) return checking ? 5000 : false;
       return Math.min(
-        2147483647,
-        Math.max(1000, Date.parse(end) - Date.parse(state.data.asOf) + 250),
+        checking ? 5000 : 2147483647,
+        Math.max(1000, Date.parse(end) - now + 250),
       );
     },
     gcTime: 0,
@@ -324,6 +331,19 @@ export function BillingOverview({
       </div>
       <AccessImpact data={data} />
       <Comparison data={data} />
+      {data.enterpriseContact && (
+        <EnterpriseSales
+          key={JSON.stringify([
+            organizationId,
+            userId,
+            data.enterpriseContact.email,
+            data.enterpriseContact.preview,
+          ])}
+          contact={data.enterpriseContact}
+          organizationId={organizationId}
+          userId={userId}
+        />
+      )}
       <TestPayments
         key={organizationId + ":" + userId}
         organizationId={organizationId}

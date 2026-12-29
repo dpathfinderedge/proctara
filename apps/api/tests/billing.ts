@@ -14,15 +14,16 @@ export async function checkBilling(
   const id = admin.activeOrganizationId;
   if (!id) throw Error("Expected test organization");
   const where = { id };
+  const local = { APP_ENV: "test", MAIL_MODE: "mailpit" } as const;
   for (const actor of [
     learner,
     instructor,
     { ...outsider, activeOrganizationId: id },
   ])
-    await expect(billing(db, actor, "test")).rejects.toMatchObject({
+    await expect(billing(db, actor, local)).rejects.toMatchObject({
       status: 403,
     });
-  const free = await billing(db, admin, "test");
+  const free = await billing(db, admin, local);
   expect(free.current).toMatchObject({
     tier: "free",
     state: "free",
@@ -54,7 +55,11 @@ export async function checkBilling(
     prices: [],
   });
   for (const environment of ["production", "staging"] as const) {
-    const published = await billing(db, admin, environment);
+    const published = await billing(db, admin, {
+      APP_ENV: environment,
+      MAIL_MODE: "resend",
+    });
+    expect(published.enterpriseContact).toBeNull();
     expect(published.catalog.map((p) => p.tier)).toEqual(["free"]);
   }
   expect(JSON.stringify(free)).not.toContain(id);
@@ -101,7 +106,7 @@ export async function checkBilling(
   await expect(
     db.$transaction(async (tx) => {
       await tx.organization.update({ where, data: { requireAdminMfa: true } });
-      await expect(billing(tx, admin, "test")).rejects.toMatchObject({
+      await expect(billing(tx, admin, local)).rejects.toMatchObject({
         code: "SECOND_FACTOR_REQUIRED",
       });
       await tx.organization.update({ where, data: { requireAdminMfa: false } });
@@ -142,7 +147,10 @@ export async function checkBilling(
           },
         });
       }
-      const active = await billing(tx, admin, "production");
+      const active = await billing(tx, admin, {
+        APP_ENV: "production",
+        MAIL_MODE: "resend",
+      });
       expect(active.current).toMatchObject({
         state: "active",
         price: { amountMinor: "1250" },
@@ -157,7 +165,7 @@ export async function checkBilling(
       expect(active.history.filter((c) => c.state === "active")).toHaveLength(
         1,
       );
-      const adjacent = await billing(tx, outsider, "test");
+      const adjacent = await billing(tx, outsider, local);
       expect(adjacent.history.some((c) => c.state === "active")).toBe(false);
       for (const subscriptionState of [
         "pastDue",
@@ -174,7 +182,7 @@ export async function checkBilling(
           planId: "free",
         },
       });
-      const ended = await billing(tx, admin, "test");
+      const ended = await billing(tx, admin, local);
       expect(ended.current).toMatchObject({
         tier: "free",
         state: "expired",
@@ -188,7 +196,7 @@ export async function checkBilling(
       throw rollback;
     }),
   ).rejects.toThrow(rollback.message);
-  const restored = await billing(db, admin, "test");
+  const restored = await billing(db, admin, local);
   expect(restored.history).toEqual(free.history);
   expect(restored.catalog).toEqual(free.catalog);
 }

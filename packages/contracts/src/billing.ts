@@ -47,7 +47,26 @@ const terms = z.strictObject({
   periodEnd: z.iso.datetime().nullable(),
   price: billingPrice.nullable(),
 });
+export const enterpriseInquiry = z.strictObject({
+  requestKey: z.uuid(),
+  preview: z.boolean(),
+  expectedEmail: z.email(),
+  shareEmail: z.literal(true),
+});
+export const enterpriseContact = z.strictObject({
+  preview: z.boolean(),
+  email: z.email(),
+  canRequest: z.boolean(),
+  latest: z
+    .strictObject({
+      state: z.enum(["queued", "accepted", "failed"]),
+      createdAt: z.iso.datetime(),
+    })
+    .nullable(),
+});
+
 export const billingOverview = z.strictObject({
+  enterpriseContact: enterpriseContact.nullable(),
   current: billingPlan.extend(terms.shape),
   usage: z.strictObject({
     members: count,

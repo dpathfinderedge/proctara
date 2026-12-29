@@ -9,6 +9,7 @@ import {
   billingRecipient,
 } from "../billing/invoice-notice-policy.js";
 import { testKey } from "../billing/paystack.js";
+import { salesDestination } from "../billing/sales-destination.js";
 import { submissionMessage } from "../assignments/submissions.js";
 import { currentMessage } from "../assignments/messages.js";
 import nodemailer from "nodemailer";
@@ -24,6 +25,7 @@ const messageSchema = z.object({
   subject: z.string(),
   text: z.string(),
   billing: billingDelivery.optional(),
+  sales: z.strictObject({ email: z.email(), preview: z.boolean() }).optional(),
   assignmentMessageId: z.uuid().optional(),
   submissionAttemptId: z.uuid().optional(),
   expiry: z
@@ -77,15 +79,37 @@ function decode(secret: string, payload: string) {
     ),
   );
 }
-export async function deliverPending(db: PrismaClient, env: Environment) {
+async function finishDelivery(
+  db: PrismaClient,
+  id: string,
+  state: "accepted" | "failed",
+) {
+  // Record the outcome before deleting the encrypted message and its link.
+  await db.$transaction([
+    db.enterpriseInquiry.updateMany({
+      where: { deliveryId: id, state: "queued" },
+      data: { state },
+    }),
+    db.mailDelivery.deleteMany({ where: { id } }),
+  ]);
+}
+
+export async function deliverPending(
+  db: PrismaClient,
+  env: Environment,
+  deliveryId?: string,
+) {
   const due = await db.mailDelivery.findMany({
-    where: { availableAt: { lte: new Date() } },
+    where: {
+      ...(deliveryId !== undefined && { id: deliveryId }),
+      availableAt: { lte: new Date() },
+    },
     orderBy: { availableAt: "asc" },
     take: 25,
   });
   for (const row of due) {
     if (Date.now() - row.createdAt.getTime() >= 86400000) {
-      await db.mailDelivery.deleteMany({ where: { id: row.id } });
+      await finishDelivery(db, row.id, "failed");
       logger.error({ deliveryId: row.id }, "Expired pending email");
       continue;
     }
@@ -103,8 +127,41 @@ export async function deliverPending(db: PrismaClient, env: Environment) {
         submissionAttemptId,
         expiry,
         billing,
+        sales,
         ...message
       } = decode(env.AUTH_SECRET, row.payload);
+      if (sales) {
+        const target = await salesDestination(db, env);
+        const eligible =
+          target &&
+          target.to === message.to &&
+          target.preview === sales.preview &&
+          (await db.enterpriseInquiry.findFirst({
+            where: {
+              deliveryId: row.id,
+              state: "queued",
+              member: {
+                active: true,
+                role: "admin",
+                removedAt: null,
+                user: {
+                  disabled: false,
+                  emailVerified: true,
+                  email: sales.email,
+                },
+                OR: [
+                  { organization: { requireAdminMfa: false } },
+                  { user: { twoFactorEnabled: true } },
+                ],
+              },
+            },
+            select: { id: true },
+          }));
+        if (!eligible) {
+          await finishDelivery(db, row.id, "failed");
+          continue;
+        }
+      }
       if (billing) {
         const valid =
           testKey(env) &&
@@ -182,7 +239,8 @@ export async function deliverPending(db: PrismaClient, env: Environment) {
         });
         if (!sent.accepted.length) throw Error("Local delivery not accepted");
       }
-      await db.mailDelivery.deleteMany({ where: { id: row.id } });
+      if (sales) await finishDelivery(db, row.id, "accepted");
+      else await db.mailDelivery.deleteMany({ where: { id: row.id } });
     } catch {
       await db.mailDelivery.updateMany({
         where: { id: row.id },

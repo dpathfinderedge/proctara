@@ -80,11 +80,79 @@ export async function checkBilling(page: Page, info: TestInfo) {
         });
       }
     }
+    await checkEnterpriseContact(billing, info);
     await sandboxPreview(billing, info);
     await invoiceNotificationPreview(billing, info);
   } finally {
     await billing.close();
   }
+}
+
+async function checkEnterpriseContact(page: Page, info: TestInfo) {
+  const panel = page.getByRole("region", { name: "Enterprise plans" });
+  const start = panel.getByRole("button", { name: "Contact sales" });
+  const cancel = panel.getByRole("button", { name: "Cancel" });
+  await start.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(start).toBeVisible();
+  await start.click();
+  await expect(panel).toContainText("No email leaves this environment");
+  const email = await panel.locator("strong").innerText();
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1366, height: 930 });
+    await page.getByLabel("Appearance").selectOption(theme);
+    await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: 930 });
+      expect(
+        await panel.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await panel.locator("..").screenshot({
+        path: info.outputPath("enterprise-" + theme + width + ".png"),
+      });
+    }
+  }
+  const sent = page.waitForResponse(
+    (res) =>
+      res.url().endsWith("/organization/enterprise-inquiries") &&
+      res.request().method() === "POST",
+  );
+  await panel.getByRole("button", { name: "Queue preview" }).click();
+  expect((await sent).ok()).toBe(true);
+  await expect(panel.getByRole("status")).toContainText(
+    "Mailpit accepted the preview",
+    { timeout: 45000 },
+  );
+  const mail = process.env.MAILPIT_API_ORIGIN ?? "http://127.0.0.1:58025";
+  const inbox = await (
+    await page.request.get(mail + "/api/v1/messages")
+  ).json();
+  const messages = inbox.messages.filter(
+    (item: { To: { Address: string }[]; Subject: string }) =>
+      item.Subject === "Proctara Enterprise inquiry" &&
+      item.To.some((to) => to.Address === "sales@proctara.test"),
+  );
+  const bodies = await Promise.all(
+    messages.map(async ({ ID }: { ID: string }) =>
+      String(
+        (await (await page.request.get(mail + "/api/v1/message/" + ID)).json())
+          .Text,
+      ),
+    ),
+  );
+  expect(bodies.filter((text) => text.includes(email))).toHaveLength(1);
+  await page.reload();
+  await expect(panel.getByRole("status")).toContainText(
+    "Mailpit accepted the preview",
+  );
+  await expect(start).toHaveCount(0);
+  await expect(
+    page.getByText("No payment card required.", { exact: false }),
+  ).toBeVisible();
 }
 
 // Exercise the admin link without requiring Paystack credentials in CI.

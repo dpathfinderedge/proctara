@@ -7,6 +7,8 @@ import {
   checkoutRequest,
   checkoutStatus,
   billingOverview,
+  enterpriseContact,
+  enterpriseInquiry,
   exportRequest,
   exportSource,
   exportStatus,
@@ -504,9 +506,16 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
     z.strictObject({}),
   ],
   [
+    "organization/enterprise-inquiries",
+    "post",
+    "Queue an Enterprise sales inquiry as a workspace admin with explicit consent to share the verified account email",
+    enterpriseContact,
+    enterpriseInquiry,
+  ],
+  [
     "organization/billing",
     "get",
-    "Read admin plan, current usage, available pricing and the last ten subscription records in one snapshot",
+    "Read the admin plan, usage, available pricing, Enterprise inquiry status and last ten subscription records",
     billingOverview,
   ],
   [
