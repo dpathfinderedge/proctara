@@ -476,13 +476,13 @@ const routes: [string, string, string, z.ZodType, z.ZodType?][] = [
   [
     "organization/test-checkouts",
     "get",
-    "Read the test amount and up to ten payments with open recurring tests first as admin",
+    "Read sandbox coverage, recurring checkout restrictions and up to ten payments with blocking subscriptions first as admin",
     checkoutList,
   ],
   [
     "organization/test-checkouts",
     "post",
-    "Request an idempotent one-time or recurring test payment without granting access",
+    "Request an idempotent sandbox payment without granting access. Overlapping recurring tests return 409.",
     checkoutStatus,
     checkoutRequest,
   ],

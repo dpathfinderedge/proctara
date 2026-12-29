@@ -212,6 +212,8 @@ async function sandboxPreview(page: Page, info: TestInfo) {
   let created = false;
   let recurring = false;
   let stopped = false;
+  let ended = false;
+  let overdue = false;
   const item = {
     renewal: null,
     id: "e5a9e59d-aa3e-4d11-9ed0-d00195b46934",
@@ -232,7 +234,15 @@ async function sandboxPreview(page: Page, info: TestInfo) {
     canOpen: false,
     state: "confirmed",
     renewal: {
-      state: stopped ? "nonRenewing" : "active",
+      state: overdue ? "attention" : stopped ? "nonRenewing" : "active",
+      period: overdue
+        ? { state: "pastDue", periodEnd: "2027-12-29T10:00:00.000Z" }
+        : ended
+          ? { state: "expired", periodEnd: null }
+          : {
+              state: stopped ? "cancelling" : "active",
+              periodEnd: "2027-12-26T10:00:00.000Z",
+            },
       nextPaymentAt: stopped ? null : "2027-12-26T10:00:00.000Z",
       checkedAt: item.createdAt,
       stopping: false,
@@ -299,6 +309,8 @@ async function sandboxPreview(page: Page, info: TestInfo) {
       json: {
         data: {
           amountMinor: 10000,
+          asOf: ended || overdue ? "2027-12-26T10:00:00.000Z" : item.createdAt,
+          recurringBlocked: recurring && !ended,
           recurringEnabled: true,
           items: recurring ? [subscription(), item] : created ? [item] : [],
         },
@@ -414,5 +426,23 @@ async function sandboxPreview(page: Page, info: TestInfo) {
   await region.getByRole("button", { name: "Confirm stop" }).click();
   await expect(region.getByText("Renewal stopped")).toBeVisible();
   await expect(stop).toHaveCount(0);
+  await expect(toggle).toHaveCount(0);
+  await expect(region.getByText(/Test access ends/)).toContainText("UTC");
+  await expect(region.getByText(/Only one-time tests/)).toBeVisible();
+  ended = true;
+  await page.reload();
+  await expect(region.getByText(/Simulated access ended/)).toBeVisible();
+  await expect(toggle).toBeVisible();
   await expect(toggle).not.toBeChecked();
+  overdue = true;
+  ended = false;
+  await page.reload();
+  await expect(region.getByText(/Three-day test grace/)).toContainText(
+    "29 Dec 2027, 10:00 UTC",
+  );
+  await expect(toggle).toHaveCount(0);
+  await region
+    .getByRole("listitem")
+    .filter({ hasText: "Three-day test grace" })
+    .screenshot({ path: info.outputPath("grace-mobile.png") });
 }

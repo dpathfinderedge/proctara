@@ -16,15 +16,21 @@ import { initialize, testKey, verify } from "./paystack.js";
 import { checkTestPlan } from "./paystack-subscriptions.js";
 import { reconcileRenewals } from "./test-renewals.js";
 import { sealCode } from "./checkouts.js";
+import { hasOtherRenewal } from "./renewal-period.js";
 
-async function authorized(db: PrismaClient, row: TestCheckout) {
+async function authorized(db: PrismaClient, row: WorkItem) {
   if (row.expiresAt <= new Date()) return false;
   try {
     return await db.$transaction(async (tx) => {
       const actor = await principal(tx, row.sessionId);
       if (actor.activeOrganizationId !== row.organizationId) return false;
       const member = await workspace(tx, actor, row.organizationId, true);
-      return member.id === row.membershipId && !member.removedAt;
+      return (
+        member.id === row.membershipId &&
+        !member.removedAt &&
+        (!row.renewal ||
+          !(await hasOtherRenewal(tx, row.organizationId, row.id)))
+      );
     });
   } catch (error) {
     if (error instanceof IdentityError) return false;
