@@ -23,7 +23,10 @@ export function invoiceCanChange(
 ) {
   if (previous === "reversed") return false;
   if (previous === "paid") return next === "paid" || next === "reversed";
-  return !(previous === "attention" && next === "pending");
+  // A partial recovery snapshot is not evidence that a failure was resolved.
+  if (previous === "attention")
+    return next !== "pending" && next !== "unverified";
+  return true;
 }
 
 // Called under the renewal version claim in the worker's transaction.

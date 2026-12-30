@@ -108,18 +108,18 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
     stopping && remote?.renewable ? row.stopSessionId : null;
   const nextPaymentAt = closed ? null : (remote?.nextPaymentAt ?? null);
   const terminal = state === "cancelled" || state === "completed";
-  // A provider may send the final notification before the read API settles.
+  // A recovery can appear before its transaction link. Retry the read even
+  // after cancellation, keeping the confirmed failure and its grace deadline.
   const unsettled =
-    terminal &&
     row.failures < quickRetries &&
-    invoices.updates.some(
-      (i) =>
-        (i.state === "pending" || i.state === "unverified") &&
-        invoiceCanChange(
-          known.find((k) => k.invoiceCode === i.invoiceCode)?.state,
-          i.state,
-        ),
-    );
+    invoices.updates.some((i) => {
+      if (i.state !== "pending" && i.state !== "unverified") return false;
+      const previous = known.find(
+        (k) => k.invoiceCode === i.invoiceCode,
+      )?.state;
+      if (previous === "attention") return i.state === "unverified";
+      return terminal && invoiceCanChange(previous, i.state);
+    });
   // A webhook can outrun the subscription API. Give a missing payment or
   // invoice four quick follow-up reads, even if the subscription has ended.
   // An already settled invoice must not regress on an older provider read.

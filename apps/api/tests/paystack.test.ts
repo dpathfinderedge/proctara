@@ -4,6 +4,7 @@ import { environment } from "../src/config.js";
 import { signed } from "../src/billing/webhook.js";
 import { monthEndPeriod } from "../src/billing/paystack-invoices.js";
 import { renewalPeriod } from "../src/billing/renewal-period.js";
+import { invoiceCanChange } from "../src/billing/test-invoices.js";
 import {
   initialize,
   verify,
@@ -63,6 +64,14 @@ const payment = {
 const reply = (data: unknown) => Response.json({ status: true, data });
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+test("only definitive outcomes can replace a confirmed failed collection", () => {
+  expect(invoiceCanChange("attention", "unverified")).toBe(false);
+  expect(invoiceCanChange("attention", "pending")).toBe(false);
+  expect(invoiceCanChange("attention", "paid")).toBe(true);
+  expect(invoiceCanChange("attention", "reversed")).toBe(true);
+  expect(invoiceCanChange("paid", "attention")).toBe(false);
 });
 
 test("month-end coverage waits for both the agreed switch and payment", () => {
