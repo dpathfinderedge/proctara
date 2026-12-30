@@ -3,6 +3,8 @@ import { expect, test } from "vitest";
 import { readEnvironment } from "../src/config.js";
 import { services } from "../src/services.js";
 import { enterpriseTerms } from "../src/billing/enterprise.js";
+import { billing } from "../src/billing/overview.js";
+import { reserveSeat } from "../src/identity/entitlements.js";
 import { principal, provision } from "../src/identity/tenancy.js";
 
 test("manual Enterprise changes require a current review and a verified operator", async () => {
@@ -57,6 +59,11 @@ test("manual Enterprise changes require a current review and a verified operator
         ),
       );
     const denied = { code: "ACCESS_DENIED" };
+    const customize = (body: unknown) =>
+      db.$transaction((tx) =>
+        enterpriseTerms(tx, actor, org, { body, limits: true }),
+      );
+    await expect(customize({})).rejects.toMatchObject(denied);
     await expect(call()).rejects.toMatchObject(denied);
     await db.platformPrivilege.create({ data: { userId: id } });
     actor = await principal(db, id);
@@ -115,7 +122,98 @@ test("manual Enterprise changes require a current review and a verified operator
     expect(
       await db.subscriptionPayment.count({ where: { organizationId: org } }),
     ).toBe(0);
-    const current = { ...free, confirm: true };
+    const limits = {
+      members: 1,
+      concurrentAttempts: 2,
+      questions: 400,
+      assessments: null,
+      cohorts: 0,
+      storage: "9007199254740993",
+    };
+    const custom = { review: free, confirm: true, limits };
+    for (const invalid of [
+      { members: 0 },
+      { storage: "9223372036854775808" },
+      { cohorts: -1 },
+      { questions: 2147483648 },
+      { capabilities: [] },
+    ])
+      await expect(
+        customize({ ...custom, limits: { ...limits, ...invalid } }),
+      ).rejects.toThrow();
+    await expect(customize({ ...custom, review: first })).rejects.toThrow();
+    const grants = await Promise.allSettled([
+      customize(custom),
+      customize(custom),
+    ]);
+    expect(grants.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(grants.find((r) => r.status === "rejected")?.reason).toMatchObject(
+      stale,
+    );
+    const privateReview = await call();
+    expect(privateReview.current).toMatchObject({
+      tier: "custom",
+      limits,
+      capabilities: active.current.capabilities,
+    });
+    const overview = await billing(db, actor, env);
+    expect(overview.current).toMatchObject({ state: "manual", limits });
+    expect(overview.catalog.some((p) => p.tier === "custom")).toBe(false);
+    await expect(
+      reserveSeat(db, org, overview.current.limits?.members ?? null),
+    ).rejects.toMatchObject({ code: "MEMBER_LIMIT" });
+    const owner = { enterpriseOwnerId: org };
+    expect(await db.plan.count({ where: owner })).toBe(1);
+    const original = await db.plan.findFirstOrThrow({ where: owner });
+    const other = await db.organization.create({
+      data: {
+        createdBy: id,
+        name: "Separate workspace",
+        registrationKey: randomUUID(),
+      },
+    });
+    await expect(
+      db.organization.update({
+        where: { id: other.id },
+        data: { planId: original.id },
+      }),
+    ).rejects.toThrow(/Private terms/);
+    await expect(
+      db.plan.update({ where: { id: original.id }, data: { memberLimit: 7 } }),
+    ).rejects.toThrow(/append only/);
+    await expect(
+      customize({ ...custom, review: privateReview }),
+    ).rejects.toMatchObject({ code: "ENTERPRISE_LIMITS_UNCHANGED" });
+    const amended = await customize({
+      ...custom,
+      review: privateReview,
+      limits: { ...limits, members: 23 },
+    });
+    expect(amended.current.limits?.members).toBe(23);
+    expect(amended.current.capabilities).toEqual(active.current.capabilities);
+    await expect(
+      call({ ...privateReview, confirm: true }),
+    ).rejects.toMatchObject(stale);
+    expect((await db.plan.findUniqueOrThrow({ where: tier })).memberLimit).toBe(
+      17,
+    );
+    expect(
+      (await db.plan.findUniqueOrThrow({ where: { id: original.id } }))
+        .memberLimit,
+    ).toBe(1);
+    expect(
+      await db.auditEvent.count({
+        where: {
+          organizationId: org,
+          actorId: id,
+          action: "enterprise.limitsAssigned",
+          targetId: { in: [privateReview.revision, amended.revision] },
+        },
+      }),
+    ).toBe(2);
+    const restored = await call({ ...amended, confirm: true });
+    expect(restored.current.tier).toBe("free");
+    const current = { ...restored, confirm: true };
     await db.organization.update({
       where: { id: org },
       data: {
@@ -125,6 +223,9 @@ test("manual Enterprise changes require a current review and a verified operator
       },
     });
     expect((await call()).destination).toBeNull();
+    await expect(
+      customize({ ...custom, review: await call() }),
+    ).rejects.toMatchObject(stale);
     await expect(call(current)).rejects.toMatchObject(stale);
     await db.platformPrivilege.delete({ where: { userId: id } });
     await expect(call(current)).rejects.toMatchObject(denied);

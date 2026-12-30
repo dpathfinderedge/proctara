@@ -451,6 +451,13 @@ export function identityRoutes(
     ),
   );
   const enterprisePath = "/platform/organizations/:id/enterprise";
+  route("post", enterprisePath + "/limits", (tx, actor, req) => {
+    empty.parse(req.query);
+    return enterpriseTerms(tx, actor, req.params.id, {
+      body: req.body,
+      limits: true,
+    });
+  });
   route("get", enterprisePath, (tx, actor, req) => {
     empty.parse(req.query);
     return enterpriseTerms(tx, actor, req.params.id);

@@ -71,6 +71,23 @@ export const enterpriseDecision = enterpriseReview.extend({
   destination: billingPlan,
   confirm: z.literal(true),
 });
+const quota = z.int32().nonnegative().nullable();
+export const enterpriseLimitDecision = z.strictObject({
+  review: enterpriseReview,
+  confirm: z.literal(true),
+  limits: z.strictObject({
+    members: z.int32().positive().nullable(),
+    concurrentAttempts: quota,
+    assessments: quota,
+    questions: quota,
+    cohorts: quota,
+    storage: z
+      .string()
+      .regex(/^(0|[1-9]\d{0,18})$/)
+      .refine((s) => s.length < 19 || s <= "9223372036854775807")
+      .nullable(),
+  }),
+});
 
 const terms = z.strictObject({
   state: z.enum([

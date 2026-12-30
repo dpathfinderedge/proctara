@@ -171,6 +171,9 @@ model SubscriptionPayment {
 
 model Plan {
   id String @id
+  enterpriseOwnerId String?
+  enterpriseOwner Organization? @relation("PrivateTerms", fields:[enterpriseOwnerId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@index([enterpriseOwnerId])
   tier CatalogTier? @unique
   proposed Boolean @default(false)
   prices PlanPrice[]
@@ -317,6 +320,7 @@ model TestPaymentEvent {
 
 model Organization {
   id String @id @default(uuid())
+  enterpriseTerms Plan[] @relation("PrivateTerms")
   name String
   registrationKey String
   createdBy String

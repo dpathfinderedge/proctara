@@ -1,5 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { enterpriseDecision, enterpriseReview } from "@proctara/contracts";
+import {
+  enterpriseDecision,
+  enterpriseLimitDecision,
+  enterpriseReview,
+} from "@proctara/contracts";
 import { z } from "zod";
 import { denied, IdentityError } from "../identity/errors.js";
 import {
@@ -29,7 +34,9 @@ async function review(tx: Tx, organizationId: string) {
     org.plan.id === "free" &&
     (org.subscriptionState === null || org.subscriptionState === "expired");
   const manual =
-    org.plan.tier === "enterprise" && org.subscriptionState === null;
+    (org.plan.tier === "enterprise" ||
+      org.plan.enterpriseOwnerId === organizationId) &&
+    org.subscriptionState === null;
   const plan =
     free || manual
       ? await tx.plan.findUnique({
@@ -44,18 +51,22 @@ async function review(tx: Tx, organizationId: string) {
     current: planView(org.plan),
     destination: target && planView(target),
   });
-  return { snapshot, target };
+  return { snapshot, target, current: org.plan };
 }
 
 export async function enterpriseTerms(
   tx: Tx,
   actor: Actor,
   id: unknown,
-  command?: { body: unknown },
+  command?: { body: unknown; limits?: true },
 ) {
   requirePlatform(actor);
   const organizationId = z.uuid().parse(id);
-  const decision = command ? enterpriseDecision.parse(command.body) : null;
+  const decision = command?.limits
+    ? enterpriseLimitDecision.parse(command.body)
+    : command
+      ? enterpriseDecision.parse(command.body)
+      : null;
   // The session lock does not cover privilege revocation or a concurrent plan change.
   await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR UPDATE`;
   const operator = await tx.$queryRaw<{ userId: string }[]>`
@@ -64,7 +75,7 @@ export async function enterpriseTerms(
     FOR SHARE OF p,u`;
   if (!operator.length) throw denied();
   await tx.$queryRaw`SELECT id FROM "Plan" WHERE tier='enterprise' OR id='free' ORDER BY id FOR SHARE`;
-  const { snapshot, target } = await review(tx, organizationId);
+  const { snapshot, target, current } = await review(tx, organizationId);
   if (!decision) {
     await audit(
       tx,
@@ -76,16 +87,54 @@ export async function enterpriseTerms(
     return snapshot;
   }
   // Compare all reviewed permissions and limits, including a changed catalog at the same revision.
-  if (!target || !isDeepStrictEqual(decision, { ...snapshot, confirm: true }))
+  const custom = "review" in decision ? decision : null;
+  if (
+    !target ||
+    !(custom
+      ? isDeepStrictEqual(custom.review, snapshot)
+      : isDeepStrictEqual(decision, { ...snapshot, confirm: true }))
+  )
     throw new IdentityError(
       409,
       "ENTERPRISE_TERMS_CHANGED",
       "Review the current workspace and plan before confirming.",
     );
+  let planId = target.id;
+  if (custom) {
+    // On Free the destination is Enterprise. For an amendment it is Free,
+    // so preserve the current agreement's features instead.
+    const source = target.id === "free" ? current : target;
+    const limits = custom.limits;
+    if (
+      target.id === "free" &&
+      isDeepStrictEqual(limits, snapshot.current.limits)
+    )
+      throw new IdentityError(
+        409,
+        "ENTERPRISE_LIMITS_UNCHANGED",
+        "These limits already apply.",
+      );
+    planId = randomUUID();
+    await tx.plan.create({
+      data: {
+        id: planId,
+        enterpriseOwnerId: organizationId,
+        capabilities: source.capabilities,
+        bankImports: source.bankImports,
+        memberLimit: limits.members,
+        concurrentAttemptLimit: limits.concurrentAttempts,
+        assessmentLimit: limits.assessments,
+        bankLimit: limits.questions,
+        cohortLimit: limits.cohorts,
+        storageLimitBytes:
+          limits.storage === null ? null : BigInt(limits.storage),
+      },
+    });
+  }
   await tx.organization.update({
     where: { id: organizationId },
     data: {
-      planId: target.id,
+      planId,
       subscriptionState: null,
       priceId: null,
       periodEnd: null,
@@ -98,7 +147,11 @@ export async function enterpriseTerms(
     tx,
     actor.user.id,
     organizationId,
-    target.id === "free" ? "enterprise.ended" : "enterprise.provisioned",
+    custom
+      ? "enterprise.limitsAssigned"
+      : target.id === "free"
+        ? "enterprise.ended"
+        : "enterprise.provisioned",
     result.revision,
   );
   return result;

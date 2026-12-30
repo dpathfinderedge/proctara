@@ -3,6 +3,7 @@ import {
   paymentPage,
   enterpriseReview,
   enterpriseDecision,
+  enterpriseLimitDecision,
   testReceipt,
   testInvoicePage,
   checkoutList,
@@ -691,6 +692,13 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     "Change membership role or status",
     z.object({ id: z.string(), active: z.boolean(), role: z.string() }),
     membershipInput,
+  ],
+  [
+    "platform/organizations/{id}/enterprise/limits",
+    "post",
+    "Provision or revise a private manual Enterprise plan with six explicit limits. Requires platform MFA and a current review",
+    enterpriseReview,
+    enterpriseLimitDecision,
   ],
   [
     "platform/organizations/{id}/enterprise",
