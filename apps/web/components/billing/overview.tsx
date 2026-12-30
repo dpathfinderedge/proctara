@@ -1,5 +1,6 @@
 "use client";
 import { TestPayments } from "./test-payments";
+import { PaymentHistory } from "./payment-history";
 import { EnterpriseSales } from "./enterprise-sales";
 import { ProfessionalTrial } from "./professional-trial";
 import { useQuery } from "@tanstack/react-query";
@@ -364,6 +365,11 @@ export function BillingOverview({
           userId={userId}
         />
       )}
+      <PaymentHistory
+        key={JSON.stringify(["payments", organizationId, userId])}
+        organizationId={organizationId}
+        userId={userId}
+      />
       <TestPayments
         key={organizationId + ":" + userId}
         organizationId={organizationId}

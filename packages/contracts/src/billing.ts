@@ -18,6 +18,32 @@ export const billingPrice = z.strictObject({
   minorDigits: z.int().min(0).max(3),
   effectiveAt: z.iso.datetime(),
 });
+export function formatBillingAmount(price: z.infer<typeof billingPrice>) {
+  // Preserve the exact amount even when the minor-unit value exceeds JS safe integer precision.
+  const amount = price.amountMinor.padStart(price.minorDigits + 1, "0");
+  const offset = amount.length - price.minorDigits;
+  const whole = BigInt(amount.slice(0, offset)).toLocaleString("en");
+  return (
+    price.currency +
+    " " +
+    whole +
+    (price.minorDigits ? "." + amount.slice(offset) : "")
+  );
+}
+
+export const paymentSummary = z.strictObject({
+  receiptId: z.uuid(),
+  tier: billingTier.exclude(["free"]),
+  price: billingPrice,
+  paidAt: z.iso.datetime(),
+  periodStart: z.iso.datetime(),
+  periodEnd: z.iso.datetime(),
+});
+export const paymentPage = z.strictObject({
+  items: z.array(paymentSummary).max(10),
+  next: z.uuid().nullable(),
+});
+
 export const billingPlan = z.strictObject({
   tier: billingTier,
   proposed: z.boolean(),

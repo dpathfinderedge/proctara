@@ -5,6 +5,8 @@ import {
   checkoutAction,
 } from "../billing/checkouts.js";
 import { listInvoices, invoiceReceipt } from "../billing/test-invoices.js";
+import { listPayments, paymentReceipt } from "../billing/payments.js";
+import { PaymentReceipt } from "../billing/receipt.js";
 import { billing } from "../billing/overview.js";
 import { requestInquiry } from "../billing/enterprise-inquiries.js";
 import { startTrial } from "../billing/trials.js";
@@ -168,6 +170,12 @@ export function identityRoutes(
         },
         isolationLevel ? { isolationLevel } : undefined,
       );
+      // Release the session lock and commit the receipt access audit before rendering.
+      if (result instanceof PaymentReceipt) {
+        const pdf = await result.pdf();
+        res.attachment(result.filename).type("application/pdf").send(pdf);
+        return;
+      }
       // Signal only committed commands. Progress refreshes never participate in saves.
       if (
         (method === "post" &&
@@ -227,6 +235,21 @@ export function identityRoutes(
   });
   const payments = "/organization/test-checkouts";
   const empty = z.strictObject({});
+  route(
+    "get",
+    "/organization/payments",
+    (tx, actor, req) => listPayments(tx, actor, req.query),
+    "RepeatableRead",
+  );
+  route(
+    "get",
+    "/organization/payments/:id/receipt",
+    (tx, actor, req) => {
+      empty.parse(req.query);
+      return paymentReceipt(tx, actor, z.uuid().parse(req.params.id));
+    },
+    "RepeatableRead",
+  );
   route(
     "get",
     "/organization/test-invoices",

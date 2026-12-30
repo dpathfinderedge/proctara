@@ -15,6 +15,7 @@ import {
 import { notices } from "../src/identity/notices.js";
 import { deliverPending } from "../src/identity/mail.js";
 import { principal, provision } from "../src/identity/tenancy.js";
+import { checkPaymentHistory } from "./payment-history.js";
 
 // Synthetic decisions exercise the internal commercial boundary. No provider
 // credentials, payment network, published price or external mailbox is used.
@@ -305,6 +306,8 @@ test("paid history survives conflicting renewals, expiry, delayed failure and a 
         where: { organizationId, action: "subscription.pastDue" },
       }),
     ).toBe(1);
+    vi.useRealTimers();
+    await checkPaymentHistory(db, admin.actor, other.actor);
   } finally {
     vi.useRealTimers();
     send.mockRestore();

@@ -39,7 +39,7 @@ type Price = Pick<
   PlanPrice,
   "amountMinor" | "minorDigits" | "currency" | "effectiveAt" | "cadence"
 >;
-function priceView(p: Price) {
+export function priceView(p: Price) {
   return {
     amountMinor: p.amountMinor.toString(),
     minorDigits: p.minorDigits,
