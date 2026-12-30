@@ -184,19 +184,42 @@ async function checkInvoice(
   return { ...base, state: "paid", providerId: id, paidAt: payment.paid_at };
 }
 
+export function missingRecoveryLink(
+  previous: TestInvoiceState | undefined,
+  next: TestInvoiceState,
+  transaction: string | null | undefined,
+) {
+  return previous === "attention" && next === "unverified" && !transaction;
+}
+
 export async function checkInvoices(
   env: Environment,
   row: Renewal,
   items: Source[],
-  known: Map<string, string | null>,
+  known: Map<string, { providerId: string | null; state: TestInvoiceState }>,
 ) {
   // Three invoices maximum per configured sandbox plan. A transient failure
   // must not prevent confirmation of a stop or update other invoices twice.
   let retry = false;
+  let awaitingLink = false;
   const updates = await Promise.all(
     items.map(async (item) => {
       try {
-        return await checkInvoice(env, row, item, known.get(item.invoice_code));
+        const prior = known.get(item.invoice_code);
+        const update = await checkInvoice(env, row, item, prior?.providerId);
+        // A missing link can be provider lag. A linked transaction that fails
+        // verification must still be flagged, including an amount mismatch.
+        if (
+          missingRecoveryLink(
+            prior?.state,
+            update.state,
+            item.transaction ?? prior?.providerId,
+          )
+        ) {
+          awaitingLink = true;
+          return null;
+        }
+        return update;
       } catch {
         retry = true;
         logger.warn("Test invoice lookup unavailable");
@@ -204,5 +227,9 @@ export async function checkInvoices(
       }
     }),
   );
-  return { updates: updates.filter((item) => item !== null), retry };
+  return {
+    updates: updates.filter((item) => item !== null),
+    retry,
+    awaitingLink,
+  };
 }

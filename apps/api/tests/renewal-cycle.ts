@@ -274,7 +274,11 @@ export async function checkRenewalCycle(
   // A success label without a transaction cannot resolve a verified failure.
   // Re-read the provider without discarding the original grace deadline.
   latest = { ...failed, status: "success", paid: true };
-  await checkSchedule(1, 60000);
+  scheduled = new Date(Date.now() + 7200000);
+  for (let attempt = 1; attempt <= 4; attempt++)
+    await checkSchedule(attempt, 60000 * 2 ** (attempt - 1));
+  await checkSchedule(4, 3600000);
+  await checkSchedule(4, 3600000);
   expect(await coverage(failed.period_start)).toEqual(grace);
   await expect(
     invoiceReceipt(db, admin, env, declined.id),

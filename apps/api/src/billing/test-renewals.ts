@@ -102,24 +102,24 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
     env,
     row,
     sources,
-    new Map(known.map((i) => [i.invoiceCode, i.providerId])),
+    new Map(known.map((i) => [i.invoiceCode, i])),
   );
   const stopSessionId =
     stopping && remote?.renewable ? row.stopSessionId : null;
   const nextPaymentAt = closed ? null : (remote?.nextPaymentAt ?? null);
   const terminal = state === "cancelled" || state === "completed";
-  // A recovery can appear before its transaction link. Retry the read even
-  // after cancellation, keeping the confirmed failure and its grace deadline.
+  // A provider may send the final notification before the read API settles.
   const unsettled =
+    terminal &&
     row.failures < quickRetries &&
-    invoices.updates.some((i) => {
-      if (i.state !== "pending" && i.state !== "unverified") return false;
-      const previous = known.find(
-        (k) => k.invoiceCode === i.invoiceCode,
-      )?.state;
-      if (previous === "attention") return i.state === "unverified";
-      return terminal && invoiceCanChange(previous, i.state);
-    });
+    invoices.updates.some(
+      (i) =>
+        (i.state === "pending" || i.state === "unverified") &&
+        invoiceCanChange(
+          known.find((k) => k.invoiceCode === i.invoiceCode)?.state,
+          i.state,
+        ),
+    );
   // A webhook can outrun the subscription API. Give a missing payment or
   // invoice four quick follow-up reads, even if the subscription has ended.
   // An already settled invoice must not regress on an older provider read.
@@ -163,7 +163,11 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
     scheduled > now - pollInterval &&
     row.failures < quickRetries;
   const retry =
-    invoices.retry || unsettled || awaitingSignal || awaitingCollection;
+    invoices.retry ||
+    (invoices.awaitingLink && row.failures < quickRetries) ||
+    unsettled ||
+    awaitingSignal ||
+    awaitingCollection;
   const delay = retry
     ? Math.min(pollInterval, 60000 * 2 ** Math.min(6, row.failures))
     : stopSessionId
@@ -186,7 +190,12 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
         state,
         checkedAt: new Date(),
         nextPaymentAt,
-        failures: retry ? { increment: 1 } : 0,
+        // Hourly polling must not restart the same incomplete recovery burst.
+        failures: retry
+          ? { increment: 1 }
+          : invoices.awaitingLink
+            ? quickRetries
+            : 0,
         dueAt,
         stopSessionId,
         ...(!stopSessionId ? { stopSentAt: null } : {}),

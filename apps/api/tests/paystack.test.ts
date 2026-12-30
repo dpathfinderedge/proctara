@@ -2,7 +2,10 @@ import { createHmac, randomUUID } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
 import { environment } from "../src/config.js";
 import { signed } from "../src/billing/webhook.js";
-import { monthEndPeriod } from "../src/billing/paystack-invoices.js";
+import {
+  missingRecoveryLink,
+  monthEndPeriod,
+} from "../src/billing/paystack-invoices.js";
 import { renewalPeriod } from "../src/billing/renewal-period.js";
 import { invoiceCanChange } from "../src/billing/test-invoices.js";
 import {
@@ -66,8 +69,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("only definitive outcomes can replace a confirmed failed collection", () => {
-  expect(invoiceCanChange("attention", "unverified")).toBe(false);
+test("a missing recovery link preserves failure while a linked mismatch is flagged", () => {
+  expect(missingRecoveryLink("attention", "unverified", null)).toBe(true);
+  expect(missingRecoveryLink("attention", "unverified", "123")).toBe(false);
+  expect(missingRecoveryLink("pending", "unverified", null)).toBe(false);
+  expect(invoiceCanChange("attention", "unverified")).toBe(true);
   expect(invoiceCanChange("attention", "pending")).toBe(false);
   expect(invoiceCanChange("attention", "paid")).toBe(true);
   expect(invoiceCanChange("attention", "reversed")).toBe(true);
