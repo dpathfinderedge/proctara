@@ -279,6 +279,14 @@ Each question uses the same highest finalized attempts as the summary, including
 
 Organization admins can open **Billing** in the workspace or call `GET /api/v1/identity/organization/billing` with the active workspace header. A repeatable-read snapshot returns current terms, the latest ten subscription records, comparison plans and current usage. Counts follow the admission rules for active members across all roles, unarchived assessments, bank questions, active cohorts and reserved or used original storage bytes. A null limit on an assigned plan means no configured cap. A proposal has no limit configuration to display. Cohort access still requires its capability.
 
+#### Manual Enterprise provisioning
+
+Only a Platform Admin with an MFA-verified session can review or confirm manual Enterprise terms. Use `GET /api/v1/identity/platform/organizations/{id}/enterprise` with the workspace UUID. Check the name, current access, proposed destination capabilities and all limits. A null destination means no transition is available. This API never publishes a plan.
+
+After reviewing the agreement, POST the returned object with `confirm: true` to the same path, with the trusted web Origin. A Free workspace can move to published Enterprise. A manually managed Enterprise workspace can return to Free. Changes take effect immediately. They never replace a trial or recurring contract, collect a payment, create a receipt or schedule renewal. Existing exam continuity rules apply.
+
+The response shows the resulting review. After a lost response or HTTP 409, read the workspace again before taking further action. Each completed change and its audit event commit together. The audit target is the subscription history revision. No new database migration or configuration is needed.
+
 #### Payment history and receipts
 
 In **Billing → Payment history**, workspace administrators can page through settled subscription payments and download a PDF for each one, including after a downgrade. Test payments remain separate. The amount, currency, interval and coverage dates come from the immutable paid period and its price revision. The receipt shows the workspace name captured at payment when available. Older records without a name snapshot omit it.

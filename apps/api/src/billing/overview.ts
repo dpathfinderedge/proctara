@@ -17,7 +17,7 @@ import {
 } from "../identity/entitlements.js";
 import { readWorkspace, type Actor, type Tx } from "../identity/tenancy.js";
 
-function planView(plan: Plan) {
+export function planView(plan: Plan) {
   return {
     tier: plan.tier ?? "custom",
     proposed: plan.proposed,
