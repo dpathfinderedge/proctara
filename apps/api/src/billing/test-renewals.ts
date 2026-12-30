@@ -102,7 +102,7 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
     env,
     row,
     sources,
-    new Map(known.map((i) => [i.invoiceCode, i.providerId])),
+    new Map(known.map((i) => [i.invoiceCode, i])),
   );
   const stopSessionId =
     stopping && remote?.renewable ? row.stopSessionId : null;
@@ -163,7 +163,11 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
     scheduled > now - pollInterval &&
     row.failures < quickRetries;
   const retry =
-    invoices.retry || unsettled || awaitingSignal || awaitingCollection;
+    invoices.retry ||
+    (invoices.awaitingLink && row.failures < quickRetries) ||
+    unsettled ||
+    awaitingSignal ||
+    awaitingCollection;
   const delay = retry
     ? Math.min(pollInterval, 60000 * 2 ** Math.min(6, row.failures))
     : stopSessionId
@@ -186,7 +190,12 @@ async function processRenewal(db: PrismaClient, env: Environment, row: Job) {
         state,
         checkedAt: new Date(),
         nextPaymentAt,
-        failures: retry ? { increment: 1 } : 0,
+        // Hourly polling must not restart the same incomplete recovery burst.
+        failures: retry
+          ? { increment: 1 }
+          : invoices.awaitingLink
+            ? quickRetries
+            : 0,
         dueAt,
         stopSessionId,
         ...(!stopSessionId ? { stopSentAt: null } : {}),
