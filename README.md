@@ -291,11 +291,11 @@ The response shows the resulting review. After a lost response or HTTP 409, read
 
 Use `POST /api/v1/identity/platform/organizations/{id}/enterprise/limits` with the same operator session and Origin. Send the full GET result as `review`, `confirm: true` and an explicit `limits` object. Supply all six fields. Omitted fields are rejected and `null` means uncapped.
 
-| Field | Value |
-| --- | --- |
-| `members` | Positive 32-bit integer |
-| `assessments`, `questions`, `cohorts`, `concurrentAttempts` | Nonnegative 32-bit integers |
-| `storage` | Decimal byte count as a string, from zero through 9223372036854775807 |
+| Field                                                       | Value                                                                 |
+| ----------------------------------------------------------- | --------------------------------------------------------------------- |
+| `members`                                                   | Positive 32-bit integer                                               |
+| `assessments`, `questions`, `cohorts`, `concurrentAttempts` | Nonnegative 32-bit integers                                           |
+| `storage`                                                   | Decimal byte count as a string, from zero through 9223372036854775807 |
 
 For Free, the command assigns the negotiated limits directly with the published Enterprise features. For manual Enterprise or its private revision, it preserves current features and replaces only the limits. Billing shows a private plan as Custom. To end it, use the original Enterprise endpoint after reviewing the return to Free. Stale reviews and unchanged amendments return 409. No plan identifiers, prices or capabilities are accepted as overrides.
 
