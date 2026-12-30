@@ -287,6 +287,20 @@ After reviewing the agreement, POST the returned object with `confirm: true` to 
 
 The response shows the resulting review. After a lost response or HTTP 409, read the workspace again before taking further action. Each completed change and its audit event commit together. The audit target is the subscription history revision. No new database migration or configuration is needed.
 
+#### Workspace-specific Enterprise limits
+
+Use `POST /api/v1/identity/platform/organizations/{id}/enterprise/limits` with the same operator session and Origin. Send the full GET result as `review`, `confirm: true` and an explicit `limits` object. Supply all six fields. Omitted fields are rejected and `null` means uncapped.
+
+| Field                                                       | Value                                                                 |
+| ----------------------------------------------------------- | --------------------------------------------------------------------- |
+| `members`                                                   | Positive 32-bit integer                                               |
+| `assessments`, `questions`, `cohorts`, `concurrentAttempts` | Nonnegative 32-bit integers                                           |
+| `storage`                                                   | Decimal byte count as a string, from zero through 9223372036854775807 |
+
+For Free, the command assigns the negotiated limits directly with the published Enterprise features. For manual Enterprise or its private revision, it preserves current features and replaces only the limits. Billing shows a private plan as Custom. To end it, use the original Enterprise endpoint after reviewing the return to Free. Stale reviews and unchanged amendments return 409. No plan identifiers, prices or capabilities are accepted as overrides.
+
+Apply `20261230000100_enterprise_limits` with `pnpm db:deploy` before updating the API and regenerate Prisma Client. The migration adds a nullable owner reference, index and triggers. Schedule for locks on Plan and Organization. Existing rows remain shared. Each private revision is immutable and linked to its workspace. On application rollback keep the schema and assigned revisions, pause operator changes and forward-fix the API before amending or ending private terms.
+
 #### Payment history and receipts
 
 In **Billing → Payment history**, workspace administrators can page through settled subscription payments and download a PDF for each one, including after a downgrade. Test payments remain separate. The amount, currency, interval and coverage dates come from the immutable paid period and its price revision. The receipt shows the workspace name captured at payment when available. Older records without a name snapshot omit it.
