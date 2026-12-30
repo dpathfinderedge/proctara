@@ -60,6 +60,18 @@ export const billingPlan = z.strictObject({
     })
     .nullable(),
 });
+export const enterpriseReview = z.strictObject({
+  organizationId: z.uuid(),
+  name: z.string(),
+  revision: z.string().regex(/^[1-9]\d{0,18}$/),
+  current: billingPlan,
+  destination: billingPlan.nullable(),
+});
+export const enterpriseDecision = enterpriseReview.extend({
+  destination: billingPlan,
+  confirm: z.literal(true),
+});
+
 const terms = z.strictObject({
   state: z.enum([
     "free",

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   paymentPage,
+  enterpriseReview,
+  enterpriseDecision,
   testReceipt,
   testInvoicePage,
   checkoutList,
@@ -689,6 +691,19 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     "Change membership role or status",
     z.object({ id: z.string(), active: z.boolean(), role: z.string() }),
     membershipInput,
+  ],
+  [
+    "platform/organizations/{id}/enterprise",
+    "get",
+    "Review a workspace and the available manual plan transition as a platform administrator with MFA",
+    enterpriseReview,
+  ],
+  [
+    "platform/organizations/{id}/enterprise",
+    "post",
+    "Apply the reviewed manual plan transition with MFA and audit it. Stale or unavailable terms return 409",
+    enterpriseReview,
+    enterpriseDecision,
   ],
   [
     "platform",

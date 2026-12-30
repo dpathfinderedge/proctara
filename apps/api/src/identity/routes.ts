@@ -10,6 +10,7 @@ import { PaymentReceipt } from "../billing/receipt.js";
 import { billing } from "../billing/overview.js";
 import { requestInquiry } from "../billing/enterprise-inquiries.js";
 import { startTrial } from "../billing/trials.js";
+import { enterpriseTerms } from "../billing/enterprise.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
 import { includedCapabilities } from "./entitlements.js";
@@ -449,6 +450,15 @@ export function identityRoutes(
         .parse(req.body).token,
     ),
   );
+  const enterprisePath = "/platform/organizations/:id/enterprise";
+  route("get", enterprisePath, (tx, actor, req) => {
+    empty.parse(req.query);
+    return enterpriseTerms(tx, actor, req.params.id);
+  });
+  route("post", enterprisePath, (tx, actor, req) => {
+    empty.parse(req.query);
+    return enterpriseTerms(tx, actor, req.params.id, { body: req.body });
+  });
   route("get", "/platform", async (_tx, a) => {
     requirePlatform(a);
     return { name: "Platform administration" };
