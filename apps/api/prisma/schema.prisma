@@ -784,6 +784,7 @@ model ExamAttempt {
   @@index([gradingRequiredAt,id])
   @@index([receiptDueAt,id])
   @@unique([assignmentId,membershipId,number])
+  @@index([startedAt])
   @@index([finishedAt,deadline])
   @@index([organizationId,finishedAt,deadline])
 }

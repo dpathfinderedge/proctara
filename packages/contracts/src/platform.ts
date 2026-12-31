@@ -199,3 +199,34 @@ export const platformOrganization = summary.extend({
     evidenceBytes: billingOverview.shape.usage.shape.storage,
   }),
 });
+
+export const usageQuery = directoryQuery
+  .pick({ q: true, tier: true, page: true })
+  .extend({
+    days: z.enum(["7", "30", "90"]).optional(),
+    sort: z.enum(["starts", "storage", "learners", "name"]).optional(),
+  });
+
+const usageCount = z.int().nonnegative();
+const activity = z.strictObject({
+  starts: usageCount,
+  monitored: usageCount,
+  webcam: usageCount,
+});
+
+export const usageReport = z.strictObject({
+  asOf: z.iso.datetime(),
+  total: usageCount,
+  current: platformOrganization.shape.usage,
+  daily: z
+    .array(activity.extend({ date: z.iso.date() }))
+    .min(7)
+    .max(90),
+  items: z
+    .array(
+      platformOrganization
+        .pick({ id: true, name: true, tier: true, limits: true, usage: true })
+        .extend(activity.shape),
+    )
+    .max(directoryPageSize),
+});

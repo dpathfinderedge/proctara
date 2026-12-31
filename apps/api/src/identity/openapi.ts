@@ -16,6 +16,8 @@ import {
   enterpriseDecision,
   enterpriseLimitDecision,
   platformOverview,
+  usageReport,
+  usageQuery,
   directoryQuery,
   platformDirectory,
   platformOrganization,
@@ -711,6 +713,12 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     membershipInput,
   ],
   [
+    "platform/usage",
+    "get",
+    "Read current usage, per-organization limits and daily starts for 7, 30 (default) or 90 UTC dates through now. Filter by literal organization name or exact ID and current plan. Totals cover all matches. Up to 20 organizations per page, sorted by starts by default. Monitored includes webcam. Requires audited platform MFA.",
+    usageReport,
+  ],
+  [
     "platform/plans",
     "get",
     "Read the shared catalog and impact counts. Select a tier for its five latest edits and ten price records per page. Defaults to Free. Requires platform MFA and audits access.",
@@ -848,15 +856,17 @@ for (const [path, method, summary, output, input] of routes) {
     });
   }
   const listing =
-    path === "platform/plans"
-      ? catalogQuery
-      : path === "platform/organizations"
-        ? directoryQuery
-        : path === "platform/subscriptions"
-          ? subscriptionListQuery
-          : path === "platform/payments"
-            ? paymentListQuery
-            : null;
+    path === "platform/usage"
+      ? usageQuery
+      : path === "platform/plans"
+        ? catalogQuery
+        : path === "platform/organizations"
+          ? directoryQuery
+          : path === "platform/subscriptions"
+            ? subscriptionListQuery
+            : path === "platform/payments"
+              ? paymentListQuery
+              : null;
   if (listing) {
     for (const [name, field] of Object.entries(listing.shape)) {
       parameters.push({

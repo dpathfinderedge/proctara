@@ -2,6 +2,7 @@
 import { useSelectedLayoutSegment } from "next/navigation";
 import {
   Building2,
+  ChartColumn,
   LayoutDashboard,
   Layers3,
   ReceiptText,
@@ -21,6 +22,7 @@ export function PlatformNav() {
         { segment: "subscriptions", label: "Subscriptions", Icon: Layers3 },
         { segment: "plans", label: "Plans", Icon: SlidersHorizontal },
         { segment: "payments", label: "Payments", Icon: ReceiptText },
+        { segment: "usage", label: "Usage", Icon: ChartColumn },
       ].map(({ segment, label, Icon }) => (
         <a
           key={label}

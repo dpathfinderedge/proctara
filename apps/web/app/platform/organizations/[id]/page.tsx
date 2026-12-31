@@ -108,6 +108,12 @@ export default async function OrganizationPage({
             >
               Subscription and history <ArrowRight size={16} aria-hidden />
             </a>
+            <a
+              href={"/platform/usage?q=" + org.id}
+              className="mt-2 flex min-h-10 items-center justify-between gap-2 text-sm font-semibold text-primary hover:underline"
+            >
+              Usage and activity <ArrowRight size={16} aria-hidden />
+            </a>
           </Card>
           <Card>
             <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">

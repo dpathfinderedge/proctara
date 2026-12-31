@@ -8,6 +8,7 @@ import {
 import {
   platformOrganization,
   platformPlans,
+  usageReport,
 } from "../packages/contracts/dist/index.js";
 import { readEnvironment } from "../apps/api/src/config";
 import { services } from "../apps/api/src/services";
@@ -269,6 +270,70 @@ async function checkAgreement(page: Page, info: TestInfo, id: string) {
   ).toBeVisible();
 }
 
+async function checkUsage(page: Page, info: TestInfo, id: string) {
+  const path = "/api/v1/identity/platform/usage";
+  expect((await page.request.get(path + "?days=31")).status()).toBe(400);
+  const response = await page.request.get(path + "?days=7&q=" + id);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  const report = usageReport.parse((await response.json()).data);
+  expect(report.total).toBe(1);
+  expect(report.daily).toHaveLength(7);
+  expect(report.items[0]?.starts).toBeGreaterThan(0);
+  const nav = page.getByRole("navigation", { name: "Platform navigation" });
+  await nav.getByRole("link", { name: "Usage", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Usage", exact: true }),
+  ).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Organization" });
+  const apply = page.getByRole("button", { name: "Apply", exact: true });
+  await search.fill("No result for " + id);
+  await apply.click();
+  await expect(
+    page.getByRole("heading", { name: "No matching records" }),
+  ).toBeVisible();
+  await search.fill(id);
+  await page
+    .getByRole("combobox", { name: "Activity period" })
+    .selectOption("7");
+  await page
+    .getByRole("combobox", { name: "Sort organizations" })
+    .selectOption("storage");
+  await page
+    .getByRole("combobox", { name: "Current plan" })
+    .selectOption("free");
+  await apply.click();
+  const rows = page.getByRole("list", { name: "Organization usage" });
+  await expect(rows.getByRole("listitem")).toHaveCount(1);
+  await expect(rows).toContainText("North Training");
+  const metric = page.getByRole("button", { name: /^Monitored/ });
+  await expect(page.locator(".recharts-surface").first()).toBeVisible();
+  await metric.focus();
+  await page.keyboard.press("Enter");
+  await expect(metric).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /^All starts/ }).click();
+  await page.getByText("Daily figures", { exact: true }).click();
+  await expect(
+    page
+      .getByRole("table", { name: "Daily exam starts by UTC date" })
+      .getByRole("row"),
+  ).toHaveCount(8);
+  const summary = rows.locator("summary");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    rows.getByRole("heading", { name: "Usage and limits" }),
+  ).toBeVisible();
+  await expect(rows.getByText(/^Proctoring storage/)).toBeVisible();
+  await captureDirectory(page, info, "usage");
+  await rows.getByRole("link", { name: /View activity/ }).click();
+  await expect(page).toHaveURL(/\/platform\/usage\?q=[a-f0-9-]+&days=7$/);
+  await expect(search).toHaveValue(id);
+  await expect(
+    page.getByRole("combobox", { name: "Activity period" }),
+  ).toHaveValue("7");
+}
+
 async function checkCatalog(page: Page, info: TestInfo) {
   const path = "/api/v1/identity/platform/plans";
   const result = await page.request.get(path);
@@ -467,6 +532,7 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
     });
     const denied = async () => {
       for (const path of [
+        "/usage",
         "/plans",
         "/subscriptions",
         "/payments",
@@ -573,6 +639,7 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       });
       await checkBillingLists(page, info, org.id, receiptId, reference);
       await checkCatalog(page, info);
+      await checkUsage(page, info, org.id);
       // Seed a private agreement without publishing the shared Enterprise proposal.
       const plan = await db.plan.create({
         data: {
