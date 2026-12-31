@@ -41,6 +41,10 @@ import {
 } from "./tenancy.js";
 import { denied, IdentityError, requireFactor } from "./errors.js";
 import { operatorOverview } from "./platform.js";
+import {
+  organizationDirectory,
+  organizationProfile,
+} from "./platform-organizations.js";
 import { listMembers, memberDetails, removeMember } from "./members.js";
 import { registerExports } from "../reports/routes.js";
 import { registerOrganizationRoutes } from "./organization-routes.js";
@@ -449,6 +453,21 @@ export function identityRoutes(
         .strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })
         .parse(req.body).token,
     ),
+  );
+  route(
+    "get",
+    "/platform/organizations",
+    (tx, actor, req) => organizationDirectory(tx, actor, req.query),
+    "RepeatableRead",
+  );
+  route(
+    "get",
+    "/platform/organizations/:id",
+    (tx, actor, req) => {
+      empty.parse(req.query);
+      return organizationProfile(tx, actor, req.params.id);
+    },
+    "RepeatableRead",
   );
   const enterprisePath = "/platform/organizations/:id/enterprise";
   route("post", enterprisePath + "/limits", (tx, actor, req) => {

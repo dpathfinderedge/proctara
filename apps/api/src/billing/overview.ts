@@ -103,6 +103,30 @@ async function catalog(
   }));
 }
 
+export async function billingUsage(tx: Tx, organizationId: string, asOf: Date) {
+  const active = { organizationId, archivedAt: null };
+  const [members, concurrentAttempts, assessments, questions, cohorts, assets] =
+    await Promise.all([
+      tx.membership.count({ where: { organizationId, active: true } }),
+      activeAttempts(tx, organizationId, asOf),
+      tx.assessmentDraft.count({ where: active }),
+      tx.bankQuestion.count({ where: active }),
+      tx.cohort.count({ where: active }),
+      tx.privateAsset.aggregate({
+        where: { organizationId, sourceId: null },
+        _sum: { bytes: true },
+      }),
+    ]);
+  return {
+    members,
+    concurrentAttempts,
+    assessments,
+    questions,
+    cohorts,
+    storage: String(assets._sum.bytes ?? 0),
+  };
+}
+
 export async function billing(tx: Tx, actor: Actor, env: SalesSettings) {
   const organizationId = actor.activeOrganizationId;
   if (!organizationId) throw denied();
@@ -110,27 +134,8 @@ export async function billing(tx: Tx, actor: Actor, env: SalesSettings) {
   if (member.removedAt) throw denied();
   const org = member.organization;
   const asOf = new Date();
-  const active = { organizationId, archivedAt: null };
-  const [
-    members,
-    concurrentAttempts,
-    assessments,
-    questions,
-    cohorts,
-    assets,
-    plans,
-    changes,
-    price,
-  ] = await Promise.all([
-    tx.membership.count({ where: { organizationId, active: true } }),
-    activeAttempts(tx, organizationId, asOf),
-    tx.assessmentDraft.count({ where: active }),
-    tx.bankQuestion.count({ where: active }),
-    tx.cohort.count({ where: active }),
-    tx.privateAsset.aggregate({
-      where: { organizationId, sourceId: null },
-      _sum: { bytes: true },
-    }),
+  const [usage, plans, changes, price] = await Promise.all([
+    billingUsage(tx, organizationId, asOf),
     catalog(tx, env.APP_ENV, asOf),
     tx.subscriptionChange.findMany({
       where: { organizationId },
@@ -196,14 +201,7 @@ export async function billing(tx: Tx, actor: Actor, env: SalesSettings) {
       ...planView(org.plan),
       ...terms(org.planId, org.subscriptionState, org.periodEnd, price),
     },
-    usage: {
-      members,
-      concurrentAttempts,
-      assessments,
-      questions,
-      cohorts,
-      storage: String(assets._sum.bytes ?? 0),
-    },
+    usage,
     catalog: plans,
     asOf: asOf.toISOString(),
     history: changes.map((c) => ({
