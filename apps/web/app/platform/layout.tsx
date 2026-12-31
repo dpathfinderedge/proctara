@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CircleUserRound, ShieldCheck } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { ThemeControl } from "@/components/theme";
+import { PlatformNav } from "./platform-nav";
 
 export default function PlatformLayout({ children }: { children: ReactNode }) {
   return (
@@ -17,7 +18,7 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
             </span>
           </div>
           <nav
-            aria-label="Platform navigation"
+            aria-label="Account and appearance"
             className="ml-auto flex items-center gap-2 sm:gap-5"
           >
             <Link
@@ -30,6 +31,7 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
             <ThemeControl />
           </nav>
         </div>
+        <PlatformNav />
       </header>
       <main
         id="content"

@@ -5,6 +5,9 @@ import {
   enterpriseDecision,
   enterpriseLimitDecision,
   platformOverview,
+  directoryQuery,
+  platformDirectory,
+  platformOrganization,
   testReceipt,
   testInvoicePage,
   checkoutList,
@@ -695,6 +698,18 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     membershipInput,
   ],
   [
+    "platform/organizations",
+    "get",
+    "Search organizations by literal name or exact ID with plan and current status filters. Returns 20 per page, ordered by name or newest. Requires platform MFA and records access",
+    platformDirectory,
+  ],
+  [
+    "platform/organizations/{id}",
+    "get",
+    "Read organization metadata, effective terms and aggregate usage with platform MFA and audit",
+    platformOrganization,
+  ],
+  [
     "platform/organizations/{id}/enterprise/limits",
     "post",
     "Provision or revise a private manual Enterprise plan with six explicit limits. Requires platform MFA and a current review",
@@ -763,6 +778,16 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path === "platform/organizations") {
+    for (const [name, field] of Object.entries(directoryQuery.shape)) {
+      parameters.push({
+        name,
+        in: "query",
+        required: false,
+        schema: z.toJSONSchema(field.unwrap()),
+      });
+    }
+  }
   if (path === "organization/exports" && method === "get")
     parameters.push({
       name: "source",

@@ -88,6 +88,10 @@ The bootstrap audit record keeps this command closed even if the last operator l
 
 The overview counts each organization once, including expired terms under Free. Payments count settled subscription payments over the last 30 days and exclude sandbox transactions. Active exam attempts become overdue at their deadline until finalized. Email retries count queued deliveries with multiple attempts. The response contains aggregate counts and a UTC timestamp without customer or exam details.
 
+Use `/platform/organizations` to search by literal name or exact workspace ID. `GET /api/v1/identity/platform/organizations` accepts `q`, `tier`, `state`, `sort` (name or newest) and `page` (starting at 1). Each page contains up to 20 results. Expired terms count as Free even before reconciliation. Filter choices and page are kept in the URL, so use organization identifiers or names only.
+
+`GET /api/v1/identity/platform/organizations/{id}` returns current plan limits, active member counts by role, the same usage totals as workspace billing and the portion of storage used by proctoring evidence. Both reads require current platform privileges and verified session MFA. Audit events record directory access or the organization ID. They omit the query. These views give no access to member lists, contact details, exam content or files.
+
 ## Member administration (M03 first slice)
 
 Organization admins can open `/workspace/members` to search by name/email, filter by role/status, page through members and inspect membership details. Role changes, suspension, reactivation and removal require confirmation. Removal retains the membership identifier and history, immediately blocks that organization's access, and requires a fresh matching invitation to rejoin. Suspension can be reversed without an invitation. Both reactivation and rejoining enforce active-seat limits. Other organization memberships remain available.

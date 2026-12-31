@@ -1,4 +1,5 @@
 import { platformOverview } from "@proctara/contracts";
+import { Prisma } from "../generated/prisma/client.js";
 import { denied } from "./errors.js";
 import { audit, requirePlatform, type Actor, type Tx } from "./tenancy.js";
 
@@ -41,17 +42,23 @@ export async function verifyOperator(tx: Tx, actor: Actor) {
   if (!grant) throw denied();
 }
 
+// An expired term is already Free even if reconciliation is still queued.
+export function platformTerms(at: Date) {
+  return Prisma.sql`
+    SELECT id, name, "createdAt",
+      CASE WHEN "periodEnd" <= ${at} THEN 'free' ELSE "planId" END AS "effectivePlan",
+      CASE WHEN "planId"='free' OR "periodEnd" <= ${at} THEN 'free'
+        ELSE COALESCE("subscriptionState"::text,'manual') END AS status
+    FROM "Organization"`;
+}
+
 export async function operatorOverview(tx: Tx, actor: Actor) {
   await verifyOperator(tx, actor);
   const at = new Date();
   const since = new Date(at.getTime() - 30 * 86400000);
   // One database snapshot. Apply expiry at read time even when the worker lags.
   const [counts] = await tx.$queryRaw<Record<string, number>[]>`
-    WITH terms AS (
-      SELECT CASE WHEN "planId"='free' OR "periodEnd" <= ${at} THEN 'free'
-        ELSE COALESCE("subscriptionState"::text,'manual') END AS status
-      FROM "Organization"
-    )
+    WITH terms AS (${platformTerms(at)})
     SELECT count(*)::float8 AS organizations,
       (count(*) FILTER (WHERE status='free'))::float8 AS free,
       (count(*) FILTER (WHERE status='trial'))::float8 AS trials,
