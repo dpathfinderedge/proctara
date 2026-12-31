@@ -4,6 +4,7 @@ import {
   enterpriseReview,
   enterpriseDecision,
   enterpriseLimitDecision,
+  platformOverview,
   testReceipt,
   testInvoicePage,
   checkoutList,
@@ -716,8 +717,8 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
   [
     "platform",
     "get",
-    "Verify operator privilege and session second factor",
-    z.object({ name: z.string() }),
+    "Read audited platform totals, active terms, 30-day settled payment count, live exam use and operational alerts with platform MFA",
+    platformOverview,
   ],
   [
     "sessions",

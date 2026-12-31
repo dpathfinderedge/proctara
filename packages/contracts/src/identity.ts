@@ -1,5 +1,21 @@
 import { z } from "zod";
 export const orgRole = z.enum(["admin", "instructor", "learner"]);
+const total = z.int().nonnegative();
+export const platformOverview = z.strictObject({
+  name: z.literal("Platform administration"),
+  asOf: z.iso.datetime(),
+  organizations: total,
+  free: total,
+  trials: total,
+  active: total,
+  cancelling: total,
+  pastDue: total,
+  manual: total,
+  payments: total,
+  exams: total,
+  overdue: total,
+  mailRetries: total,
+});
 export const organizationInput = z.strictObject({
   name: z.string().trim().min(2).max(100),
   registrationKey: z.uuid(),

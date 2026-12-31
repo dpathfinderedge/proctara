@@ -84,6 +84,10 @@ Migration `20261204000100_identity` adds provider identity tables, memberships, 
 
 Platform bootstrap is an operator-only command. With specific owner authorization for the target environment, run `pnpm --filter @proctara/api exec node dist/identity/bootstrap.js --grant-first-platform-admin <verified-email>` for an active account already enrolled in 2FA. It records the grant, revokes prior sessions, and refuses additional bootstraps. Platform and enforced administrator access require second-factor proof on the current session. Organization roles never grant platform privileges.
 
+The bootstrap audit record keeps this command closed even if the last operator loses access. Preserve that record during maintenance. Operators sign in again and open `/platform`. Each refresh calls `GET /api/v1/identity/platform`, checks the current grant, verified factor and session, then records a `platform.overview` audit event. Enterprise operations use the same checks.
+
+The overview counts each organization once, including expired terms under Free. Payments count settled subscription payments over the last 30 days and exclude sandbox transactions. Active exam attempts become overdue at their deadline until finalized. Email retries count queued deliveries with multiple attempts. The response contains aggregate counts and a UTC timestamp without customer or exam details.
+
 ## Member administration (M03 first slice)
 
 Organization admins can open `/workspace/members` to search by name/email, filter by role/status, page through members and inspect membership details. Role changes, suspension, reactivation and removal require confirmation. Removal retains the membership identifier and history, immediately blocks that organization's access, and requires a fresh matching invitation to rejoin. Suspension can be reversed without an invitation. Both reactivation and rejoining enforce active-seat limits. Other organization memberships remain available.
