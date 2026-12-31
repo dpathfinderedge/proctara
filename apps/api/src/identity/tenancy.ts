@@ -76,7 +76,12 @@ export async function readWorkspace(
     where: { organizationId_userId: { organizationId, userId: actor.user.id } },
     include: { organization: { include: { plan: true } } },
   });
-  if (!member?.active || (admin && member.role !== "admin")) throw denied();
+  if (
+    !member?.active ||
+    member.organization.access !== "active" ||
+    (admin && member.role !== "admin")
+  )
+    throw denied();
   if (
     member.role === "admin" &&
     member.organization.requireAdminMfa &&
@@ -177,6 +182,7 @@ export async function issueInvitation(
     select: invitationFields,
   });
   await enqueueMail(tx, env.AUTH_SECRET, {
+    invitationId: invitation.id,
     to: email,
     subject: "Invitation to " + member.organization.name,
     text:
@@ -209,7 +215,10 @@ export async function acceptInvitation(tx: Tx, actor: Actor, token: string) {
   });
   if (!candidate) throw invalid();
   const { organizationId } = candidate;
-  await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR UPDATE`;
+  const [available] = await tx.$queryRaw<
+    { id: string }[]
+  >`SELECT id FROM "Organization" WHERE id=${organizationId} AND access='active' FOR UPDATE`;
+  if (!available) throw invalid();
   const invite = await tx.invitation.findUnique({
     where: { digest: digest(token) },
   });

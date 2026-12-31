@@ -19,9 +19,12 @@ export function visibleNotices(actor: Actor): Prisma.NoticeWhereInput {
   if (!activeOrganizationId) return { userId: user.id, ...account };
   const admin = {
     ...billingAdmin,
-    ...(user.twoFactorEnabled && secondFactorVerified
-      ? {}
-      : { organization: { requireAdminMfa: false } }),
+    organization: {
+      access: "active" as const,
+      ...(user.twoFactorEnabled && secondFactorVerified
+        ? {}
+        : { requireAdminMfa: false }),
+    },
   };
   return {
     userId: user.id,

@@ -92,6 +92,16 @@ Use `/platform/organizations` to search by literal name or exact workspace ID. `
 
 `GET /api/v1/identity/platform/organizations/{id}` returns current plan limits, active member counts by role, the same usage totals as workspace billing and the portion of storage used by proctoring evidence. Both reads require current platform privileges and verified session MFA. Audit events record directory access or the organization ID. They omit the query. These views give no access to member lists, contact details, exam content or files.
 
+### Organization suspension and recovery
+
+Filter the directory by `access` (active, suspended or emergency). Review the organization ID, active members and live attempts before changing access. The detail screen shows the five most recent changes. Operators must enter a short reason without personal data or secrets. The API stores the actor, revision, reason, timestamp and impact in the same transaction as the platform audit event.
+
+`POST /api/v1/identity/platform/organizations/{id}/access` requires the reviewed organization ID, revision, member and attempt counts, target access, reason and explicit confirmation. A conflict returns 409 and requires a fresh review. Ordinary suspension is blocked while any attempt is live. Emergency suspension is for security or abuse incidents and requires an additional acknowledgement. It blocks new requests, including exam saves. Already issued private signed URLs remain valid until their short expiry. Saved answers and original deadlines are preserved. Deadline finalization, retention and billing reconciliation continue.
+
+Reactivation restores access for eligible members under current roles and plans. It never extends a deadline, changes a membership or cancels a subscription. Other workspaces and account access remain available. Socket subscriptions are evicted after commit and rechecked on reconnect and periodically if the broker is unavailable.
+
+Apply additive migration `20261231000100_organization_access` before updating API instances and workers. Existing organizations default to active with revision zero. PostgreSQL needs a short table lock to add the columns. Upgrade all instances before enabling operator use. Older versions would ignore suspended access, so keep the schema and forward-fix any issue once access actions have been recorded.
+
 ## Member administration (M03 first slice)
 
 Organization admins can open `/workspace/members` to search by name/email, filter by role/status, page through members and inspect membership details. Role changes, suspension, reactivation and removal require confirmation. Removal retains the membership identifier and history, immediately blocks that organization's access, and requires a fresh matching invitation to rejoin. Suspension can be reversed without an invitation. Both reactivation and rejoining enforce active-seat limits. Other organization memberships remain available.

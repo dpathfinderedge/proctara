@@ -5,6 +5,40 @@ export const platformState = billingOverview.shape.current.shape.state.exclude([
   "expired",
 ]);
 export const directoryPageSize = 20;
+export const organizationAccess = z.enum(["active", "suspended", "emergency"]);
+const impact = z.strictObject({
+  members: z.int().nonnegative(),
+  attempts: z.int().nonnegative(),
+});
+export const accessReason = z
+  .string()
+  .trim()
+  .min(5, "Give a reason of at least 5 characters.")
+  .max(500)
+  .regex(/^[^\p{Cc}]+$/u, "Use one line of text.")
+  .refine(
+    (s) => Array.from(s).length >= 5,
+    "Give a reason of at least 5 characters.",
+  );
+export const accessDecision = impact
+  .extend({
+    organizationId: z.uuid(),
+    revision: z.int32().nonnegative(),
+    access: organizationAccess,
+    reason: accessReason,
+    confirm: z.literal(true),
+    emergencyConfirmed: z.boolean(),
+  })
+  .refine(
+    (input) => input.emergencyConfirmed === (input.access === "emergency"),
+    "Confirm the emergency impact.",
+  );
+export const accessRecord = impact.extend({
+  access: organizationAccess,
+  revision: z.int32().positive(),
+  reason: z.string(),
+  createdAt: z.iso.datetime(),
+});
 export const directoryQuery = z.strictObject({
   q: z
     .string()
@@ -14,6 +48,7 @@ export const directoryQuery = z.strictObject({
     .optional(),
   tier: billingTier.or(z.literal("all")).optional(),
   state: platformState.or(z.literal("all")).optional(),
+  access: organizationAccess.or(z.literal("all")).optional(),
   sort: z.enum(["name", "newest"]).optional(),
   page: z
     .string()
@@ -26,12 +61,15 @@ const summary = z.strictObject({
   createdAt: z.iso.datetime(),
   tier: billingTier,
   state: platformState,
+  access: organizationAccess,
 });
 export const platformDirectory = z.strictObject({
   items: z.array(summary).max(directoryPageSize),
   total: z.int().nonnegative(),
 });
 export const platformOrganization = summary.extend({
+  accessRevision: z.int32().nonnegative(),
+  accessHistory: z.array(accessRecord).max(5),
   asOf: z.iso.datetime(),
   timezone: z.string(),
   requireAdminMfa: z.boolean(),

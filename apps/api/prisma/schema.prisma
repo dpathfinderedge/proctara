@@ -318,8 +318,30 @@ model TestPaymentEvent {
   @@id([checkoutId,kind,providerId])
 }
 
+enum OrganizationAccess {
+  active
+  suspended
+  emergency
+}
+
+model OrganizationAccessChange {
+  organizationId String
+  organization Organization @relation(fields:[organizationId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  revision Int
+  actorId String
+  access OrganizationAccess
+  reason String @db.VarChar(500)
+  members Int
+  attempts Int
+  createdAt DateTime @default(now())
+  @@id([organizationId,revision])
+}
+
 model Organization {
   id String @id @default(uuid())
+  access OrganizationAccess @default(active)
+  accessRevision Int @default(0)
+  accessChanges OrganizationAccessChange[]
   enterpriseTerms Plan[] @relation("PrivateTerms")
   name String
   registrationKey String

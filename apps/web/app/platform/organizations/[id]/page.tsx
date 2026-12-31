@@ -1,4 +1,6 @@
 import { platformOrganization } from "@proctara/contracts";
+import { AccessControls } from "./access-controls";
+import { AccessBadge, accessLabels } from "../directory";
 import { ArrowLeft, Building2, Gauge, Users } from "lucide-react";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -132,7 +134,7 @@ export default async function OrganizationPage({
           <h1 className="min-w-0 text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">
             {org.name}
           </h1>
-          <Status state={org.state} />
+          <AccessBadge access={org.access} />
         </div>
         <p className="mt-2 font-mono text-xs wrap-anywhere text-muted-foreground sm:text-sm">
           <span className="sr-only">Organization ID </span>
@@ -147,6 +149,12 @@ export default async function OrganizationPage({
               Workspace details
             </h2>
             <dl className="mt-5 grid gap-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-muted-foreground">Subscription</dt>
+                <dd>
+                  <Status state={org.state} />
+                </dd>
+              </div>
               {facts.map(([label, value]) => (
                 <div
                   key={label}
@@ -185,6 +193,52 @@ export default async function OrganizationPage({
         </div>
         <Usage org={org} />
       </div>
+      <Card className="space-y-4">
+        <h2 className="text-lg font-semibold tracking-tight">
+          Organization access
+        </h2>
+        <AccessControls
+          review={{
+            id: org.id,
+            name: org.name,
+            access: org.access,
+            revision: org.accessRevision,
+            members: org.usage.members,
+            attempts: org.usage.concurrentAttempts,
+          }}
+        />
+        {org.accessHistory.length > 0 && (
+          <details className="border-t border-border pt-4">
+            <summary className="cursor-pointer text-sm font-medium text-primary">
+              Recent access changes
+            </summary>
+            <ol className="mt-2 divide-y divide-border text-sm">
+              {org.accessHistory.map((entry) => (
+                <li key={entry.revision} className="grid gap-1 py-3">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="font-medium">
+                      {entry.access === "active"
+                        ? "Reactivated"
+                        : accessLabels[entry.access]}
+                    </span>
+                    <time
+                      dateTime={entry.createdAt}
+                      className="text-xs text-muted-foreground"
+                    >
+                      {timestamp.format(new Date(entry.createdAt))} UTC
+                    </time>
+                  </div>
+                  <p className="wrap-anywhere">{entry.reason}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Active members · {entry.members} &nbsp; Live exams ·{" "}
+                    {entry.attempts}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
+      </Card>
       <p className="text-xs text-muted-foreground">
         Updated{" "}
         <time dateTime={org.asOf}>

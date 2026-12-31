@@ -8,6 +8,8 @@ import {
   directoryQuery,
   platformDirectory,
   platformOrganization,
+  accessDecision,
+  accessRecord,
   testReceipt,
   testInvoicePage,
   checkoutList,
@@ -708,6 +710,13 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     "get",
     "Read organization metadata, effective terms and aggregate usage with platform MFA and audit",
     platformOrganization,
+  ],
+  [
+    "platform/organizations/{id}/access",
+    "post",
+    "Change organization access with verified platform MFA, a reason and reviewed impact. Ordinary suspension requires no live attempts. Emergency suspension interrupts access without pausing deadlines. Stale decisions return 409.",
+    accessRecord,
+    accessDecision,
   ],
   [
     "platform/organizations/{id}/enterprise/limits",
