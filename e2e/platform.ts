@@ -57,6 +57,15 @@ async function captureDirectory(page: Page, info: TestInfo, name: string) {
   await page.setViewportSize({ width: 1366, height: 960 });
 }
 
+// A streamed navigation can briefly keep a hidden copy of the previous
+// content. Keep strict checks on every matching visible element.
+function visibleText(page: Page, text: string) {
+  return page
+    .getByRole("main")
+    .getByText(text, { exact: true })
+    .filter({ visible: true });
+}
+
 async function checkDirectory(
   page: Page,
   info: TestInfo,
@@ -117,7 +126,7 @@ async function checkDirectory(
     page.getByRole("heading", { name: "Subscription history" }),
   ).toBeVisible();
   await expect(
-    page.getByText("No published Enterprise plan is available to assign."),
+    visibleText(page, "No published Enterprise plan is available to assign."),
   ).toBeVisible();
   await page
     .getByRole("link", { name: "Back to organization", exact: true })
@@ -192,10 +201,8 @@ async function checkAccessChanges(
     endpoint + "?access=suspended&q=" + id,
   );
   expect((await filtered.json()).data.total).toBe(1);
-  await page.getByText("Recent access changes", { exact: true }).click();
-  await expect(
-    page.getByText("Isolated workspace review", { exact: true }),
-  ).toBeVisible();
+  await visibleText(page, "Recent access changes").click();
+  await expect(visibleText(page, "Isolated workspace review")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 900 });
   await open("Reactivate organization");
   await capture("reactivate-dark390");
@@ -278,7 +285,7 @@ async function checkAgreement(page: Page, info: TestInfo, id: string) {
   await dialog.getByRole("checkbox").check();
   await submit.click();
   await expect(
-    page.getByText("No published Enterprise plan is available to assign."),
+    visibleText(page, "No published Enterprise plan is available to assign."),
   ).toBeVisible();
   await expect(edit).toHaveCount(0);
   await expect(records).toHaveCount(2);
@@ -332,7 +339,7 @@ async function checkUsage(page: Page, info: TestInfo, id: string) {
   await page.keyboard.press("Enter");
   await expect(metric).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: /^All starts/ }).click();
-  await page.getByText("Daily figures", { exact: true }).click();
+  await visibleText(page, "Daily figures").click();
   await expect(
     page
       .getByRole("table", { name: "Daily exam starts by UTC date" })
