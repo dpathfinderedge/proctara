@@ -319,6 +319,16 @@ For Free, the command assigns the negotiated limits directly with the published 
 
 Apply `20261230000100_enterprise_limits` with `pnpm db:deploy` before updating the API and regenerate Prisma Client. The migration adds a nullable owner reference, index and triggers. Schedule for locks on Plan and Organization. Existing rows remain shared. Each private revision is immutable and linked to its workspace. On application rollback keep the schema and assigned revisions, pause operator changes and forward-fix the API before amending or ending private terms.
 
+#### Platform plan management
+
+A Platform Admin with a verified second factor can open **Plans**, select a shared tier and choose **Edit plan**. Review the affected workspaces, active exams and proposed changes, enter a reason and confirm the revision. Keep customer details and credentials out of the reason. Changes to available features and limits apply to new activity immediately. They preserve existing records, exams in progress and private Enterprise terms. Webcam evidence requires browser monitoring.
+
+Only unpublished Starter and Professional proposals accept new monthly or annual NGN prices. Enter up to two decimal places. Saving appends a price record. It leaves the proposal unpublished and existing subscriptions on their agreed prices. The editor cannot change a published price, contact Paystack or initiate a charge.
+
+`GET /api/v1/identity/platform/plans` takes optional `tier` and `page` parameters, defaulting to Free and page 1. It returns the shared tiers, the five latest changes for the selected tier and ten price records per page. `POST /api/v1/identity/platform/plans/{tier}/revisions` requires the original review, replacement terms, an optional price in kobo (send `null` to keep prices), a reason and explicit confirmation. A changed review or unchanged proposal returns 409. Reload and check the current terms before retrying. Reads are audited. Each edit, its append-only history and its audit event commit together.
+
+Run `pnpm db:generate` for the new client and apply `20261231000200_catalog_revisions` with `pnpm db:deploy` before serving the new API and web app. Allow for brief locks on Plan and PlanPrice during foreign key creation. Existing rows require no backfill. For an application rollback, pause edits, retain the schema and history and forward-fix before resuming changes.
+
 #### Platform subscriptions and payments
 
 Operators with a verified second factor can open **Subscriptions** to search organizations, filter by plan, subscription state or access, and sort by nearest term end or name. Open a workspace name for history and Enterprise controls, or **Payments** for its settled transactions. Terms without an end date appear last when sorting by deadline. The price comes from the workspace’s recorded price revision.

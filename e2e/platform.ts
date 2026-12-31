@@ -5,7 +5,10 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { platformOrganization } from "../packages/contracts/dist/index.js";
+import {
+  platformOrganization,
+  platformPlans,
+} from "../packages/contracts/dist/index.js";
 import { readEnvironment } from "../apps/api/src/config";
 import { services } from "../apps/api/src/services";
 
@@ -266,6 +269,98 @@ async function checkAgreement(page: Page, info: TestInfo, id: string) {
   ).toBeVisible();
 }
 
+async function checkCatalog(page: Page, info: TestInfo) {
+  const path = "/api/v1/identity/platform/plans";
+  const result = await page.request.get(path);
+  expect(result.status()).toBe(200);
+  expect(result.headers()["cache-control"]).toContain("no-store");
+  const plans = platformPlans.parse((await result.json()).data).plans;
+  const starter = plans.find((p) => p.tier === "starter");
+  if (!starter?.proposed)
+    throw Error("Expected an unpublished Starter fixture");
+  // Price history is permanent even in a reused local test database.
+  const annual = starter.prices.find((p) => p.cadence === "annual");
+  const proposal = annual?.amountMinor === "10025" ? "100.26" : "100.25";
+  expect((await page.request.get(path + "?tier=custom")).status()).toBe(400);
+  await page.getByRole("link", { name: "Plans", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Free plan", exact: true }),
+  ).toBeVisible();
+  const catalog = page.getByRole("navigation", { name: "Plan catalog" });
+  await catalog.getByRole("link", { name: /Starter/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Starter proposal", exact: true }),
+  ).toBeVisible();
+  const edit = page.getByRole("button", { name: "Edit plan" });
+  await edit.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("heading", { name: "Edit Starter proposal" }),
+  ).toBeFocused();
+  await dialog.getByRole("checkbox", { name: "Question bank imports" }).check();
+  const members = dialog.getByRole("textbox", { name: /Active members/ });
+  await page.screenshot({
+    path: info.outputPath("platform-plans-edit-dark1366.png"),
+  });
+  await members.fill("0");
+  await dialog
+    .getByRole("combobox", { name: "Billing interval" })
+    .selectOption("annual");
+  const amount = dialog.getByRole("textbox", { name: /Amount/ });
+  await amount.fill("100.251");
+  const reason = "Isolated Starter review";
+  await dialog.getByRole("textbox", { name: /Reason for change/ }).fill(reason);
+  const review = dialog.getByRole("button", { name: "Review changes" });
+  await review.click();
+  await expect(dialog.getByText(/Enter 1–2147483647/)).toBeVisible();
+  const limit = starter.terms.limits.members === 42 ? "43" : "42";
+  await members.fill(limit);
+  await review.click();
+  await expect(dialog.getByText(/Enter a positive NGN/)).toBeVisible();
+  await amount.fill(proposal);
+  await review.click();
+  await expect(
+    dialog.getByRole("heading", { name: "Review Starter proposal" }),
+  ).toBeFocused();
+  await expect(dialog.getByText("NGN " + proposal)).toBeVisible();
+  await dialog.getByRole("button", { name: "Back to editing" }).click();
+  await expect(amount).toHaveValue(proposal);
+  await expect(members).toHaveValue(limit);
+  await review.click();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(
+    dialog.getByRole("heading", { name: "Review Starter proposal" }),
+  ).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await page.screenshot({
+    path: info.outputPath("platform-plans-review-dark390.png"),
+  });
+  const save = dialog.getByRole("button", { name: "Save revision" });
+  await save.click();
+  await expect(dialog.getByRole("checkbox")).toBeFocused();
+  await dialog.getByRole("checkbox").check();
+  await save.click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Starter settings saved." }),
+  ).toBeVisible();
+  const revision = page.locator("details").filter({ hasText: reason }).first();
+  await revision.locator("summary").click();
+  await expect(revision.getByText("NGN " + proposal)).toBeVisible();
+  await expect(
+    page.getByRole("listitem").filter({
+      hasText: "Annual",
+      has: page.getByText("Latest proposal", { exact: true }),
+    }),
+  ).toBeVisible();
+  await expect(catalog.getByRole("link", { name: /Starter/ })).toContainText(
+    "Unpublished",
+  );
+  await captureDirectory(page, info, "plans");
+}
+
 async function checkBillingLists(
   page: Page,
   info: TestInfo,
@@ -372,6 +467,7 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
     });
     const denied = async () => {
       for (const path of [
+        "/plans",
         "/subscriptions",
         "/payments",
         "/payments?source=invoices",
@@ -476,6 +572,7 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
         },
       });
       await checkBillingLists(page, info, org.id, receiptId, reference);
+      await checkCatalog(page, info);
       // Seed a private agreement without publishing the shared Enterprise proposal.
       const plan = await db.plan.create({
         data: {
