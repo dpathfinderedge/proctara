@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { control, check } from "@/components/ui/styles";
 import { names, features } from "@/components/billing/plans";
 import { command, AccessError } from "@/lib/identity";
-import { resources } from "../../usage";
+import { resources, comparisonColumns } from "../../usage";
 
 type Review = z.infer<typeof enterpriseReview>;
 type Usage = z.infer<typeof platformSubscriptions>["usage"];
@@ -137,7 +137,9 @@ function Impact({
   return (
     <>
       <p className="font-semibold">
-        {names[current.tier]} → {names[target.tier]}
+        {current.tier === target.tier
+          ? "Update private limits"
+          : names[current.tier] + " → " + names[target.tier]}
       </p>
       <div className="overflow-hidden rounded-xl border border-border">
         <div
@@ -156,18 +158,25 @@ function Impact({
             return (
               <div
                 key={key}
-                className="grid grid-cols-[1.4fr_1fr_1fr] gap-2 px-3 py-2 text-right wrap-anywhere tabular-nums"
+                className={
+                  "grid gap-2 px-3 py-2 text-right wrap-anywhere tabular-nums " +
+                  comparisonColumns(key)
+                }
               >
                 <dt className="text-left">{label}</dt>
                 <dd className="text-muted-foreground">
                   <span className="sr-only">Current </span>
-                  {old === undefined ? "Unavailable" : display(old)}
+                  <span>
+                    {old === undefined ? "Unavailable" : display(old)}
+                  </span>
                 </dd>
                 <dd
                   className={old !== next ? "font-semibold text-primary" : ""}
                 >
                   <span className="sr-only">New limit </span>
-                  {next === undefined ? "Unavailable" : display(next)}
+                  <span>
+                    {next === undefined ? "Unavailable" : display(next)}
+                  </span>
                 </dd>
                 {exceeds && (
                   <dd className="col-span-full text-left text-xs font-medium text-destructive">

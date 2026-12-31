@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
 import { platformOrganization } from "../packages/contracts/dist/index.js";
 import { readEnvironment } from "../apps/api/src/config";
 import { services } from "../apps/api/src/services";
@@ -180,6 +185,22 @@ async function checkAccessChanges(
   await page.setViewportSize({ width: 1366, height: 960 });
 }
 
+async function checkStorageValues(scope: Locator, count: number) {
+  const values = scope
+    .locator("dd > span")
+    .filter({ hasText: /^9,007,199,254,740,993$/ });
+  await expect(values).toHaveCount(count);
+  for (const value of await values.all()) {
+    expect(
+      await value.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      }),
+    ).toBe(1);
+  }
+}
+
 async function checkAgreement(page: Page, info: TestInfo, id: string) {
   const profile = "/platform/organizations/" + id;
   await page.goto(profile + "/subscriptions");
@@ -188,6 +209,7 @@ async function checkAgreement(page: Page, info: TestInfo, id: string) {
   await captureDirectory(page, info, "subscriptions");
   const dialog = page.getByRole("dialog");
   await page.setViewportSize({ width: 390, height: 900 });
+  await checkStorageValues(page.locator("body"), 1);
   await edit.focus();
   await page.keyboard.press("Enter");
   const members = dialog.getByRole("textbox", { name: /Active members/ });
@@ -203,6 +225,7 @@ async function checkAgreement(page: Page, info: TestInfo, id: string) {
   await expect(
     dialog.getByRole("heading", { name: "Review private limits" }),
   ).toBeFocused();
+  await checkStorageValues(dialog, 2);
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   );

@@ -12,6 +12,13 @@ export const resources = [
   ["storage", "Storage (bytes)"],
 ] as const;
 
+// Long byte counts must remain readable side by side with the field label.
+export function comparisonColumns(key: (typeof resources)[number][0]) {
+  return key === "storage"
+    ? "grid-cols-1 gap-y-1 [&>dd]:flex [&>dd]:flex-wrap [&>dd]:justify-between [&>dd]:gap-x-2 [&>dd>span:first-child]:not-sr-only [&>dd>span:first-child]:text-xs [&>dd>span:first-child]:font-medium [&>dd>span:first-child]:text-muted-foreground"
+    : "grid-cols-[1.4fr_1fr_1fr]";
+}
+
 type Data = z.infer<typeof platformSubscriptions>;
 export function Usage({
   org,
@@ -43,23 +50,28 @@ export function Usage({
           return (
             <div
               key={key}
-              className="grid grid-cols-[1.4fr_1fr_1fr] items-baseline gap-3 py-4 text-sm wrap-anywhere"
+              className={
+                "grid items-baseline gap-3 py-4 text-sm wrap-anywhere " +
+                comparisonColumns(key)
+              }
             >
               <dt className="font-medium">{label}</dt>
               <dd className="text-right font-semibold tabular-nums">
                 <span className="sr-only">Used </span>
-                {number.format(used)}
+                <span>{number.format(used)}</span>
               </dd>
               <dd className="text-right text-muted-foreground tabular-nums">
                 <span className="sr-only">Plan limit </span>
-                {limit === undefined
-                  ? "Unavailable"
-                  : limit === null
-                    ? "No limit"
-                    : number.format(BigInt(limit))}
+                <span>
+                  {limit === undefined
+                    ? "Unavailable"
+                    : limit === null
+                      ? "No limit"
+                      : number.format(BigInt(limit))}
+                </span>
               </dd>
               {exceeded && (
-                <dd className="col-span-3 text-xs font-medium text-destructive">
+                <dd className="col-span-full text-xs font-medium text-destructive">
                   Above the current limit
                 </dd>
               )}
