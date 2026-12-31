@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   paymentPage,
   enterpriseReview,
+  platformSubscriptions,
+  subscriptionHistoryQuery,
   enterpriseDecision,
   enterpriseLimitDecision,
   platformOverview,
@@ -719,6 +721,12 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     accessDecision,
   ],
   [
+    "platform/organizations/{id}/subscriptions",
+    "get",
+    "Read effective terms, current usage, available Enterprise changes and ten recorded revisions. Requires platform MFA and records access. Private limits are scoped to this organization.",
+    platformSubscriptions,
+  ],
+  [
     "platform/organizations/{id}/enterprise/limits",
     "post",
     "Provision or revise a private manual Enterprise plan with six explicit limits. Requires platform MFA and a current review",
@@ -787,6 +795,16 @@ for (const [path, method, summary, output, input] of routes) {
       : "/api/v1/identity/") + path;
   const ops = (identityPaths[key] ??= {});
   const parameters = [];
+  if (path === "platform/organizations/{id}/subscriptions") {
+    parameters.push({
+      name: "before",
+      in: "query",
+      required: false,
+      description:
+        "Exclusive revision cursor returned by this organization's preceding page",
+      schema: z.toJSONSchema(subscriptionHistoryQuery.shape.before.unwrap()),
+    });
+  }
   if (path === "platform/organizations") {
     for (const [name, field] of Object.entries(directoryQuery.shape)) {
       parameters.push({

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { platformOrganization } from "../packages/contracts/dist/index.js";
 import { readEnvironment } from "../apps/api/src/config";
@@ -74,6 +75,24 @@ async function checkDirectory(
     page.getByRole("heading", { name: "Usage and limits" }),
   ).toBeVisible();
   await captureDirectory(page, info, "organization");
+  const subscriptions = endpoint + "/" + id + "/subscriptions";
+  const terms = await page.request.get(subscriptions);
+  expect(terms.status()).toBe(200);
+  expect(terms.headers()["cache-control"]).toContain("no-store");
+  expect(await terms.text()).not.toContain(email);
+  expect((await page.request.get(subscriptions + "?before=0")).status()).toBe(
+    400,
+  );
+  await page.getByRole("link", { name: "Subscription and history" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Subscription history" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("No published Enterprise plan is available to assign."),
+  ).toBeVisible();
+  await page
+    .getByRole("link", { name: "Back to organization", exact: true })
+    .click();
   await page.getByRole("link", { name: "Back to organizations" }).click();
   await expect(search).toHaveValue(profile.name.toLowerCase());
   await expect(
@@ -161,6 +180,69 @@ async function checkAccessChanges(
   await page.setViewportSize({ width: 1366, height: 960 });
 }
 
+async function checkAgreement(page: Page, info: TestInfo, id: string) {
+  const profile = "/platform/organizations/" + id;
+  await page.goto(profile + "/subscriptions");
+  const edit = page.getByRole("button", { name: "Edit limits" });
+  await expect(edit).toBeEnabled();
+  await captureDirectory(page, info, "subscriptions");
+  const dialog = page.getByRole("dialog");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await edit.focus();
+  await page.keyboard.press("Enter");
+  const members = dialog.getByRole("textbox", { name: /Active members/ });
+  await expect(members).toHaveValue("30");
+  await expect(dialog.getByRole("textbox", { name: /Storage/ })).toHaveValue(
+    "9007199254740993",
+  );
+  await members.fill("0");
+  await dialog.getByRole("button", { name: "Review limits" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await members.fill("42");
+  await dialog.getByRole("button", { name: "Review limits" }).click();
+  await expect(
+    dialog.getByRole("heading", { name: "Review private limits" }),
+  ).toBeFocused();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await page.screenshot({
+    path: info.outputPath("platform-subscription-confirm-dark390.png"),
+  });
+  const submit = dialog.getByRole("button", { name: "Confirm change" });
+  await submit.click();
+  await expect(dialog.getByRole("checkbox")).toBeFocused();
+  await dialog.getByRole("checkbox").check();
+  await submit.click();
+  const records = page
+    .locator("details")
+    .filter({ hasText: "Recorded limits" });
+  await expect(records).toHaveCount(2);
+  await records.first().locator("summary").click();
+  await expect(records.first().getByText("42", { exact: true })).toBeVisible();
+  await expect(
+    records.first().getByText("9,007,199,254,740,993", { exact: true }),
+  ).toBeVisible();
+  await records.last().locator("summary").click();
+  await expect(records.last().getByText("30", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1366, height: 960 });
+  await page.getByRole("button", { name: "Return to Free" }).click();
+  await expect(dialog.getByText(/Features removed/)).toBeVisible();
+  await dialog.getByRole("checkbox").check();
+  await submit.click();
+  await expect(
+    page.getByText("No published Enterprise plan is available to assign."),
+  ).toBeVisible();
+  await expect(edit).toHaveCount(0);
+  await expect(records).toHaveCount(2);
+  await page
+    .getByRole("link", { name: "Back to organization", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Usage and limits" }),
+  ).toBeVisible();
+}
+
 export async function checkPlatform(page: Page, info: TestInfo, email: string) {
   const env = readEnvironment();
   const url = new URL(env.DATABASE_URL);
@@ -189,6 +271,11 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       select: { id: true },
     });
     const denied = async () => {
+      expect(
+        (
+          await page.request.get(directory + "/" + org.id + "/subscriptions")
+        ).status(),
+      ).toBe(403);
       expect((await page.request.get(directory)).status()).toBe(403);
       expect((await page.request.get(directory + "/" + org.id)).status()).toBe(
         403,
@@ -237,6 +324,33 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       ).toBeVisible();
       await page.setViewportSize({ width: 1366, height: 960 });
       await checkDirectory(page, info, directory, org.id, email);
+      // Seed a private agreement without publishing the shared Enterprise proposal.
+      const plan = await db.plan.create({
+        data: {
+          id: randomUUID(),
+          enterpriseOwnerId: org.id,
+          memberLimit: 30,
+          assessmentLimit: 15,
+          concurrentAttemptLimit: 5,
+          bankLimit: 1000,
+          cohortLimit: 12,
+          storageLimitBytes: 9007199254740993n,
+          capabilities: ["cohortManagement", "reportExports"],
+          bankImports: true,
+        },
+      });
+      await db.organization.update({
+        where: { id: org.id, planId: "free", subscriptionState: null },
+        data: { planId: plan.id },
+      });
+      try {
+        await checkAgreement(page, info, org.id);
+      } finally {
+        await db.organization.updateMany({
+          where: { id: org.id, plan: { enterpriseOwnerId: org.id } },
+          data: { planId: "free" },
+        });
+      }
     } finally {
       await db.platformPrivilege.delete({ where });
     }

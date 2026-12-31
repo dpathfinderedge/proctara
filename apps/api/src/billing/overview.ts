@@ -48,7 +48,7 @@ export function priceView(p: Price) {
     effectiveAt: p.effectiveAt.toISOString(),
   };
 }
-function terms(
+export function subscriptionTerms(
   planId: string,
   state: SubscriptionState | null,
   periodEnd: Date | null,
@@ -199,13 +199,18 @@ export async function billing(tx: Tx, actor: Actor, env: SalesSettings) {
     moreAffected: affected.length > 5,
     current: {
       ...planView(org.plan),
-      ...terms(org.planId, org.subscriptionState, org.periodEnd, price),
+      ...subscriptionTerms(
+        org.planId,
+        org.subscriptionState,
+        org.periodEnd,
+        price,
+      ),
     },
     usage,
     catalog: plans,
     asOf: asOf.toISOString(),
     history: changes.map((c) => ({
-      ...terms(c.planId, c.state, c.periodEnd, c.price),
+      ...subscriptionTerms(c.planId, c.state, c.periodEnd, c.price),
       tier: c.tier ?? "custom",
       recordedAt: c.recordedAt.toISOString(),
       baseline: c.baseline,

@@ -11,6 +11,7 @@ import { billing } from "../billing/overview.js";
 import { requestInquiry } from "../billing/enterprise-inquiries.js";
 import { startTrial } from "../billing/trials.js";
 import { enterpriseTerms } from "../billing/enterprise.js";
+import { subscriptionHistory } from "../billing/platform-subscriptions.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
 import { includedCapabilities } from "./entitlements.js";
@@ -496,6 +497,13 @@ export function identityRoutes(
     return changeOrganizationAccess(tx, actor, req.params.id, req.body);
   });
   const enterprisePath = "/platform/organizations/:id/enterprise";
+  route(
+    "get",
+    "/platform/organizations/:id/subscriptions",
+    (tx, actor, req) =>
+      subscriptionHistory(tx, actor, req.params.id, req.query),
+    "RepeatableRead",
+  );
   route("post", enterprisePath + "/limits", (tx, actor, req) => {
     empty.parse(req.query);
     return enterpriseTerms(tx, actor, req.params.id, {
