@@ -72,8 +72,14 @@ export function Activity({ daily }: { daily: Daily }) {
       </div>
       {peak ? (
         <div className="mt-5 h-48 min-w-0 text-xs" aria-hidden="true">
-          <ResponsiveContainer width="100%" height="100%">
+          {/* Bound the previous chart width while the resize observer measures the new one. */}
+          <ResponsiveContainer
+            className="@container"
+            width="100%"
+            height="100%"
+          >
             <BarChart
+              className="max-w-[100cqi]"
               data={daily}
               accessibilityLayer={false}
               margin={{ top: 8, right: 4, bottom: 0, left: 0 }}

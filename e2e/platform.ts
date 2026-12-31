@@ -26,6 +26,26 @@ async function captureDirectory(page: Page, info: TestInfo, name: string) {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
+      if (name === "usage") {
+        // After the immediate page-width check, also verify the chart reflows
+        // its own coordinate system before capturing axis labels.
+        await expect
+          .poll(() =>
+            page
+              .locator("svg.recharts-surface")
+              .first()
+              .evaluate((svg) => {
+                const width = svg.closest(
+                  ".recharts-responsive-container",
+                )?.clientWidth;
+                const plotted = Number(
+                  svg.getAttribute("viewBox")?.split(" ")[2],
+                );
+                return width && Math.abs(plotted - width) <= 1;
+              }),
+          )
+          .toBe(true);
+      }
       await page.screenshot({
         path: info.outputPath(
           "platform-" + name + "-" + theme + width + ".png",
@@ -482,7 +502,7 @@ async function checkBillingLists(
   await captureDirectory(page, info, "payments");
   await page.getByRole("link", { name: "Test checkouts", exact: true }).click();
   await expect(
-    page.getByText("No matching records", { exact: true }),
+    page.getByRole("heading", { name: "No matching records", exact: true }),
   ).toBeVisible();
   await lookup.fill(reference);
   await page
