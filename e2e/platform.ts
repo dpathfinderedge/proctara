@@ -5,7 +5,9 @@ import { services } from "../apps/api/src/services";
 
 async function captureDirectory(page: Page, info: TestInfo, name: string) {
   for (const theme of ["light", "dark"]) {
-    await page.getByLabel("Appearance").selectOption(theme);
+    await page
+      .getByRole("combobox", { name: "Appearance", exact: true })
+      .selectOption(theme);
     await expect(page.locator("html")).toHaveClass(new RegExp(theme));
     for (const width of [1366, 390]) {
       await page.setViewportSize({ width, height: 960 });
@@ -133,7 +135,9 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       const refresh = page.getByRole("link", { name: "Refresh overview" });
       for (const theme of ["light", "dark"]) {
         await page.setViewportSize({ width: 1366, height: 960 });
-        await page.getByLabel("Appearance").selectOption(theme);
+        await page
+          .getByRole("combobox", { name: "Appearance", exact: true })
+          .selectOption(theme);
         await expect(page.locator("html")).toHaveClass(new RegExp(theme));
         for (const width of [1366, 390]) {
           await page.setViewportSize({ width, height: 960 });
