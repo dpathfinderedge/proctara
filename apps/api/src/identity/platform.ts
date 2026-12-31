@@ -46,6 +46,8 @@ export async function verifyOperator(tx: Tx, actor: Actor) {
 export function platformTerms(at: Date) {
   return Prisma.sql`
     SELECT id, name, "createdAt", access,
+      CASE WHEN "periodEnd" <= ${at} THEN NULL ELSE "periodEnd" END AS "periodEnd",
+      CASE WHEN "periodEnd" <= ${at} THEN NULL ELSE "priceId" END AS "priceId",
       CASE WHEN "periodEnd" <= ${at} THEN 'free' ELSE "planId" END AS "effectivePlan",
       CASE WHEN "planId"='free' OR "periodEnd" <= ${at} THEN 'free'
         ELSE COALESCE("subscriptionState"::text,'manual') END AS status

@@ -12,6 +12,7 @@ import { requestInquiry } from "../billing/enterprise-inquiries.js";
 import { startTrial } from "../billing/trials.js";
 import { enterpriseTerms } from "../billing/enterprise.js";
 import { subscriptionHistory } from "../billing/platform-subscriptions.js";
+import { paymentDirectory } from "../billing/platform-payments.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
 import { includedCapabilities } from "./entitlements.js";
@@ -45,6 +46,7 @@ import { operatorOverview } from "./platform.js";
 import { changeOrganizationAccess } from "./organization-access.js";
 import {
   organizationDirectory,
+  subscriptionDirectory,
   organizationProfile,
 } from "./platform-organizations.js";
 import { listMembers, memberDetails, removeMember } from "./members.js";
@@ -475,6 +477,18 @@ export function identityRoutes(
         .strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })
         .parse(req.body).token,
     ),
+  );
+  route(
+    "get",
+    "/platform/subscriptions",
+    (tx, actor, req) => subscriptionDirectory(tx, actor, req.query),
+    "RepeatableRead",
+  );
+  route(
+    "get",
+    "/platform/payments",
+    (tx, actor, req) => paymentDirectory(tx, actor, req.query, env.APP_ENV),
+    "RepeatableRead",
   );
   route(
     "get",

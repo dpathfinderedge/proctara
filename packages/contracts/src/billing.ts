@@ -18,7 +18,12 @@ export const billingPrice = z.strictObject({
   minorDigits: z.int().min(0).max(3),
   effectiveAt: z.iso.datetime(),
 });
-export function formatBillingAmount(price: z.infer<typeof billingPrice>) {
+export function formatBillingAmount(
+  price: Pick<
+    z.infer<typeof billingPrice>,
+    "currency" | "minorDigits" | "amountMinor"
+  >,
+) {
   // Preserve the exact amount even when the minor-unit value exceeds JS safe integer precision.
   const amount = price.amountMinor.padStart(price.minorDigits + 1, "0");
   const offset = amount.length - price.minorDigits;
