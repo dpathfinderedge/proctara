@@ -17,22 +17,27 @@ import {
 } from "../identity/entitlements.js";
 import { readWorkspace, type Actor, type Tx } from "../identity/tenancy.js";
 
+export function configuredTerms(plan: Plan) {
+  return {
+    capabilities: includedCapabilities(plan),
+    bankImports: plan.bankImports,
+    limits: {
+      members: plan.memberLimit,
+      concurrentAttempts: plan.concurrentAttemptLimit,
+      assessments: plan.assessmentLimit,
+      questions: plan.bankLimit,
+      cohorts: plan.cohortLimit,
+      storage: plan.storageLimitBytes?.toString() ?? null,
+    },
+  };
+}
 export function planView(plan: Plan) {
+  const terms = configuredTerms(plan);
   return {
     tier: plan.tier ?? "custom",
     proposed: plan.proposed,
-    capabilities: includedCapabilities(plan),
-    bankImports: plan.bankImports,
-    limits: plan.proposed
-      ? null
-      : {
-          members: plan.memberLimit,
-          concurrentAttempts: plan.concurrentAttemptLimit,
-          assessments: plan.assessmentLimit,
-          questions: plan.bankLimit,
-          cohorts: plan.cohortLimit,
-          storage: plan.storageLimitBytes?.toString() ?? null,
-        },
+    ...terms,
+    limits: plan.proposed ? null : terms.limits,
   };
 }
 type Price = Pick<
@@ -74,6 +79,17 @@ const priceRows = z
   )
   .max(8);
 
+export async function effectivePrices(tx: Tx, ids: string[], asOf: Date) {
+  return ids.length
+    ? priceRows.parse(
+        await tx.$queryRaw`
+ SELECT DISTINCT ON ("planId",cadence::text) "planId",cadence::text AS cadence,"amountMinor",currency,"minorDigits","effectiveAt"
+ FROM "PlanPrice" WHERE "planId" IN (${Prisma.join(ids)}) AND "effectiveAt"<=${asOf}
+ ORDER BY "planId",cadence::text,"effectiveAt" DESC`,
+      )
+    : [];
+}
+
 async function catalog(
   tx: Tx,
   environment: Environment["APP_ENV"],
@@ -89,14 +105,11 @@ async function catalog(
   const sellable = plans.filter(
     (p) => !p.proposed && (p.tier === "starter" || p.tier === "professional"),
   );
-  const prices = sellable.length
-    ? priceRows.parse(
-        await tx.$queryRaw`
- SELECT DISTINCT ON ("planId",cadence::text) "planId",cadence::text AS cadence,"amountMinor",currency,"minorDigits","effectiveAt"
- FROM "PlanPrice" WHERE "planId" IN (${Prisma.join(sellable.map((p) => p.id))}) AND "effectiveAt"<=${asOf}
- ORDER BY "planId",cadence::text,"effectiveAt" DESC`,
-      )
-    : [];
+  const prices = await effectivePrices(
+    tx,
+    sellable.map((p) => p.id),
+    asOf,
+  );
   return plans.map((p) => ({
     ...planView(p),
     prices: prices.filter((row) => row.planId === p.id).map(priceView),

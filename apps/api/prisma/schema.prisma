@@ -115,6 +115,7 @@ enum SubscriptionState {
 }
 
 model PlanPrice {
+  revisions CatalogRevision[]
   id String @id @default(uuid())
   planId String
   plan Plan @relation(fields:[planId],references:[id],onUpdate:Restrict,onDelete:Restrict)
@@ -169,7 +170,23 @@ model SubscriptionPayment {
   @@index([organizationId,paidAt,receiptId])
 }
 
+model CatalogRevision {
+  id BigInt @id @default(autoincrement())
+  planId String
+  plan Plan @relation(fields:[planId],references:[id],onUpdate:Restrict,onDelete:Restrict)
+  priceId String?
+  price PlanPrice? @relation(fields:[planId,priceId],references:[planId,id],onUpdate:Restrict,onDelete:Restrict)
+  actorId String
+  createdAt DateTime @default(now())
+  reason String
+  workspaces Int
+  previous Json
+  revised Json
+  @@index([planId,id])
+}
+
 model Plan {
+  revisions CatalogRevision[]
   id String @id
   enterpriseOwnerId String?
   enterpriseOwner Organization? @relation("PrivateTerms", fields:[enterpriseOwnerId],references:[id],onDelete:Restrict,onUpdate:Restrict)

@@ -1,6 +1,12 @@
 "use client";
 import { useSelectedLayoutSegment } from "next/navigation";
-import { Building2, LayoutDashboard, Layers3, ReceiptText } from "lucide-react";
+import {
+  Building2,
+  LayoutDashboard,
+  Layers3,
+  ReceiptText,
+  SlidersHorizontal,
+} from "lucide-react";
 
 export function PlatformNav() {
   const current = useSelectedLayoutSegment();
@@ -13,6 +19,7 @@ export function PlatformNav() {
         { segment: null, label: "Overview", Icon: LayoutDashboard },
         { segment: "organizations", label: "Organizations", Icon: Building2 },
         { segment: "subscriptions", label: "Subscriptions", Icon: Layers3 },
+        { segment: "plans", label: "Plans", Icon: SlidersHorizontal },
         { segment: "payments", label: "Payments", Icon: ReceiptText },
       ].map(({ segment, label, Icon }) => (
         <a

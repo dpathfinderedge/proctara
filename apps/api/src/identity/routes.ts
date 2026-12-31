@@ -13,6 +13,7 @@ import { startTrial } from "../billing/trials.js";
 import { enterpriseTerms } from "../billing/enterprise.js";
 import { subscriptionHistory } from "../billing/platform-subscriptions.js";
 import { paymentDirectory } from "../billing/platform-payments.js";
+import { readPlans, changePlan } from "../billing/catalog.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
 import { includedCapabilities } from "./entitlements.js";
@@ -478,6 +479,16 @@ export function identityRoutes(
         .parse(req.body).token,
     ),
   );
+  route(
+    "get",
+    "/platform/plans",
+    (tx, actor, req) => readPlans(tx, actor, req.query),
+    "RepeatableRead",
+  );
+  route("post", "/platform/plans/:tier/revisions", (tx, actor, req) => {
+    empty.parse(req.query);
+    return changePlan(tx, actor, req.params.tier, req.body);
+  });
   route(
     "get",
     "/platform/subscriptions",

@@ -5,6 +5,11 @@ import {
   platformSubscriptions,
   subscriptionHistoryQuery,
   platformSubscriptionList,
+  catalogQuery,
+  catalogTier,
+  platformPlans,
+  planReview,
+  revisePlan,
   subscriptionListQuery,
   platformPaymentList,
   paymentListQuery,
@@ -706,6 +711,19 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     membershipInput,
   ],
   [
+    "platform/plans",
+    "get",
+    "Read the shared catalog and impact counts. Select a tier for its five latest edits and ten price records per page. Defaults to Free. Requires platform MFA and audits access.",
+    platformPlans,
+  ],
+  [
+    "platform/plans/{tier}/revisions",
+    "post",
+    "Confirm reviewed limits and capabilities with a reason. Only proposed Starter or Professional plans accept an optional NGN price in kobo. Cannot publish, reprice a contract or alter private terms.",
+    planReview,
+    revisePlan,
+  ],
+  [
     "platform/subscriptions",
     "get",
     "List effective subscriptions with recorded prices. Search by organization name or ID. Earliest term end first by default, open terms last. 20 per page. Requires platform MFA and records access.",
@@ -821,14 +839,24 @@ for (const [path, method, summary, output, input] of routes) {
       schema: z.toJSONSchema(subscriptionHistoryQuery.shape.before.unwrap()),
     });
   }
+  if (path === "platform/plans/{tier}/revisions") {
+    parameters.push({
+      name: "tier",
+      in: "path",
+      required: true,
+      schema: z.toJSONSchema(catalogTier),
+    });
+  }
   const listing =
-    path === "platform/organizations"
-      ? directoryQuery
-      : path === "platform/subscriptions"
-        ? subscriptionListQuery
-        : path === "platform/payments"
-          ? paymentListQuery
-          : null;
+    path === "platform/plans"
+      ? catalogQuery
+      : path === "platform/organizations"
+        ? directoryQuery
+        : path === "platform/subscriptions"
+          ? subscriptionListQuery
+          : path === "platform/payments"
+            ? paymentListQuery
+            : null;
   if (listing) {
     for (const [name, field] of Object.entries(listing.shape)) {
       parameters.push({

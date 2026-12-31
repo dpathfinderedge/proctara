@@ -12,41 +12,21 @@ import {
 } from "@proctara/contracts";
 import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { control, check } from "@/components/ui/styles";
+import { check } from "@/components/ui/styles";
+import {
+  limitForm as form,
+  LimitInputs,
+  limitDefaults,
+  display,
+  type Limits,
+} from "../../../limit-fields";
 import { names, features } from "@/components/billing/plans";
 import { command, AccessError } from "@/lib/identity";
 import { resources, comparisonColumns } from "../../usage";
 
 type Review = z.infer<typeof enterpriseReview>;
 type Usage = z.infer<typeof platformSubscriptions>["usage"];
-const quotas = enterpriseLimitDecision.shape.limits;
-type Limits = z.infer<typeof quotas>;
-const decimal = z
-  .string()
-  .trim()
-  .regex(/^(Unlimited|0|[1-9]\d{0,18})$/);
-const count = decimal.transform((value) =>
-  value === "Unlimited" ? null : Number(value),
-);
-const form = z
-  .object({
-    members: count,
-    concurrentAttempts: count,
-    assessments: count,
-    questions: count,
-    cohorts: count,
-    storage: decimal.transform((value) =>
-      value === "Unlimited" ? null : value,
-    ),
-  })
-  .pipe(quotas);
 
-function edit(value: number | string | null) {
-  return value === null ? "Unlimited" : String(value);
-}
-function display(value: number | string | null) {
-  return value === null ? "No limit" : BigInt(value).toLocaleString("en");
-}
 function LimitsEditor({
   initial,
   onReview,
@@ -62,51 +42,11 @@ function LimitsEditor({
     formState: { errors },
   } = useForm<z.input<typeof form>, unknown, Limits>({
     resolver: zodResolver(form),
-    defaultValues: {
-      members: edit(initial.members),
-      concurrentAttempts: edit(initial.concurrentAttempts),
-      assessments: edit(initial.assessments),
-      questions: edit(initial.questions),
-      cohorts: edit(initial.cohorts),
-      storage: edit(initial.storage),
-    },
+    defaultValues: limitDefaults(initial),
   });
   return (
     <form noValidate onSubmit={handleSubmit(onReview)} className="grid gap-5">
-      <p id="quota-help" className="text-muted-foreground">
-        Enter whole numbers or type Unlimited to remove a limit. Members must be
-        at least 1. Other limits can be zero.
-      </p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {resources.map(([key, label]) => (
-          <label
-            key={key}
-            className="grid min-w-0 content-start gap-1.5 font-medium"
-          >
-            {label}
-            <input
-              className={control}
-              {...register(key)}
-              autoComplete="off"
-              aria-invalid={!!errors[key]}
-              aria-describedby={errors[key] ? key + "-error" : "quota-help"}
-            />
-            {errors[key] && (
-              <span
-                id={key + "-error"}
-                role="alert"
-                className="text-xs text-destructive"
-              >
-                {key === "storage"
-                  ? "Enter 0–9223372036854775807 or Unlimited."
-                  : key === "members"
-                    ? "Enter 1–2147483647 or Unlimited."
-                    : "Enter 0–2147483647 or Unlimited."}
-              </span>
-            )}
-          </label>
-        ))}
-      </div>
+      <LimitInputs register={(key) => register(key)} errors={errors} />
       <div className="flex flex-wrap justify-end gap-2">
         <Button onClick={close}>Cancel</Button>
         <Button variant="primary" type="submit">
