@@ -7,12 +7,8 @@ import {
 } from "@proctara/contracts";
 import { z } from "zod";
 import { denied, IdentityError } from "../identity/errors.js";
-import {
-  audit,
-  requirePlatform,
-  type Actor,
-  type Tx,
-} from "../identity/tenancy.js";
+import { audit, type Actor, type Tx } from "../identity/tenancy.js";
+import { verifyOperator } from "../identity/platform.js";
 import { planView } from "./overview.js";
 
 async function review(tx: Tx, organizationId: string) {
@@ -60,20 +56,15 @@ export async function enterpriseTerms(
   id: unknown,
   command?: { body: unknown; limits?: true },
 ) {
-  requirePlatform(actor);
+  await verifyOperator(tx, actor);
   const organizationId = z.uuid().parse(id);
   const decision = command?.limits
     ? enterpriseLimitDecision.parse(command.body)
     : command
       ? enterpriseDecision.parse(command.body)
       : null;
-  // The session lock does not cover privilege revocation or a concurrent plan change.
+  // Serialize the reviewed transition with workspace and catalog edits.
   await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR UPDATE`;
-  const operator = await tx.$queryRaw<{ userId: string }[]>`
-    SELECT p."userId" FROM "PlatformPrivilege" p JOIN "User" u ON u.id=p."userId"
-    WHERE p."userId"=${actor.user.id} AND u."twoFactorEnabled" AND u."emailVerified" AND NOT u.disabled
-    FOR SHARE OF p,u`;
-  if (!operator.length) throw denied();
   await tx.$queryRaw`SELECT id FROM "Plan" WHERE tier='enterprise' OR id='free' ORDER BY id FOR SHARE`;
   const { snapshot, target, current } = await review(tx, organizationId);
   if (!decision) {

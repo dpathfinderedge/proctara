@@ -9,6 +9,7 @@ import { checkDashboards } from "./dashboards";
 import { checkPerformance } from "./performance";
 import { checkImport, checkOversight } from "./m04";
 import { checkOrganization } from "./organization";
+import { checkPlatform } from "./platform";
 import {
   enableMonitoring,
   trackProgress,
@@ -1764,6 +1765,7 @@ test("register, verify by email, provision Free, sign out and recover", async ({
     await page.getByLabel("Recovery code").fill(backup);
     await page.getByRole("button", { name: "Verify", exact: true }).click();
     await expect(page).toHaveURL(/\/workspace$/);
+    await checkPlatform(page, info, email);
   }
   if (info.project.name === "mobile") {
     await page.goto("/workspace/members");

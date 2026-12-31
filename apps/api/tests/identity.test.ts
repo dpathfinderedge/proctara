@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { readEnvironment } from "../src/config.js";
 import { services } from "../src/services.js";
+import {
+  grantFirstOperator,
+  operatorOverview,
+} from "../src/identity/platform.js";
 import { includedCapabilities } from "../src/identity/entitlements.js";
 import {
   principal,
@@ -159,11 +163,51 @@ test("verified identities, tenant selection, single-use admission, current roles
     expect(() => requirePlatform(actor)).toThrow(
       expect.objectContaining({ code: "ACCESS_DENIED" }),
     );
-    await db.platformPrivilege.create({ data: { userId: owner } });
+    await expect(operatorOverview(db, actor)).rejects.toMatchObject({
+      code: "ACCESS_DENIED",
+    });
     await db.user.update({
       where: { id: owner },
       data: { twoFactorEnabled: true },
     });
+    const email = actor.user.email.toUpperCase();
+    await db.twoFactor.create({
+      data: {
+        id: owner,
+        userId: owner,
+        secret: randomUUID(),
+        backupCodes: randomUUID(),
+      },
+    });
+    await expect(
+      db.$transaction((tx) => grantFirstOperator(tx, email)),
+    ).rejects.toThrow("enrolled");
+    await db.twoFactor.update({
+      where: { id: owner },
+      data: { verified: true },
+    });
+    // Roll back the first-operator exercise so a rerun uses the same empty baseline.
+    const rollback = new Error("end of bootstrap exercise");
+    await expect(
+      db.$transaction(async (tx) => {
+        await grantFirstOperator(tx, email);
+        expect(await tx.session.count({ where: { userId: owner } })).toBe(0);
+        expect(
+          await tx.auditEvent.count({
+            where: { action: "platform.bootstrap", targetId: owner },
+          }),
+        ).toBe(1);
+        await tx.platformPrivilege.delete({ where: { userId: owner } });
+        await expect(grantFirstOperator(tx, email)).rejects.toThrow(
+          "already completed",
+        );
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    expect(
+      await db.platformPrivilege.findUnique({ where: { userId: owner } }),
+    ).toBeNull();
+    await db.platformPrivilege.create({ data: { userId: owner } });
     const enrolled = await principal(db, owner);
     expect(() => requirePlatform(enrolled)).toThrow(
       expect.objectContaining({ code: "SECOND_FACTOR_REQUIRED" }),
@@ -174,6 +218,39 @@ test("verified identities, tenant selection, single-use admission, current roles
     });
     const verified = await principal(db, owner);
     expect(() => requirePlatform(verified)).not.toThrow();
+    const overview = () =>
+      db.$transaction((tx) => operatorOverview(tx, verified));
+    const snapshot = await overview();
+    expect(snapshot.organizations).toBeGreaterThan(0);
+    expect(
+      snapshot.free +
+        snapshot.active +
+        snapshot.cancelling +
+        snapshot.manual +
+        snapshot.pastDue +
+        snapshot.trials,
+    ).toBe(snapshot.organizations);
+    expect(JSON.stringify(snapshot)).not.toContain(owner);
+    expect(
+      await db.auditEvent.count({
+        where: {
+          actorId: owner,
+          organizationId: null,
+          action: "platform.overview",
+        },
+      }),
+    ).toBe(1);
+    await db.twoFactor.update({
+      where: { id: owner },
+      data: { verified: false },
+    });
+    await expect(overview()).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    await db.twoFactor.update({
+      where: { id: owner },
+      data: { verified: true },
+    });
+    await db.platformPrivilege.delete({ where: { userId: owner } });
+    await expect(overview()).rejects.toMatchObject({ code: "ACCESS_DENIED" });
     const interruptedKey = randomUUID();
     await expect(
       db.$transaction(async (tx) => {

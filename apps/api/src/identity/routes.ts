@@ -29,7 +29,6 @@ import type { createIdentity } from "./auth.js";
 import type { liveProgress } from "../assignments/live.js";
 import {
   principal,
-  requirePlatform,
   workspace,
   provision,
   audit,
@@ -41,6 +40,7 @@ import {
   type Tx,
 } from "./tenancy.js";
 import { denied, IdentityError, requireFactor } from "./errors.js";
+import { operatorOverview } from "./platform.js";
 import { listMembers, memberDetails, removeMember } from "./members.js";
 import { registerExports } from "../reports/routes.js";
 import { registerOrganizationRoutes } from "./organization-routes.js";
@@ -466,9 +466,9 @@ export function identityRoutes(
     empty.parse(req.query);
     return enterpriseTerms(tx, actor, req.params.id, { body: req.body });
   });
-  route("get", "/platform", async (_tx, a) => {
-    requirePlatform(a);
-    return { name: "Platform administration" };
+  route("get", "/platform", (tx, actor, req) => {
+    empty.parse(req.query);
+    return operatorOverview(tx, actor);
   });
   route("get", "/sessions", async (tx, a) => {
     const rows = await tx.session.findMany({

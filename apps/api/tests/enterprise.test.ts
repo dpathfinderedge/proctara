@@ -5,6 +5,7 @@ import { services } from "../src/services.js";
 import { enterpriseTerms } from "../src/billing/enterprise.js";
 import { billing } from "../src/billing/overview.js";
 import { reserveSeat } from "../src/identity/entitlements.js";
+import { operatorOverview } from "../src/identity/platform.js";
 import { principal, provision } from "../src/identity/tenancy.js";
 
 test("manual Enterprise changes require a current review and a verified operator", async () => {
@@ -71,9 +72,24 @@ test("manual Enterprise changes require a current review and a verified operator
       code: "SECOND_FACTOR_REQUIRED",
     });
     await db.user.update({ where, data: { twoFactorEnabled: true } });
+    await db.twoFactor.create({
+      data: {
+        id: randomUUID(),
+        userId: id,
+        verified: true,
+        secret: randomUUID(),
+        backupCodes: randomUUID(),
+      },
+    });
     await db.session.update({ where, data: { secondFactorVerified: true } });
     actor = await principal(db, id);
     expect((await call()).destination).toBeNull();
+    const totals = () => db.$transaction((tx) => operatorOverview(tx, actor));
+    const baseline = await totals();
+    await db.session.update({ where, data: { secondFactorVerified: false } });
+    await expect(totals()).rejects.toMatchObject(denied);
+    await expect(call()).rejects.toMatchObject(denied);
+    await db.session.update({ where, data: { secondFactorVerified: true } });
     await db.plan.update({ where: tier, data: { proposed: false } });
     const first = { ...(await call()), confirm: true };
     await expect(call({ ...first, confirm: false })).rejects.toThrow();
@@ -91,6 +107,11 @@ test("manual Enterprise changes require a current review and a verified operator
       stale,
     );
     const active = await call();
+    expect(await totals()).toMatchObject({
+      free: baseline.free - 1,
+      manual: baseline.manual + 1,
+      payments: baseline.payments,
+    });
     expect(active.current).toMatchObject({
       tier: "enterprise",
       limits: { members: 17 },
@@ -108,6 +129,10 @@ test("manual Enterprise changes require a current review and a verified operator
     const end = { ...active, confirm: true };
     const free = await call(end);
     expect(free.current.tier).toBe("free");
+    expect(await totals()).toMatchObject({
+      free: baseline.free,
+      manual: baseline.manual,
+    });
     await expect(call(grant)).rejects.toMatchObject(stale);
     expect(
       await db.auditEvent.count({
