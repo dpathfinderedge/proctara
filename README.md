@@ -319,6 +319,14 @@ For Free, the command assigns the negotiated limits directly with the published 
 
 Apply `20261230000100_enterprise_limits` with `pnpm db:deploy` before updating the API and regenerate Prisma Client. The migration adds a nullable owner reference, index and triggers. Schedule for locks on Plan and Organization. Existing rows remain shared. Each private revision is immutable and linked to its workspace. On application rollback keep the schema and assigned revisions, pause operator changes and forward-fix the API before amending or ending private terms.
 
+#### Platform subscriptions and payments
+
+Operators with a verified second factor can open **Subscriptions** to search organizations, filter by plan, subscription state or access, and sort by nearest term end or name. Open a workspace name for history and Enterprise controls, or **Payments** for its settled transactions. Terms without an end date appear last when sorting by deadline. The price comes from the workspace’s recorded price revision.
+
+**Payments** lists settled records by payment date. Search by organization name, organization ID, transaction ID or receipt ID. Expand **Payment details** to verify references and the coverage period. Development and test environments also offer separate test checkout and invoice lists. Search either by checkout reference, or search invoices by their Proctara invoice ID. Checkout results use creation time and invoices use period start. A scheduled check indicates when reconciliation is due. It never confirms payment. These views cannot initiate a charge, retry a transaction or change access.
+
+`GET /api/v1/identity/platform/subscriptions` accepts `q`, `tier`, `state`, `access`, `sort` (ending or name) and `page`. `GET /api/v1/identity/platform/payments` accepts `q`, `source` (settled by default, checkouts or invoices), a matching `state` and `page`. Both return up to 20 rows and audit the read without copying the search text. Staging and production reject sandbox sources. Filters appear in the URL, so use only organization names and the displayed identifiers. Keep credentials and payment card information out of search.
+
 #### Reviewing an organization’s subscription
 
 In the platform console, open **Organizations**, select the workspace and follow **Subscription and history**. Check the workspace ID, access status, current usage and plan before making a change. Operators with verified two-factor sessions can assign a published Enterprise plan to an eligible Free workspace, agree private limits, or return a manual agreement to Free. Trials and paid subscriptions cannot be replaced here. The shared Enterprise proposal remains unavailable until published.

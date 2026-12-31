@@ -23,15 +23,15 @@ async function scope(tx: Tx, actor: Actor) {
   return member.organizationId;
 }
 
-const fields = {
+export const paymentFields = {
   receiptId: true,
   paidAt: true,
   periodStart: true,
   change: { select: { state: true, tier: true, periodEnd: true, price: true } },
 } satisfies Prisma.SubscriptionPaymentSelect;
 
-function summary(
-  row: Prisma.SubscriptionPaymentGetPayload<{ select: typeof fields }>,
+export function recordedPayment(
+  row: Prisma.SubscriptionPaymentGetPayload<{ select: typeof paymentFields }>,
 ) {
   const { change, receiptId, periodStart, paidAt } = row;
   if (
@@ -74,12 +74,12 @@ export async function listPayments(tx: Tx, actor: Actor, query: unknown) {
           }
         : {}),
     },
-    select: fields,
+    select: paymentFields,
     orderBy: [{ paidAt: "desc" }, { receiptId: "desc" }],
     take: 11,
   });
   return paymentPage.parse({
-    items: rows.slice(0, 10).map(summary),
+    items: rows.slice(0, 10).map(recordedPayment),
     next: rows.length > 10 ? rows[9]?.receiptId : null,
   });
 }
@@ -88,10 +88,10 @@ export async function paymentReceipt(tx: Tx, actor: Actor, receiptId: string) {
   const organizationId = await scope(tx, actor);
   const row = await tx.subscriptionPayment.findFirst({
     where: { organizationId, receiptId },
-    select: { ...fields, workspaceName: true },
+    select: { ...paymentFields, workspaceName: true },
   });
   if (!row) throw denied();
-  const receipt = new PaymentReceipt(summary(row), row.workspaceName);
+  const receipt = new PaymentReceipt(recordedPayment(row), row.workspaceName);
   await audit(tx, actor.user.id, organizationId, "payment.receipt", receiptId);
   return receipt;
 }

@@ -266,6 +266,83 @@ async function checkAgreement(page: Page, info: TestInfo, id: string) {
   ).toBeVisible();
 }
 
+async function checkBillingLists(
+  page: Page,
+  info: TestInfo,
+  id: string,
+  receipt: string,
+  reference: string,
+) {
+  const endpoint = "/api/v1/identity/platform/";
+  for (const path of ["subscriptions", "payments"]) {
+    const response = await page.request.get(endpoint + path + "?q=" + id);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toContain("no-store");
+    expect(await response.text()).not.toMatch(
+      /@example|customerId|requestKey|sessionId|sealedCode|invoiceCode/,
+    );
+  }
+  expect(
+    (
+      await page.request.get(
+        endpoint + "payments?source=invoices&state=confirmed",
+      )
+    ).status(),
+  ).toBe(400);
+  await page.getByRole("link", { name: "Subscriptions", exact: true }).click();
+  const search = page.getByRole("searchbox", {
+    name: "Organization",
+    exact: true,
+  });
+  await search.fill(id);
+  await page
+    .getByRole("combobox", { name: "Subscription", exact: true })
+    .selectOption("free");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/state=free/);
+  const payments = page.getByRole("link", {
+    name: "Payments for North Training",
+  });
+  await expect(payments).toHaveCount(1);
+  await captureDirectory(page, info, "subscription-list");
+  await payments.focus();
+  await page.keyboard.press("Enter");
+  const lookup = page.getByRole("searchbox", {
+    name: "Organization or reference",
+  });
+  await expect(lookup).toHaveValue(id);
+  const results = page.getByRole("list", { name: "Settled payments" });
+  await expect(results.getByRole("listitem")).toHaveCount(11);
+  await lookup.fill(receipt);
+  await lookup.press("Enter");
+  await expect(results.getByRole("listitem")).toHaveCount(1);
+  await results.locator("summary").click();
+  await expect(results.getByText(receipt, { exact: true })).toBeVisible();
+  await expect(results.getByText("NGN 100.00", { exact: true })).toBeVisible();
+  await captureDirectory(page, info, "payments");
+  await page.getByRole("link", { name: "Test checkouts", exact: true }).click();
+  await expect(
+    page.getByText("No matching records", { exact: true }),
+  ).toBeVisible();
+  await lookup.fill(reference);
+  await page
+    .getByRole("combobox", { name: "Status", exact: true })
+    .selectOption("review");
+  await lookup.press("Enter");
+  await expect(
+    page
+      .getByRole("list", { name: "Test checkouts" })
+      .getByText("Needs review", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Test invoices", exact: true }).click();
+  const invoices = page.getByRole("list", { name: "Test invoices" });
+  await expect(invoices.getByText("Unverified", { exact: true })).toBeVisible();
+  await invoices.locator("summary").click();
+  await expect(invoices.getByText(reference, { exact: true })).toBeVisible();
+  await expect(invoices.getByText("No transaction linked")).toBeVisible();
+  await captureDirectory(page, info, "invoice-list");
+}
+
 export async function checkPlatform(page: Page, info: TestInfo, email: string) {
   const env = readEnvironment();
   const url = new URL(env.DATABASE_URL);
@@ -294,6 +371,13 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       select: { id: true },
     });
     const denied = async () => {
+      for (const path of [
+        "/subscriptions",
+        "/payments",
+        "/payments?source=invoices",
+      ]) {
+        expect((await page.request.get(endpoint + path)).status()).toBe(403);
+      }
       expect(
         (
           await page.request.get(directory + "/" + org.id + "/subscriptions")
@@ -347,6 +431,51 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       ).toBeVisible();
       await page.setViewportSize({ width: 1366, height: 960 });
       await checkDirectory(page, info, directory, org.id, email);
+      // Test-only records have no scheduled provider work or payment credentials.
+      const { receiptId } = await db.subscriptionPayment.findFirstOrThrow({
+        where: { organizationId: org.id },
+        select: { receiptId: true },
+      });
+      const membership = await db.membership.findFirstOrThrow({
+        where: { organizationId: org.id, userId: user.id },
+        select: { id: true },
+      });
+      const reference = "pt-test-" + randomUUID();
+      const checkout = await db.testCheckout.create({
+        data: {
+          organizationId: org.id,
+          membershipId: membership.id,
+          requestKey: randomUUID(),
+          sessionId: randomUUID(),
+          tier: "starter",
+          planId: "proposal-starter",
+          cadence: "monthly",
+          amountMinor: 10000,
+          reference,
+          state: "review",
+          nextCheck: null,
+          expiresAt: new Date(0),
+        },
+      });
+      const link = { checkoutId: checkout.id, organizationId: org.id };
+      await db.testRenewal.create({
+        data: {
+          ...link,
+          planCode: "fixture-" + randomUUID(),
+          state: "review",
+          dueAt: null,
+        },
+      });
+      await db.testInvoice.create({
+        data: {
+          ...link,
+          state: "unverified",
+          invoiceCode: "INV_" + randomUUID(),
+          periodStart: new Date(Date.UTC(2025, 0, 1)),
+          periodEnd: new Date(Date.UTC(2025, 1, 1)),
+        },
+      });
+      await checkBillingLists(page, info, org.id, receiptId, reference);
       // Seed a private agreement without publishing the shared Enterprise proposal.
       const plan = await db.plan.create({
         data: {

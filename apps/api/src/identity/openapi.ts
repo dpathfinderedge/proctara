@@ -4,6 +4,10 @@ import {
   enterpriseReview,
   platformSubscriptions,
   subscriptionHistoryQuery,
+  platformSubscriptionList,
+  subscriptionListQuery,
+  platformPaymentList,
+  paymentListQuery,
   enterpriseDecision,
   enterpriseLimitDecision,
   platformOverview,
@@ -702,6 +706,18 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     membershipInput,
   ],
   [
+    "platform/subscriptions",
+    "get",
+    "List effective subscriptions with recorded prices. Search by organization name or ID. Earliest term end first by default, open terms last. 20 per page. Requires platform MFA and records access.",
+    platformSubscriptionList,
+  ],
+  [
+    "platform/payments",
+    "get",
+    "List settled payments by default, or test checkouts and invoices in development and test only. Status must match the source. Search by organization, transaction ID or displayed reference. 20 per page. Requires platform MFA and records access.",
+    platformPaymentList,
+  ],
+  [
     "platform/organizations",
     "get",
     "Search organizations by literal name or exact ID with plan and current status filters. Returns 20 per page, ordered by name or newest. Requires platform MFA and records access",
@@ -805,8 +821,16 @@ for (const [path, method, summary, output, input] of routes) {
       schema: z.toJSONSchema(subscriptionHistoryQuery.shape.before.unwrap()),
     });
   }
-  if (path === "platform/organizations") {
-    for (const [name, field] of Object.entries(directoryQuery.shape)) {
+  const listing =
+    path === "platform/organizations"
+      ? directoryQuery
+      : path === "platform/subscriptions"
+        ? subscriptionListQuery
+        : path === "platform/payments"
+          ? paymentListQuery
+          : null;
+  if (listing) {
+    for (const [name, field] of Object.entries(listing.shape)) {
       parameters.push({
         name,
         in: "query",

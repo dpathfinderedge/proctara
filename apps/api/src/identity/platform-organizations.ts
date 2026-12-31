@@ -1,33 +1,42 @@
 import {
   directoryPageSize,
   directoryQuery,
+  subscriptionListQuery,
+  platformSubscriptionList,
   platformDirectory,
   platformOrganization,
 } from "@proctara/contracts";
 import { z } from "zod";
-import { billingUsage, planView } from "../billing/overview.js";
+import { billingUsage, planView, priceView } from "../billing/overview.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { effectiveOrganization } from "./entitlements.js";
 import { denied } from "./errors.js";
 import { platformTerms, verifyOperator } from "./platform.js";
 import { audit, type Actor, type Tx } from "./tenancy.js";
 
-export async function organizationDirectory(
+async function directoryRows(
   tx: Tx,
-  actor: Actor,
-  input: unknown,
+  at: Date,
+  {
+    q,
+    tier,
+    state,
+    access,
+    page,
+    sort,
+  }: z.infer<typeof directoryQuery> | z.infer<typeof subscriptionListQuery>,
 ) {
-  await verifyOperator(tx, actor);
-  const { q, tier, state, access, page, sort } = directoryQuery.parse(input);
   const offset = (Number(page ?? 1) - 1) * directoryPageSize;
   const order =
-    sort === "newest"
-      ? Prisma.sql`"createdAt" DESC,id`
-      : Prisma.sql`lower(name),id`;
+    sort === "ending"
+      ? Prisma.sql`"periodEnd" ASC NULLS LAST,lower(name),id`
+      : sort === "newest"
+        ? Prisma.sql`"createdAt" DESC,id`
+        : Prisma.sql`lower(name),id`;
   // Treat percent and underscore as ordinary characters, including in pasted names.
   const filter = Prisma.sql`
-    WITH terms AS (${platformTerms(new Date())}), directory AS (
-      SELECT t.id,t.name,t."createdAt",t.access::text AS access,t.status AS state,coalesce(p.tier::text,'custom') AS tier
+    WITH terms AS (${platformTerms(at)}), directory AS (
+      SELECT t.id,t.name,t."createdAt",t."periodEnd",t."priceId",t.access::text AS access,t.status AS state,coalesce(p.tier::text,'custom') AS tier
       FROM terms t JOIN "Plan" p ON p.id=t."effectivePlan"
     )
     SELECT * FROM directory WHERE true
@@ -40,6 +49,8 @@ export async function organizationDirectory(
       id: string;
       name: string;
       createdAt: Date;
+      periodEnd: Date | null;
+      priceId: string | null;
       state: string;
       access: string;
       tier: string;
@@ -56,6 +67,65 @@ export async function organizationDirectory(
     >`SELECT count(*)::float8 AS total FROM (${filter}) matches`;
     total = count?.total ?? 0;
   }
+  return { total, rows };
+}
+
+export async function subscriptionDirectory(
+  tx: Tx,
+  actor: Actor,
+  input: unknown,
+) {
+  await verifyOperator(tx, actor);
+  const query = subscriptionListQuery.parse(input);
+  const at = new Date();
+  const { total, rows } = await directoryRows(tx, at, {
+    ...query,
+    sort: query.sort ?? "ending",
+  });
+  const ids = rows.flatMap((row) => (row.priceId ? [row.priceId] : []));
+  const prices = ids.length
+    ? await tx.planPrice.findMany({
+        where: { id: { in: ids } },
+        take: directoryPageSize,
+      })
+    : [];
+  const pinned = new Map(prices.map((price) => [price.id, priceView(price)]));
+  const result = platformSubscriptionList.parse({
+    asOf: at.toISOString(),
+    total,
+    items: rows.map(
+      ({ id, name, tier, state, access, periodEnd, priceId }) => ({
+        id,
+        name,
+        tier,
+        state,
+        access,
+        periodEnd: periodEnd?.toISOString() ?? null,
+        price: priceId ? pinned.get(priceId) : null,
+      }),
+    ),
+  });
+  await audit(
+    tx,
+    actor.user.id,
+    null,
+    "platform.subscriptions.listed",
+    "subscriptions",
+  );
+  return result;
+}
+
+export async function organizationDirectory(
+  tx: Tx,
+  actor: Actor,
+  input: unknown,
+) {
+  await verifyOperator(tx, actor);
+  const { total, rows } = await directoryRows(
+    tx,
+    new Date(),
+    directoryQuery.parse(input),
+  );
   const result = platformDirectory.parse({
     total,
     items: rows.map(({ id, name, createdAt, state, tier, access }) => ({

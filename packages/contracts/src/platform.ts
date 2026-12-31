@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { checkoutStatus, renewalStatus, testInvoice } from "./checkouts.js";
 import {
   billingOverview,
+  paymentSummary,
   billingTier,
   billingPlan,
   enterpriseReview,
@@ -96,6 +98,92 @@ export const platformDirectory = z.strictObject({
   items: z.array(summary).max(directoryPageSize),
   total: z.int().nonnegative(),
 });
+export const subscriptionListQuery = directoryQuery
+  .omit({ sort: true })
+  .extend({
+    sort: z.enum(["ending", "name"]).optional(),
+  });
+export const platformSubscriptionList = z.strictObject({
+  asOf: z.iso.datetime(),
+  total: platformDirectory.shape.total,
+  items: z
+    .array(
+      summary.omit({ createdAt: true }).extend({
+        periodEnd: z.iso.datetime().nullable(),
+        price: billingOverview.shape.current.shape.price,
+      }),
+    )
+    .max(directoryPageSize),
+});
+
+export const paymentSource = z.enum(["settled", "checkouts", "invoices"]);
+export const paymentStates = {
+  settled: z.enum(["settled"]),
+  checkouts: checkoutStatus.shape.state,
+  invoices: testInvoice.shape.state,
+};
+export const paymentListQuery = directoryQuery
+  .pick({ q: true, page: true })
+  .extend({
+    source: paymentSource.optional(),
+    state: z
+      .union([
+        paymentStates.settled,
+        paymentStates.checkouts,
+        paymentStates.invoices,
+        z.literal("all"),
+      ])
+      .optional(),
+  })
+  .refine(
+    ({ source, state }) =>
+      !state ||
+      state === "all" ||
+      paymentStates[source ?? "settled"].safeParse(state).success,
+    { path: ["state"], message: "Choose a status for this payment source." },
+  );
+
+const workspace = summary.pick({ id: true, name: true });
+const transaction = z.string().regex(/^[1-9]\d{0,24}$/);
+export const platformPayment = z.discriminatedUnion("kind", [
+  paymentSummary.extend({
+    kind: z.literal("settled"),
+    state: z.literal("settled"),
+    workspace,
+    transaction,
+  }),
+  checkoutStatus
+    .pick({
+      reference: true,
+      state: true,
+      tier: true,
+      cadence: true,
+      currency: true,
+      amountMinor: true,
+      createdAt: true,
+    })
+    .extend({
+      kind: z.literal("checkouts"),
+      workspace,
+      transaction: transaction.nullable(),
+      updatedAt: z.iso.datetime(),
+      nextCheck: z.iso.datetime().nullable(),
+      renewal: renewalStatus.shape.state.nullable(),
+    }),
+  testInvoice.extend({
+    kind: z.literal("invoices"),
+    workspace,
+    transaction: transaction.nullable(),
+    nextCheck: z.iso.datetime().nullable(),
+  }),
+]);
+export const platformPaymentList = z.strictObject({
+  sandboxAvailable: z.boolean(),
+  asOf: z.iso.datetime(),
+  total: platformDirectory.shape.total,
+  items: z.array(platformPayment).max(directoryPageSize),
+});
+
 export const platformOrganization = summary.extend({
   accessRevision: z.int32().nonnegative(),
   accessHistory: z.array(accessRecord).max(5),

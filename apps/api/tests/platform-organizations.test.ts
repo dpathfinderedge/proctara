@@ -1,4 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, randomInt } from "node:crypto";
+import { paymentDirectory } from "../src/billing/platform-payments.js";
+import type { Actor, Tx } from "../src/identity/tenancy.js";
 import { expect, test } from "vitest";
 import { readEnvironment } from "../src/config.js";
 import { services } from "../src/services.js";
@@ -10,8 +12,219 @@ import {
 import { changeOrganizationAccess } from "../src/identity/organization-access.js";
 import {
   organizationDirectory,
+  subscriptionDirectory,
   organizationProfile,
 } from "../src/identity/platform-organizations.js";
+
+async function checkBillingViews(
+  tx: Tx,
+  actor: Actor,
+  org: string,
+  membershipId: string,
+  planId: string,
+  marker: string,
+) {
+  const subscriptions = (query: unknown) =>
+    subscriptionDirectory(tx, actor, query);
+  const payments = (query: unknown) =>
+    paymentDirectory(tx, actor, query, "test");
+  for (const query of [
+    { q: "a".repeat(101) },
+    { page: "0" },
+    { page: ["1", "2"] },
+    { sort: "providerId" },
+    { source: "unknown" },
+    { source: "checkouts", state: "paid" },
+    { state: "failed" },
+  ]) {
+    await expect(payments(query)).rejects.toThrow();
+  }
+  for (const environment of ["staging", "production"] as const) {
+    for (const source of ["checkouts", "invoices"]) {
+      await expect(
+        paymentDirectory(tx, actor, { source }, environment),
+      ).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    }
+  }
+  const price = await tx.planPrice.create({
+    data: {
+      planId,
+      currency: "NGN",
+      amountMinor: 12500n,
+      minorDigits: 2,
+      cadence: "monthly",
+      effectiveAt: new Date(0),
+    },
+  });
+  const periodStart = new Date(Date.UTC(2025, 0, 1));
+  const periodEnd = new Date(Date.now() + 86400000);
+  await tx.organization.update({
+    where: { id: org },
+    data: { subscriptionState: "active", planId, priceId: price.id, periodEnd },
+  });
+  await tx.planPrice.create({
+    data: {
+      planId,
+      currency: "NGN",
+      amountMinor: 25900n,
+      minorDigits: 2,
+      cadence: "monthly",
+      effectiveAt: new Date(1000),
+    },
+  });
+  const current = await subscriptions({ q: marker });
+  expect(current.total).toBe(21);
+  expect(current.items[0]).toMatchObject({
+    id: org,
+    state: "active",
+    price: { amountMinor: "12500" },
+  });
+  expect((await subscriptions({ q: marker, page: "2" })).items).toHaveLength(1);
+  await expect(subscriptions({ sort: "newest" })).rejects.toThrow();
+  const changes = await tx.subscriptionChange.createManyAndReturn({
+    data: Array.from({ length: 21 }, () => ({
+      organizationId: org,
+      planId,
+      priceId: price.id,
+      state: "active" as const,
+      periodEnd,
+    })),
+    select: { id: true },
+  });
+  const prefix = String(randomInt(100000000, 999999999));
+  await tx.subscriptionPayment.createMany({
+    data: changes.map(({ id }, i) => ({
+      organizationId: org,
+      providerId: prefix + String(i),
+      changeId: id,
+      periodStart,
+      paidAt: periodStart,
+    })),
+  });
+  const first = await payments({ q: marker.toUpperCase() });
+  const second = await payments({ q: org, page: "2" });
+  expect(first.total).toBe(21);
+  expect(first.items).toHaveLength(20);
+  expect(second.items).toHaveLength(1);
+  expect(
+    new Set([...first.items, ...second.items].map((p) => p.transaction)).size,
+  ).toBe(21);
+  const record = first.items[0];
+  if (record?.kind !== "settled") throw Error("Expected settled transaction");
+  expect(record.price.amountMinor).toBe("12500");
+  expect((await payments({ q: record.receiptId })).items).toEqual([record]);
+  expect(
+    await paymentDirectory(tx, actor, { q: record.transaction }, "production"),
+  ).toMatchObject({ sandboxAvailable: false, items: [record] });
+  const reference = "pt-test-" + randomUUID();
+  const checkout = await tx.testCheckout.create({
+    data: {
+      membershipId,
+      organizationId: org,
+      sessionId: actor.id,
+      requestKey: randomUUID(),
+      reference,
+      planId: "proposal-starter",
+      tier: "starter",
+      cadence: "monthly",
+      currency: "NGN",
+      amountMinor: 10000,
+      state: "review",
+      sealedCode: "private-code",
+      expiresAt: periodEnd,
+      nextCheck: null,
+    },
+  });
+  await tx.testRenewal.create({
+    data: {
+      organizationId: org,
+      checkoutId: checkout.id,
+      planCode: "private-plan",
+      customerId: "private-customer",
+      state: "review",
+    },
+  });
+  const invoice = await tx.testInvoice.create({
+    data: {
+      organizationId: org,
+      checkoutId: checkout.id,
+      invoiceCode: "INV_" + randomUUID(),
+      state: "unverified",
+      periodStart,
+      periodEnd,
+    },
+  });
+  const tests = await payments({
+    source: "checkouts",
+    state: "review",
+    q: reference,
+  });
+  expect(tests).toMatchObject({
+    total: 1,
+    items: [
+      {
+        kind: "checkouts",
+        state: "review",
+        reference,
+        nextCheck: null,
+        renewal: "review",
+      },
+    ],
+  });
+  const invoices = await payments({
+    source: "invoices",
+    state: "unverified",
+    q: reference,
+  });
+  expect(invoices).toMatchObject({
+    total: 1,
+    items: [
+      {
+        kind: "invoices",
+        id: invoice.id,
+        reference,
+        transaction: null,
+        paidAt: null,
+      },
+    ],
+  });
+  expect((await payments({ source: "invoices", q: invoice.id })).items).toEqual(
+    invoices.items,
+  );
+  expect(
+    (await payments({ source: "invoices", q: randomUUID() })).items,
+  ).toEqual([]);
+  expect((await payments({ q: reference })).total).toBe(0);
+  const payload = JSON.stringify([tests, invoices, current, first]);
+  expect(payload).not.toMatch(
+    /private-|membershipId|sessionId|binding|invoiceCode|customerId|@example|contactEmail|sealedCode|requestKey|priceId/,
+  );
+  for (const value of [
+    checkout.binding,
+    checkout.requestKey,
+    invoice.invoiceCode,
+    membershipId,
+    actor.id,
+  ])
+    expect(payload).not.toContain(value);
+  for (const [action, targetId] of [
+    ["platform.subscriptions.listed", "subscriptions"],
+    ["platform.payments.listed", "settled"],
+    ["platform.payments.listed", "checkouts"],
+    ["platform.payments.listed", "invoices"],
+  ] as const) {
+    expect(
+      await tx.auditEvent.count({
+        where: {
+          actorId: actor.user.id,
+          organizationId: null,
+          action,
+          targetId,
+        },
+      }),
+    ).toBeGreaterThan(0);
+  }
+}
 
 test("operators can find organizations and inspect only effective terms and aggregate usage", async () => {
   const env = readEnvironment();
@@ -54,7 +267,8 @@ test("operators can find organizations and inspect only effective terms and aggr
               expiresAt: new Date(Date.now() + 3600000),
             },
           });
-          const marker = "Q_100% " + id;
+          const suffix = randomUUID();
+          const marker = "Q_100% " + suffix;
           const rows = Array.from({ length: 21 }, () => ({
             id: randomUUID(),
             name: marker,
@@ -66,7 +280,7 @@ test("operators can find organizations and inspect only effective terms and aggr
               ...rows,
               {
                 id: randomUUID(),
-                name: "Qa100x " + id,
+                name: "Qa100x " + suffix,
                 createdBy: id,
                 registrationKey: randomUUID(),
               },
@@ -80,10 +294,20 @@ test("operators can find organizations and inspect only effective terms and aggr
           const detail = (target: string) =>
             organizationProfile(tx, actor, target);
           const denied = { code: "ACCESS_DENIED" };
+          const protectedLists = async (code: string) => {
+            await expect(
+              subscriptionDirectory(tx, actor, {}),
+            ).rejects.toMatchObject({ code });
+            await expect(
+              paymentDirectory(tx, actor, {}, "test"),
+            ).rejects.toMatchObject({ code });
+          };
+          await protectedLists(denied.code);
           await expect(list({})).rejects.toMatchObject(denied);
           await expect(detail(org)).rejects.toMatchObject(denied);
           await tx.platformPrivilege.create({ data: { userId: id } });
           actor = await principal(tx, id);
+          await protectedLists("SECOND_FACTOR_REQUIRED");
           await expect(list({})).rejects.toMatchObject({
             code: "SECOND_FACTOR_REQUIRED",
           });
@@ -123,7 +347,7 @@ test("operators can find organizations and inspect only effective terms and aggr
             items: [],
             total: 21,
           });
-          await tx.membership.create({
+          const membership = await tx.membership.create({
             data: { organizationId: org, userId: id, role: "learner" },
           });
           const plan = await tx.plan.create({
@@ -177,7 +401,22 @@ test("operators can find organizations and inspect only effective terms and aggr
             tier: "free",
             periodEnd: null,
           });
+          expect(
+            await subscriptionDirectory(tx, actor, { q: org, state: "free" }),
+          ).toMatchObject({
+            total: 1,
+            items: [{ id: org, price: null, periodEnd: null, tier: "free" }],
+          });
+          await checkBillingViews(
+            tx,
+            actor,
+            org,
+            membership.id,
+            plan.id,
+            marker,
+          );
           await tx.platformPrivilege.delete({ where: { userId: id } });
+          await protectedLists(denied.code);
           await expect(list({})).rejects.toMatchObject(denied);
           await expect(detail(org)).rejects.toMatchObject(denied);
           const where = { actorId: id, organizationId: null };
