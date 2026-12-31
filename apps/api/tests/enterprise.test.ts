@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { readEnvironment } from "../src/config.js";
 import { services } from "../src/services.js";
 import { enterpriseTerms } from "../src/billing/enterprise.js";
+import { subscriptionHistory } from "../src/billing/platform-subscriptions.js";
 import { billing } from "../src/billing/overview.js";
 import { reserveSeat } from "../src/identity/entitlements.js";
 import { operatorOverview } from "../src/identity/platform.js";
@@ -50,6 +51,10 @@ test("manual Enterprise changes require a current review and a verified operator
     let actor = await principal(db, id);
     const org = actor.activeOrganizationId;
     if (!org) throw Error("Missing workspace");
+    const history = (query: unknown = {}, target = org) =>
+      db.$transaction((tx) => subscriptionHistory(tx, actor, target, query), {
+        isolationLevel: "RepeatableRead",
+      });
     const call = (body?: unknown, target = org) =>
       db.$transaction((tx) =>
         enterpriseTerms(
@@ -65,10 +70,14 @@ test("manual Enterprise changes require a current review and a verified operator
         enterpriseTerms(tx, actor, org, { body, limits: true }),
       );
     await expect(customize({})).rejects.toMatchObject(denied);
+    await expect(history()).rejects.toMatchObject(denied);
     await expect(call()).rejects.toMatchObject(denied);
     await db.platformPrivilege.create({ data: { userId: id } });
     actor = await principal(db, id);
     await expect(call()).rejects.toMatchObject({
+      code: "SECOND_FACTOR_REQUIRED",
+    });
+    await expect(history()).rejects.toMatchObject({
       code: "SECOND_FACTOR_REQUIRED",
     });
     await db.user.update({ where, data: { twoFactorEnabled: true } });
@@ -84,13 +93,23 @@ test("manual Enterprise changes require a current review and a verified operator
     await db.session.update({ where, data: { secondFactorVerified: true } });
     actor = await principal(db, id);
     expect((await call()).destination).toBeNull();
+    expect((await history()).review).toBeNull();
+    for (const query of [
+      { before: "0" },
+      { before: "9223372036854775808" },
+      { organizationId: org },
+    ]) {
+      await expect(history(query)).rejects.toMatchObject({ name: "ZodError" });
+    }
     const totals = () => db.$transaction((tx) => operatorOverview(tx, actor));
     const baseline = await totals();
     await db.session.update({ where, data: { secondFactorVerified: false } });
     await expect(totals()).rejects.toMatchObject(denied);
+    await expect(history()).rejects.toMatchObject(denied);
     await expect(call()).rejects.toMatchObject(denied);
     await db.session.update({ where, data: { secondFactorVerified: true } });
     await db.plan.update({ where: tier, data: { proposed: false } });
+    expect((await history()).review).toEqual(await call());
     const first = { ...(await call()), confirm: true };
     await expect(call({ ...first, confirm: false })).rejects.toThrow();
     await expect(call(first, randomUUID())).rejects.toMatchObject(denied);
@@ -215,6 +234,36 @@ test("manual Enterprise changes require a current review and a verified operator
       limits: { ...limits, members: 23 },
     });
     expect(amended.current.limits?.members).toBe(23);
+    const records = await history();
+    expect(records.review).toEqual(amended);
+    expect(records.history.slice(0, 2)).toMatchObject([
+      {
+        revision: amended.revision,
+        privateTerms: { limits: { ...limits, members: 23 } },
+      },
+      { revision: privateReview.revision, privateTerms: { limits } },
+    ]);
+    expect(records.history[2]?.privateTerms).toBeNull();
+    expect(JSON.stringify(records)).not.toMatch(
+      /planId|enterpriseOwnerId|providerId|@example\.test/,
+    );
+    await expect(
+      history({ before: amended.revision }, other.id),
+    ).rejects.toMatchObject(denied);
+    expect(
+      (await history({}, other.id)).history.every(
+        (change) => change.privateTerms === null,
+      ),
+    ).toBe(true);
+    expect(
+      await db.auditEvent.count({
+        where: {
+          action: "platform.subscription.viewed",
+          actorId: id,
+          targetId: org,
+        },
+      }),
+    ).toBeGreaterThan(0);
     expect(amended.current.capabilities).toEqual(active.current.capabilities);
     await expect(
       call({ ...privateReview, confirm: true }),
@@ -252,12 +301,77 @@ test("manual Enterprise changes require a current review and a verified operator
       customize({ ...custom, review: await call() }),
     ).rejects.toMatchObject(stale);
     await expect(call(current)).rejects.toMatchObject(stale);
+    for (let days = 10; days > 0; days--) {
+      await db.organization.update({
+        where: { id: org },
+        data: { periodEnd: new Date(Date.now() - days * 86400000) },
+      });
+    }
+    const firstPage = await history();
+    expect(firstPage.current).toMatchObject({
+      tier: "free",
+      state: "expired",
+      price: null,
+    });
+    expect(firstPage.review).toBeNull();
+    expect(firstPage.history[0]?.state).toBe("trial");
+    expect(firstPage.history).toHaveLength(10);
+    expect(firstPage.next).toBe(firstPage.history.at(-1)?.revision);
+    const secondPage = await history({ before: firstPage.next });
+    expect(secondPage.next).toBeNull();
+    const revisions = [...firstPage.history, ...secondPage.history].map(
+      (change) => BigInt(change.revision),
+    );
+    expect(
+      revisions.every((n, i) => i === 0 || n < (revisions[i - 1] ?? 0n)),
+    ).toBe(true);
+    expect(revisions).toHaveLength(
+      await db.subscriptionChange.count({ where: { organizationId: org } }),
+    );
+    // A later price revision must not reprice the earlier subscription.
+    const paid = await db.plan.create({ data: { id: randomUUID() } });
+    for (const [amountMinor, age] of [
+      [10000n, 2],
+      [12500n, 1],
+    ] as const) {
+      const price = await db.planPrice.create({
+        data: {
+          planId: paid.id,
+          cadence: "monthly",
+          currency: "NGN",
+          minorDigits: 2,
+          amountMinor,
+          effectiveAt: new Date(Date.now() - age * 86400000),
+        },
+      });
+      await db.organization.update({
+        where: { id: other.id },
+        data: {
+          planId: paid.id,
+          priceId: price.id,
+          subscriptionState: "active",
+          periodEnd: new Date(Date.now() + 3600000),
+        },
+      });
+    }
+    const commercial = await history({}, other.id);
+    expect(commercial.current.price?.amountMinor).toBe("12500");
+    expect(commercial.review).toBeNull();
+    expect(
+      commercial.history.slice(0, 2).map((change) => change.price?.amountMinor),
+    ).toEqual(["12500", "10000"]);
     await db.platformPrivilege.delete({ where: { userId: id } });
+    await expect(history()).rejects.toMatchObject(denied);
     await expect(call(current)).rejects.toMatchObject(denied);
   } finally {
     await db.organization.updateMany({
       where: { createdBy: id },
-      data: { planId: "free", subscriptionState: null, periodEnd: null },
+      data: {
+        planId: "free",
+        subscriptionState: null,
+        periodEnd: null,
+        priceId: null,
+      },
     });
     await db.plan.update({
       where: tier,

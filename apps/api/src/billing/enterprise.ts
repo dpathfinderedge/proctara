@@ -10,11 +10,13 @@ import { denied, IdentityError } from "../identity/errors.js";
 import { audit, type Actor, type Tx } from "../identity/tenancy.js";
 import { verifyOperator } from "../identity/platform.js";
 import { planView } from "./overview.js";
+import type { Organization, Plan } from "../generated/prisma/client.js";
 
 async function review(tx: Tx, organizationId: string) {
   const org = await tx.organization.findUnique({
     where: { id: organizationId },
     select: {
+      id: true,
       name: true,
       plan: true,
       subscriptionState: true,
@@ -26,6 +28,18 @@ async function review(tx: Tx, organizationId: string) {
     },
   });
   if (!org) throw denied();
+  return enterpriseOptions(tx, org);
+}
+
+// Use the same eligibility and plan snapshot for display and locked confirmation.
+export async function enterpriseOptions(
+  tx: Tx,
+  org: Pick<Organization, "id" | "name" | "subscriptionState"> & {
+    plan: Plan;
+    subscriptionChanges: { id: bigint }[];
+  },
+) {
+  const organizationId = org.id;
   const free =
     org.plan.id === "free" &&
     (org.subscriptionState === null || org.subscriptionState === "expired");

@@ -1,18 +1,13 @@
 import { control } from "@/components/ui/styles";
 import { useState } from "react";
 import type { z } from "zod";
-import type { billingOverview, billingTier } from "@proctara/contracts";
+import type { billingOverview } from "@proctara/contracts";
+import { names, features } from "./plans";
 import { formatBillingAmount as money } from "@proctara/contracts";
 import { Check, Minus } from "lucide-react";
 import { Card } from "@/components/ui/card";
 
-export const names: Record<z.infer<typeof billingTier>, string> = {
-  free: "Free",
-  starter: "Starter",
-  professional: "Professional",
-  enterprise: "Enterprise",
-  custom: "Custom",
-};
+export { names };
 export { money };
 export function size(value: string) {
   const bytes = BigInt(value);
@@ -33,13 +28,7 @@ export function size(value: string) {
 }
 type Data = z.infer<typeof billingOverview>;
 type Plan = Data["catalog"][number];
-const features: [string, (p: Plan) => boolean][] = [
-  ["Bank imports", (p) => p.bankImports],
-  ["Cohorts", (p) => p.capabilities.includes("cohortManagement")],
-  ["Live monitoring", (p) => p.capabilities.includes("browserProctoring")],
-  ["Webcam evidence", (p) => p.capabilities.includes("webcamProctoring")],
-  ["Report exports", (p) => p.capabilities.includes("reportExports")],
-];
+
 const limits = [
   ["Members", "members"],
   ["Concurrent attempts", "concurrentAttempts"],

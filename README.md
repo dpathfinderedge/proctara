@@ -319,6 +319,14 @@ For Free, the command assigns the negotiated limits directly with the published 
 
 Apply `20261230000100_enterprise_limits` with `pnpm db:deploy` before updating the API and regenerate Prisma Client. The migration adds a nullable owner reference, index and triggers. Schedule for locks on Plan and Organization. Existing rows remain shared. Each private revision is immutable and linked to its workspace. On application rollback keep the schema and assigned revisions, pause operator changes and forward-fix the API before amending or ending private terms.
 
+#### Reviewing an organization’s subscription
+
+In the platform console, open **Organizations**, select the workspace and follow **Subscription and history**. Check the workspace ID, access status, current usage and plan before making a change. Operators with verified two-factor sessions can assign a published Enterprise plan to an eligible Free workspace, agree private limits, or return a manual agreement to Free. Trials and paid subscriptions cannot be replaced here. The shared Enterprise proposal remains unavailable until published.
+
+For custom limits, enter whole numbers or `Unlimited`, then compare all six limits and included features before confirming. The comparison warns about usage above the new limits. A confirmed change applies immediately and preserves existing records and active exams. It does not collect payment or lift a suspension. Reload and review again after a stale decision or uncertain response.
+
+`GET /api/v1/identity/platform/organizations/{id}/subscriptions` records operator access. It returns the effective plan, usage, any available Enterprise review and up to ten changes in descending revision order. Pass `next` as `before` for older changes in the same organization. A term can expire before the worker records its transition to Free. Historical prices follow their original price revisions. Only immutable private agreements show historical limits because the shared catalog can change.
+
 #### Payment history and receipts
 
 In **Billing → Payment history**, workspace administrators can page through settled subscription payments and download a PDF for each one, including after a downgrade. Test payments remain separate. The amount, currency, interval and coverage dates come from the immutable paid period and its price revision. The receipt shows the workspace name captured at payment when available. Older records without a name snapshot omit it.
