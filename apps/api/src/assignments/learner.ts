@@ -213,10 +213,15 @@ export async function examContext(
   // Keep eligibility and instructor closure ordered with commands, but allow
   // different learners to work together. Storage reservations need the
   // exclusive quota lock up front to avoid concurrent lock upgrades.
-  if (access === "attempt")
-    await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR SHARE`;
-  else
-    await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR UPDATE`;
+  const [available] =
+    access === "attempt"
+      ? await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM "Organization" WHERE id=${organizationId} AND access='active' FOR SHARE`
+      : await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM "Organization" WHERE id=${organizationId} AND access='active' FOR UPDATE`;
+  if (!available) throw denied();
   // Check active learner membership after the workspace lock. The current
   // plan is needed only when admitting a new attempt or reserving storage.
   // Fetch the immutable version and latest accommodation with the recipient

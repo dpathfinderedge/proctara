@@ -1,6 +1,7 @@
 import {
   billingTier,
   directoryPageSize,
+  organizationAccess,
   platformDirectory,
   platformState,
 } from "@proctara/contracts";
@@ -19,6 +20,8 @@ import { control } from "@/components/ui/styles";
 import { protectedRead } from "@/lib/current-user";
 import {
   day,
+  AccessBadge,
+  accessLabels,
   directoryPath,
   queryString,
   readFilters,
@@ -32,9 +35,9 @@ function Filters({ filters }: { filters: ReturnType<typeof readFilters> }) {
     <form
       action={directoryPath}
       role="search"
-      className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-[minmax(14rem,2fr)_1fr_1fr_1fr_auto] lg:items-end [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:text-xs [&_label]:font-medium"
+      className="grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5 lg:grid-cols-[minmax(14rem,1.7fr)_1fr_1fr_1.2fr_1fr_auto] lg:items-end [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:text-xs [&_label]:font-medium"
     >
-      <label className="sm:col-span-2 lg:col-span-1">
+      <label className="col-span-2 lg:col-span-1">
         Organization
         <span className="relative">
           <SearchIcon
@@ -75,13 +78,28 @@ function Filters({ filters }: { filters: ReturnType<typeof readFilters> }) {
         </select>
       </label>
       <label>
+        Access
+        <select name="access" defaultValue={filters.access} className={control}>
+          <option value="all">All access</option>
+          {organizationAccess.options.map((access) => (
+            <option key={access} value={access}>
+              {access === "emergency" ? "Emergency" : accessLabels[access]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
         Sort by
         <select name="sort" defaultValue={filters.sort} className={control}>
           <option value="name">Name A–Z</option>
           <option value="newest">Newest first</option>
         </select>
       </label>
-      <Button type="submit" variant="primary" className="min-h-11 self-end">
+      <Button
+        type="submit"
+        variant="primary"
+        className="col-span-2 min-h-11 self-end lg:col-span-1"
+      >
         Search
       </Button>
     </form>
@@ -89,7 +107,7 @@ function Filters({ filters }: { filters: ReturnType<typeof readFilters> }) {
 }
 
 const columns =
-  "md:grid md:grid-cols-[minmax(0,2.2fr)_1fr_1fr_1fr_1rem] md:items-center md:gap-4";
+  "md:grid md:grid-cols-[minmax(0,2.5fr)_1fr_1fr_1.1fr_1fr_1rem] md:items-center md:gap-3";
 export default async function Organizations({
   searchParams,
 }: {
@@ -141,6 +159,7 @@ export default async function Organizations({
               <span>Organization</span>
               <span>Plan</span>
               <span>Subscription</span>
+              <span>Access</span>
               <span>Created</span>
             </div>
             <ul
@@ -173,7 +192,14 @@ export default async function Organizations({
                       <span className="sr-only">Plan </span>
                       {org.tier}
                     </span>
-                    <Status state={org.state} />
+                    <span
+                      className={
+                        org.state === "free" ? "max-md:hidden" : "max-md:mr-3"
+                      }
+                    >
+                      <Status state={org.state} />
+                    </span>
+                    <AccessBadge access={org.access} />
                     <span className="text-muted-foreground max-md:mt-2 max-md:block max-md:text-xs">
                       <span className="md:sr-only">Created </span>
                       <time dateTime={org.createdAt}>

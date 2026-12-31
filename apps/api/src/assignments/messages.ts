@@ -116,7 +116,12 @@ export async function currentMessage(
   id: string,
 ) {
   const event = await tx.assignmentMessage.findFirst({
-    where: { id, recipient: { membership: eligible } },
+    where: {
+      id,
+      recipient: {
+        membership: { ...eligible, organization: { access: "active" } },
+      },
+    },
     select: {
       kind: true,
       recipient: {

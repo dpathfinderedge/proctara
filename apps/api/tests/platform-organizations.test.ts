@@ -1,8 +1,13 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { readEnvironment } from "../src/config.js";
 import { services } from "../src/services.js";
-import { principal } from "../src/identity/tenancy.js";
+import {
+  acceptInvitation,
+  principal,
+  workspace,
+} from "../src/identity/tenancy.js";
+import { changeOrganizationAccess } from "../src/identity/organization-access.js";
 import {
   organizationDirectory,
   organizationProfile,
@@ -96,6 +101,7 @@ test("operators can find organizations and inspect only effective terms and aggr
             { page: "1000000" },
             { tier: "admin" },
             { state: "expired" },
+            { access: "disabled" },
             { q: "x".repeat(101) },
             { sort: "email" },
             { role: "admin" },
@@ -199,6 +205,175 @@ test("operators can find organizations and inspect only effective terms and aggr
       ),
     ).rejects.toBe(rollback);
   } finally {
+    await deps.close();
+  }
+}, 60000);
+
+test("suspension is scoped, revision checked and preserves memberships and invitations", async () => {
+  const env = readEnvironment();
+  if (
+    env.APP_ENV !== "test" ||
+    !["127.0.0.1", "localhost"].includes(new URL(env.DATABASE_URL).hostname)
+  )
+    throw Error("Isolated test database required");
+  const deps = services(env);
+  const { db } = deps;
+  const id = randomUUID();
+  const where = { userId: id };
+  try {
+    const email = id + "@example.test";
+    await db.user.create({
+      data: {
+        id,
+        email,
+        name: "Access fixture",
+        emailVerified: true,
+        twoFactorEnabled: true,
+      },
+    });
+    await db.twoFactor.create({
+      data: {
+        id,
+        userId: id,
+        verified: true,
+        secret: randomUUID(),
+        backupCodes: randomUUID(),
+      },
+    });
+    await db.session.create({
+      data: {
+        id,
+        userId: id,
+        token: randomUUID(),
+        expiresAt: new Date(Date.now() + 3600000),
+      },
+    });
+    const create = () =>
+      db.organization.create({
+        data: {
+          name: "Access fixture",
+          createdBy: id,
+          registrationKey: randomUUID(),
+          members: { create: { userId: id, role: "admin" } },
+        },
+      });
+    const org = await create();
+    const other = await create();
+    const token = randomUUID();
+    const invite = await db.invitation.create({
+      data: {
+        organizationId: org.id,
+        email,
+        role: "learner",
+        digest: createHash("sha256").update(token).digest("hex"),
+        expiresAt: new Date(Date.now() + 3600000),
+      },
+    });
+    const decision = {
+      organizationId: org.id,
+      access: "suspended",
+      reason: "  Investigating an account issue  ",
+      revision: 0,
+      attempts: 0,
+      members: 1,
+      confirm: true,
+      emergencyConfirmed: false,
+    };
+    let actor = await principal(db, id);
+    const change = (body: unknown, target = org.id) =>
+      db.$transaction((tx) =>
+        changeOrganizationAccess(tx, actor, target, body),
+      );
+    const denied = { code: "ACCESS_DENIED" };
+    await expect(change(decision)).rejects.toMatchObject(denied);
+    await db.platformPrivilege.create({ data: where });
+    actor = await principal(db, id);
+    await expect(change(decision)).rejects.toMatchObject({
+      code: "SECOND_FACTOR_REQUIRED",
+    });
+    await db.session.update({
+      where: { id },
+      data: { secondFactorVerified: true },
+    });
+    actor = await principal(db, id);
+    await expect(change(decision, other.id)).rejects.toMatchObject(denied);
+    for (const fields of [
+      { reason: "   " },
+      { reason: "x".repeat(501) },
+      { confirm: false },
+      { emergencyConfirmed: true },
+      { actorId: id },
+    ]) {
+      await expect(change({ ...decision, ...fields })).rejects.toThrow();
+    }
+    const stale = { code: "ORGANIZATION_ACCESS_CHANGED" };
+    await expect(change({ ...decision, members: 2 })).rejects.toMatchObject(
+      stale,
+    );
+    const changes = await Promise.allSettled([
+      change(decision),
+      change(decision),
+    ]);
+    expect(changes.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(changes.find((r) => r.status === "rejected")?.reason).toMatchObject(
+      stale,
+    );
+    await expect(workspace(db, actor, org.id)).rejects.toMatchObject(denied);
+    expect((await workspace(db, actor, other.id)).role).toBe("admin");
+    await expect(
+      db.$transaction((tx) => acceptInvitation(tx, actor, token)),
+    ).rejects.toMatchObject({ code: "INVITATION_UNAVAILABLE" });
+    expect(
+      (await db.invitation.findUniqueOrThrow({ where: { id: invite.id } }))
+        .closedAt,
+    ).toBeNull();
+    const page = await db.$transaction((tx) =>
+      organizationDirectory(tx, actor, { q: org.id, access: "suspended" }),
+    );
+    expect(page.total).toBe(1);
+    expect(JSON.stringify(page)).not.toContain("Investigating");
+    await expect(
+      change({ ...decision, access: "active" }),
+    ).rejects.toMatchObject(stale);
+    await change({
+      ...decision,
+      access: "active",
+      revision: 1,
+      reason: "Review completed",
+    });
+    const detail = await db.$transaction((tx) =>
+      organizationProfile(tx, actor, org.id),
+    );
+    expect(detail).toMatchObject({
+      access: "active",
+      accessRevision: 2,
+      accessHistory: [
+        { access: "active", revision: 2 },
+        { access: "suspended", revision: 1, reason: decision.reason.trim() },
+      ],
+    });
+    expect((await workspace(db, actor, org.id)).role).toBe("admin");
+    expect(
+      await db.auditEvent.count({
+        where: {
+          organizationId: null,
+          targetId: org.id,
+          actorId: id,
+          action: {
+            in: [
+              "platform.organization.suspended",
+              "platform.organization.reactivated",
+            ],
+          },
+        },
+      }),
+    ).toBe(2);
+    await db.platformPrivilege.delete({ where });
+    await expect(change({ ...decision, revision: 2 })).rejects.toMatchObject(
+      denied,
+    );
+  } finally {
+    await db.platformPrivilege.deleteMany({ where });
     await deps.close();
   }
 }, 60000);

@@ -150,6 +150,9 @@ export function liveProgress(
         [
           channel,
           "session:" + session.session.id,
+          ...(input.organizationId
+            ? ["organization:" + input.organizationId]
+            : []),
           ...(membershipId ? ["member:" + membershipId] : []),
         ].map(liveRoom),
       );
@@ -200,6 +203,9 @@ export function liveProgress(
     },
     revokeMember(id: string) {
       relay.send("revoke", "member:" + id);
+    },
+    revokeOrganization(id: string) {
+      relay.send("revoke", "organization:" + id);
     },
     noticesChanged(userId: string) {
       relay.send("notice", noticeRoom(userId));

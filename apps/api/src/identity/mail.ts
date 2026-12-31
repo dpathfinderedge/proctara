@@ -27,6 +27,7 @@ const messageSchema = z.object({
   billing: billingDelivery.optional(),
   sales: z.strictObject({ email: z.email(), preview: z.boolean() }).optional(),
   assignmentMessageId: z.uuid().optional(),
+  invitationId: z.uuid().optional(),
   submissionAttemptId: z.uuid().optional(),
   // Retain the encrypted outbox key for expiry messages queued by older workers.
   expiry: z
@@ -126,12 +127,29 @@ export async function deliverPending(
     try {
       const {
         assignmentMessageId,
+        invitationId,
         submissionAttemptId,
         expiry,
         billing,
         sales,
         ...message
       } = decode(env.AUTH_SECRET, row.payload);
+      if (invitationId) {
+        const available = await db.invitation.findFirst({
+          where: {
+            id: invitationId,
+            email: message.to,
+            closedAt: null,
+            expiresAt: { gt: new Date() },
+            organization: { access: "active" },
+          },
+          select: { id: true },
+        });
+        if (!available) {
+          await db.mailDelivery.deleteMany({ where: { id: row.id } });
+          continue;
+        }
+      }
       if (sales) {
         const target = await salesDestination(db, env);
         const eligible =
@@ -143,6 +161,7 @@ export async function deliverPending(
               deliveryId: row.id,
               state: "queued",
               member: {
+                organization: { access: "active" },
                 active: true,
                 role: "admin",
                 removedAt: null,

@@ -103,7 +103,7 @@ export function createIdentity(db: PrismaClient, env: Environment) {
               select: {
                 disabled: true,
                 memberships: {
-                  where: { active: true },
+                  where: { active: true, organization: { access: "active" } },
                   take: 2,
                   select: { organizationId: true },
                 },

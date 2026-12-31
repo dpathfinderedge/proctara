@@ -11,7 +11,10 @@ export async function submissionMessage(
     where: {
       id,
       finishedAt: { not: null },
-      recipient: { removedAt: null, membership: eligible },
+      recipient: {
+        removedAt: null,
+        membership: { ...eligible, organization: { access: "active" } },
+      },
     },
     select: {
       id: true,

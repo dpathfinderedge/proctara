@@ -1,4 +1,8 @@
-import { directoryQuery, type platformState } from "@proctara/contracts";
+import {
+  directoryQuery,
+  type organizationAccess,
+  type platformState,
+} from "@proctara/contracts";
 import { notFound } from "next/navigation";
 import type { z } from "zod";
 
@@ -16,7 +20,8 @@ export function queryString(filters: z.infer<typeof directoryQuery>) {
       !value ||
       (key === "page" && value === "1") ||
       (key === "sort" && value === "name") ||
-      ((key === "tier" || key === "state") && value === "all")
+      ((key === "tier" || key === "state" || key === "access") &&
+        value === "all")
     )
       continue;
     query.set(key, value);
@@ -24,6 +29,27 @@ export function queryString(filters: z.infer<typeof directoryQuery>) {
   return query.size ? "?" + query.toString() : "";
 }
 export const directoryPath = "/platform/organizations";
+type Access = z.infer<typeof organizationAccess>;
+export const accessLabels: Record<Access, string> = {
+  active: "Active",
+  suspended: "Suspended",
+  emergency: "Emergency suspension",
+};
+export function AccessBadge({ access }: { access: Access }) {
+  return (
+    <span
+      className={
+        "inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium " +
+        (access === "active"
+          ? "bg-success-soft text-success"
+          : "bg-destructive-soft text-destructive")
+      }
+    >
+      <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+      {accessLabels[access]}
+    </span>
+  );
+}
 export const day = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",

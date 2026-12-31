@@ -15,6 +15,8 @@ import {
 import { principal, readWorkspace } from "../src/identity/tenancy.js";
 import { exam } from "../src/assignments/exam.js";
 import { progressRoom } from "../src/assignments/live.js";
+import { changeOrganizationAccess } from "../src/identity/organization-access.js";
+import { examContext } from "../src/assignments/learner.js";
 
 test("concurrent admissions, term expiry, renewals and durable admin notification", async () => {
   const env = readEnvironment();
@@ -191,6 +193,114 @@ test("concurrent admissions, term expiry, renewals and durable admin notificatio
         assignmentId,
       });
     await expect(watch()).resolves.toMatchObject({ membershipId: teacher });
+
+    // Exercise emergency interruption against a real live attempt without
+    // committing platform privileges into the shared test database.
+    const rollback = new Error("End emergency exercise");
+    await expect(
+      db.$transaction(
+        async (tx) => {
+          await tx.user.update({
+            where: { id: adminId },
+            data: { twoFactorEnabled: true },
+          });
+          await tx.session.update({
+            where: { id: adminId },
+            data: { secondFactorVerified: true },
+          });
+          await tx.twoFactor.create({
+            data: {
+              id: adminId,
+              userId: adminId,
+              secret: randomUUID(),
+              backupCodes: randomUUID(),
+              verified: true,
+            },
+          });
+          await tx.platformPrivilege.create({ data: { userId: adminId } });
+          const operator = await principal(tx, adminId);
+          const learner = await principal(tx, admitted);
+          const before = await tx.examAttempt.findFirstOrThrow({
+            where: { organizationId },
+          });
+          const review = {
+            organizationId,
+            revision: 0,
+            members: 4,
+            attempts: 1,
+            confirm: true,
+            emergencyConfirmed: false,
+            reason: "Test security investigation",
+            access: "suspended",
+          };
+          const change = (input: unknown) =>
+            changeOrganizationAccess(tx, operator, organizationId, input);
+          await expect(
+            change({ ...review, attempts: 0 }),
+          ).rejects.toMatchObject({ code: "ORGANIZATION_ACCESS_CHANGED" });
+          await expect(change(review)).rejects.toMatchObject({
+            code: "EXAMS_IN_PROGRESS",
+          });
+          await expect(
+            change({ ...review, access: "emergency" }),
+          ).rejects.toThrow();
+          await change({
+            ...review,
+            access: "emergency",
+            emergencyConfirmed: true,
+          });
+          const blocked = { code: "ACCESS_DENIED" };
+          await expect(
+            progressRoom(tx, teacher, {
+              userId: teacher,
+              organizationId,
+              assignmentId,
+            }),
+          ).rejects.toMatchObject(blocked);
+          await expect(
+            examContext(tx, learner, assignmentId, "attempt"),
+          ).rejects.toMatchObject(blocked);
+          await expect(
+            examContext(tx, learner, assignmentId, "storage"),
+          ).rejects.toMatchObject(blocked);
+          await expect(
+            examContext(
+              tx,
+              await principal(tx, waiting),
+              assignmentId,
+              "attempt",
+            ),
+          ).rejects.toMatchObject(blocked);
+          await expect(
+            readWorkspace(tx, operator, organizationId),
+          ).rejects.toMatchObject(blocked);
+          await change({
+            ...review,
+            revision: 1,
+            access: "active",
+            reason: "Security review completed",
+          });
+          expect(
+            await tx.examAttempt.findUniqueOrThrow({
+              where: { id: before.id },
+            }),
+          ).toEqual(before);
+          expect(
+            (await examContext(tx, learner, assignmentId, "attempt")).last?.id,
+          ).toBe(before.id);
+          expect(
+            await tx.auditEvent.count({
+              where: {
+                targetId: organizationId,
+                action: "platform.organization.emergencySuspended",
+              },
+            }),
+          ).toBe(1);
+          throw rollback;
+        },
+        { timeout: 15000 },
+      ),
+    ).rejects.toBe(rollback);
 
     // The worker has not run. Every new access decision must already see Free.
     await db.organization.update({ where, data: { periodEnd: past } });

@@ -18,7 +18,7 @@ export async function organizationDirectory(
   input: unknown,
 ) {
   await verifyOperator(tx, actor);
-  const { q, tier, state, page, sort } = directoryQuery.parse(input);
+  const { q, tier, state, access, page, sort } = directoryQuery.parse(input);
   const offset = (Number(page ?? 1) - 1) * directoryPageSize;
   const order =
     sort === "newest"
@@ -27,10 +27,11 @@ export async function organizationDirectory(
   // Treat percent and underscore as ordinary characters, including in pasted names.
   const filter = Prisma.sql`
     WITH terms AS (${platformTerms(new Date())}), directory AS (
-      SELECT t.id,t.name,t."createdAt",t.status AS state,coalesce(p.tier::text,'custom') AS tier
+      SELECT t.id,t.name,t."createdAt",t.access::text AS access,t.status AS state,coalesce(p.tier::text,'custom') AS tier
       FROM terms t JOIN "Plan" p ON p.id=t."effectivePlan"
     )
     SELECT * FROM directory WHERE true
+      ${access && access !== "all" ? Prisma.sql`AND access=${access}` : Prisma.empty}
       ${q ? Prisma.sql`AND (id=lower(${q}) OR position(lower(${q}) in lower(name))>0)` : Prisma.empty}
       ${tier && tier !== "all" ? Prisma.sql`AND tier=${tier}` : Prisma.empty}
       ${state && state !== "all" ? Prisma.sql`AND state=${state}` : Prisma.empty}`;
@@ -40,6 +41,7 @@ export async function organizationDirectory(
       name: string;
       createdAt: Date;
       state: string;
+      access: string;
       tier: string;
       total: number;
     }[]
@@ -56,7 +58,8 @@ export async function organizationDirectory(
   }
   const result = platformDirectory.parse({
     total,
-    items: rows.map(({ id, name, createdAt, state, tier }) => ({
+    items: rows.map(({ id, name, createdAt, state, tier, access }) => ({
+      access,
       id,
       name,
       createdAt: createdAt.toISOString(),
@@ -83,7 +86,21 @@ export async function organizationProfile(
   const id = z.uuid().parse(input);
   const row = await tx.organization.findUnique({
     where: { id },
-    include: { plan: true },
+    include: {
+      plan: true,
+      accessChanges: {
+        orderBy: { revision: "desc" },
+        take: 5,
+        select: {
+          revision: true,
+          access: true,
+          reason: true,
+          members: true,
+          attempts: true,
+          createdAt: true,
+        },
+      },
+    },
   });
   if (!row) throw denied();
   const at = new Date();
@@ -104,6 +121,12 @@ export async function organizationProfile(
   const roles = new Map(groups.map((g) => [g.role, g._count]));
   const result = platformOrganization.parse({
     id: org.id,
+    access: org.access,
+    accessRevision: org.accessRevision,
+    accessHistory: row.accessChanges.map((change) => ({
+      ...change,
+      createdAt: change.createdAt.toISOString(),
+    })),
     name: org.name,
     createdAt: org.createdAt.toISOString(),
     timezone: org.timezone,

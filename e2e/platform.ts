@@ -84,6 +84,81 @@ async function checkDirectory(
   ).toHaveValue(profile.state);
   await link.click();
   await expect(heading).toBeVisible();
+  await checkAccessChanges(page, info, endpoint, id);
+}
+
+async function checkAccessChanges(
+  page: Page,
+  info: TestInfo,
+  endpoint: string,
+  id: string,
+) {
+  const dialog = page.getByRole("dialog");
+  const appearance = page.getByRole("combobox", {
+    name: "Appearance",
+    exact: true,
+  });
+  const open = async (label: string) => {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await dialog
+      .getByRole("textbox", { name: "Reason for change" })
+      .fill("Isolated workspace review");
+    await dialog.getByRole("checkbox", { name: /I reviewed/ }).check();
+  };
+  const capture = async (name: string) => {
+    await expect(dialog).toBeVisible();
+    expect(
+      await dialog.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: info.outputPath("platform-" + name + ".png"),
+    });
+  };
+  await page.setViewportSize({ width: 390, height: 900 });
+  await appearance.selectOption("light");
+  await open("Emergency suspension");
+  await dialog
+    .getByRole("button", { name: "Confirm emergency suspension" })
+    .click();
+  await expect(
+    dialog.getByText("Confirm the impact on ongoing exams."),
+  ).toBeVisible();
+  await capture("emergency-light390");
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await page.setViewportSize({ width: 1366, height: 960 });
+  await appearance.selectOption("dark");
+  await open("Suspend organization");
+  await capture("suspend-dark1366");
+  await dialog.getByRole("button", { name: "Confirm suspension" }).click();
+  await expect(
+    page.getByRole("button", { name: "Reactivate organization" }),
+  ).toBeEnabled();
+  expect((await page.request.get("/api/v1/identity/workspace")).status()).toBe(
+    403,
+  );
+  const filtered = await page.request.get(
+    endpoint + "?access=suspended&q=" + id,
+  );
+  expect((await filtered.json()).data.total).toBe(1);
+  await page.getByText("Recent access changes", { exact: true }).click();
+  await expect(
+    page.getByText("Isolated workspace review", { exact: true }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await open("Reactivate organization");
+  await capture("reactivate-dark390");
+  await dialog.getByRole("button", { name: "Confirm reactivation" }).click();
+  await expect(
+    page.getByRole("button", { name: "Suspend organization", exact: true }),
+  ).toBeEnabled();
+  expect((await page.request.get("/api/v1/identity/workspace")).status()).toBe(
+    200,
+  );
+  await page.setViewportSize({ width: 1366, height: 960 });
 }
 
 export async function checkPlatform(page: Page, info: TestInfo, email: string) {

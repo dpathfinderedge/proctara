@@ -41,6 +41,7 @@ import {
 } from "./tenancy.js";
 import { denied, IdentityError, requireFactor } from "./errors.js";
 import { operatorOverview } from "./platform.js";
+import { changeOrganizationAccess } from "./organization-access.js";
 import {
   organizationDirectory,
   organizationProfile,
@@ -79,7 +80,11 @@ export function identityRoutes(
   auth: ReturnType<typeof createIdentity>,
   live: Pick<
     ReturnType<typeof liveProgress>,
-    "changed" | "noticesChanged" | "revokeMember" | "revokeSession"
+    | "changed"
+    | "noticesChanged"
+    | "revokeMember"
+    | "revokeSession"
+    | "revokeOrganization"
   >,
 ) {
   const router = express.Router();
@@ -199,6 +204,8 @@ export function identityRoutes(
           live.changed(org, req.params.id);
       }
       if (path === "/notices/:id/read") live.noticesChanged(session.user.id);
+      if (path === accessPath && typeof req.params.id === "string")
+        live.revokeOrganization(req.params.id);
       if (
         method === "delete" &&
         path === "/sessions/:id" &&
@@ -307,7 +314,12 @@ export function identityRoutes(
     const pagination = windowOf(req);
     const memberships = await tx.membership.findMany({
       ...pagination,
-      where: { ...pagination.where, userId: a.user.id, active: true },
+      where: {
+        ...pagination.where,
+        userId: a.user.id,
+        active: true,
+        organization: { access: "active" },
+      },
       select: {
         id: true,
         role: true,
@@ -322,7 +334,16 @@ export function identityRoutes(
       secondFactorVerified: a.secondFactorVerified,
       platform: !!a.user.privilege,
       optionalNotices: a.user.optionalNotices,
-      activeOrganizationId: a.activeOrganizationId,
+      activeOrganizationId:
+        a.activeOrganizationId &&
+        (
+          await tx.organization.findUnique({
+            where: { id: a.activeOrganizationId },
+            select: { access: true },
+          })
+        )?.access === "active"
+          ? a.activeOrganizationId
+          : null,
       nextMembership: paged(memberships).next,
       memberships: memberships.slice(0, 50).map((m) => ({
         ...m.organization,
@@ -469,6 +490,11 @@ export function identityRoutes(
     },
     "RepeatableRead",
   );
+  const accessPath = "/platform/organizations/:id/access";
+  route("post", accessPath, (tx, actor, req) => {
+    empty.parse(req.query);
+    return changeOrganizationAccess(tx, actor, req.params.id, req.body);
+  });
   const enterprisePath = "/platform/organizations/:id/enterprise";
   route("post", enterprisePath + "/limits", (tx, actor, req) => {
     empty.parse(req.query);
