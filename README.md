@@ -319,6 +319,18 @@ For Free, the command assigns the negotiated limits directly with the published 
 
 Apply `20261230000100_enterprise_limits` with `pnpm db:deploy` before updating the API and regenerate Prisma Client. The migration adds a nullable owner reference, index and triggers. Schedule for locks on Plan and Organization. Existing rows remain shared. Each private revision is immutable and linked to its workspace. On application rollback keep the schema and assigned revisions, pause operator changes and forward-fix the API before amending or ending private terms.
 
+#### Platform usage reports
+
+Open **Usage** with a verified Platform Admin account. Filter by organization and current plan. Choose the last 7, 30 or 90 UTC dates including today. Select a chart metric or open **Daily figures** to read the counts. Each attempt contributes one start, including retakes. Monitored starts include browser and webcam exams. Webcam counts attempts admitted with evidence enabled, including those with no image retained. An approved browser-only alternative counts as monitored. A start alone says nothing about conduct.
+
+**Current usage** covers every matching workspace, including suspended organizations. Roles count active memberships. Assessments, bank questions and cohorts exclude archived records. Live attempts have no finish time and a future deadline. Storage follows Billing and counts original asset bytes once, including the proctoring subset. The period changes the activity figures only. Plan filters use current effective terms, including Free after expiry. They do not reconstruct historical subscriptions.
+
+Expand an organization to inspect its six quotas or choose **View activity** for its own trend. A zero limit allows no further usage. Unlimited resources have no numerical cap. Use **Organization details** to review subscription history or access.
+
+`GET /api/v1/identity/platform/usage` accepts `q` (literal name fragment or exact organization UUID), `tier`, `days` (default 30), `sort` (starts by default, storage, learners or name) and `page` (20 organizations per page). Reads require current privileges and a verified second factor. The audit records the operator and a matched exact ID or a generic report target. Keep personal data out of URL filters.
+
+Apply `20261231000300_usage_start_index` via `pnpm db:deploy` outside an enclosing transaction. The concurrent index on exam start time needs no backfill. An earlier API can keep the index on rollback. If interrupted, check index validity before resolving the migration. Remove only a confirmed invalid index concurrently before retrying.
+
 #### Platform plan management
 
 A Platform Admin with a verified second factor can open **Plans**, select a shared tier and choose **Edit plan**. Review the affected workspaces, active exams and proposed changes, enter a reason and confirm the revision. Keep customer details and credentials out of the reason. Changes to available features and limits apply to new activity immediately. They preserve existing records, exams in progress and private Enterprise terms. Webcam evidence requires browser monitoring.

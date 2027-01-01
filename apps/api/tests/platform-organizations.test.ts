@@ -1,5 +1,7 @@
 import { createHash, randomUUID, randomInt } from "node:crypto";
 import { paymentDirectory } from "../src/billing/platform-payments.js";
+import { checkUsage } from "./platform-usage.js";
+import { platformUsage } from "../src/identity/platform-usage.js";
 import type { Actor, Tx } from "../src/identity/tenancy.js";
 import { expect, test } from "vitest";
 import { readEnvironment } from "../src/config.js";
@@ -295,6 +297,9 @@ test("operators can find organizations and inspect only effective terms and aggr
             organizationProfile(tx, actor, target);
           const denied = { code: "ACCESS_DENIED" };
           const protectedLists = async (code: string) => {
+            await expect(platformUsage(tx, actor, {})).rejects.toMatchObject({
+              code,
+            });
             await expect(
               subscriptionDirectory(tx, actor, {}),
             ).rejects.toMatchObject({ code });
@@ -388,10 +393,14 @@ test("operators can find organizations and inspect only effective terms and aggr
           expect(JSON.stringify([match, profile])).not.toMatch(
             /private note|@example|registrationKey|createdBy|contactEmail|membershipId|planId|priceId/,
           );
+          await checkUsage(tx, actor, org, membership.id, marker);
           await tx.organization.update({
             where: { id: org },
             data: { periodEnd: new Date(Date.now() - 1000) },
           });
+          expect(
+            (await platformUsage(tx, actor, { q: org, tier: "free" })).items[0],
+          ).toMatchObject({ tier: "free", starts: 4 });
           expect((await list({ q: org, state: "trial" })).total).toBe(0);
           expect(
             (await list({ q: org, tier: "free", state: "free" })).total,

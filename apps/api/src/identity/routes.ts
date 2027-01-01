@@ -14,6 +14,7 @@ import { enterpriseTerms } from "../billing/enterprise.js";
 import { subscriptionHistory } from "../billing/platform-subscriptions.js";
 import { paymentDirectory } from "../billing/platform-payments.js";
 import { readPlans, changePlan } from "../billing/catalog.js";
+import { platformUsage } from "./platform-usage.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
 import { includedCapabilities } from "./entitlements.js";
@@ -478,6 +479,12 @@ export function identityRoutes(
         .strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })
         .parse(req.body).token,
     ),
+  );
+  route(
+    "get",
+    "/platform/usage",
+    (tx, actor, req) => platformUsage(tx, actor, req.query),
+    "RepeatableRead",
   );
   route(
     "get",

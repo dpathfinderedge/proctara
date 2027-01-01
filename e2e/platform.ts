@@ -8,6 +8,7 @@ import {
 import {
   platformOrganization,
   platformPlans,
+  usageReport,
 } from "../packages/contracts/dist/index.js";
 import { readEnvironment } from "../apps/api/src/config";
 import { services } from "../apps/api/src/services";
@@ -25,6 +26,26 @@ async function captureDirectory(page: Page, info: TestInfo, name: string) {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
+      if (name === "usage") {
+        // After the immediate page-width check, also verify the chart reflows
+        // its own coordinate system before capturing axis labels.
+        await expect
+          .poll(() =>
+            page
+              .locator("svg.recharts-surface")
+              .first()
+              .evaluate((svg) => {
+                const width = svg.closest(
+                  ".recharts-responsive-container",
+                )?.clientWidth;
+                const plotted = Number(
+                  svg.getAttribute("viewBox")?.split(" ")[2],
+                );
+                return width && Math.abs(plotted - width) <= 1;
+              }),
+          )
+          .toBe(true);
+      }
       await page.screenshot({
         path: info.outputPath(
           "platform-" + name + "-" + theme + width + ".png",
@@ -34,6 +55,15 @@ async function captureDirectory(page: Page, info: TestInfo, name: string) {
     }
   }
   await page.setViewportSize({ width: 1366, height: 960 });
+}
+
+// A streamed navigation can briefly keep a hidden copy of the previous
+// content. Keep strict checks on every matching visible element.
+function visibleText(page: Page, text: string) {
+  return page
+    .getByRole("main")
+    .getByText(text, { exact: true })
+    .filter({ visible: true });
 }
 
 async function checkDirectory(
@@ -96,7 +126,7 @@ async function checkDirectory(
     page.getByRole("heading", { name: "Subscription history" }),
   ).toBeVisible();
   await expect(
-    page.getByText("No published Enterprise plan is available to assign."),
+    visibleText(page, "No published Enterprise plan is available to assign."),
   ).toBeVisible();
   await page
     .getByRole("link", { name: "Back to organization", exact: true })
@@ -171,10 +201,8 @@ async function checkAccessChanges(
     endpoint + "?access=suspended&q=" + id,
   );
   expect((await filtered.json()).data.total).toBe(1);
-  await page.getByText("Recent access changes", { exact: true }).click();
-  await expect(
-    page.getByText("Isolated workspace review", { exact: true }),
-  ).toBeVisible();
+  await visibleText(page, "Recent access changes").click();
+  await expect(visibleText(page, "Isolated workspace review")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 900 });
   await open("Reactivate organization");
   await capture("reactivate-dark390");
@@ -257,7 +285,7 @@ async function checkAgreement(page: Page, info: TestInfo, id: string) {
   await dialog.getByRole("checkbox").check();
   await submit.click();
   await expect(
-    page.getByText("No published Enterprise plan is available to assign."),
+    visibleText(page, "No published Enterprise plan is available to assign."),
   ).toBeVisible();
   await expect(edit).toHaveCount(0);
   await expect(records).toHaveCount(2);
@@ -267,6 +295,70 @@ async function checkAgreement(page: Page, info: TestInfo, id: string) {
   await expect(
     page.getByRole("heading", { name: "Usage and limits" }),
   ).toBeVisible();
+}
+
+async function checkUsage(page: Page, info: TestInfo, id: string) {
+  const path = "/api/v1/identity/platform/usage";
+  expect((await page.request.get(path + "?days=31")).status()).toBe(400);
+  const response = await page.request.get(path + "?days=7&q=" + id);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  const report = usageReport.parse((await response.json()).data);
+  expect(report.total).toBe(1);
+  expect(report.daily).toHaveLength(7);
+  expect(report.items[0]?.starts).toBeGreaterThan(0);
+  const nav = page.getByRole("navigation", { name: "Platform navigation" });
+  await nav.getByRole("link", { name: "Usage", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Usage", exact: true }),
+  ).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Organization" });
+  const apply = page.getByRole("button", { name: "Apply", exact: true });
+  await search.fill("No result for " + id);
+  await apply.click();
+  await expect(
+    page.getByRole("heading", { name: "No matching records" }),
+  ).toBeVisible();
+  await search.fill(id);
+  await page
+    .getByRole("combobox", { name: "Activity period" })
+    .selectOption("7");
+  await page
+    .getByRole("combobox", { name: "Sort organizations" })
+    .selectOption("storage");
+  await page
+    .getByRole("combobox", { name: "Current plan" })
+    .selectOption("free");
+  await apply.click();
+  const rows = page.getByRole("list", { name: "Organization usage" });
+  await expect(rows.getByRole("listitem")).toHaveCount(1);
+  await expect(rows).toContainText("North Training");
+  const metric = page.getByRole("button", { name: /^Monitored/ });
+  await expect(page.locator(".recharts-surface").first()).toBeVisible();
+  await metric.focus();
+  await page.keyboard.press("Enter");
+  await expect(metric).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /^All starts/ }).click();
+  await visibleText(page, "Daily figures").click();
+  await expect(
+    page
+      .getByRole("table", { name: "Daily exam starts by UTC date" })
+      .getByRole("row"),
+  ).toHaveCount(8);
+  const summary = rows.locator("summary");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    rows.getByRole("heading", { name: "Usage and limits" }),
+  ).toBeVisible();
+  await expect(rows.getByText(/^Proctoring storage/)).toBeVisible();
+  await captureDirectory(page, info, "usage");
+  await rows.getByRole("link", { name: /View activity/ }).click();
+  await expect(page).toHaveURL(/\/platform\/usage\?q=[a-f0-9-]+&days=7$/);
+  await expect(search).toHaveValue(id);
+  await expect(
+    page.getByRole("combobox", { name: "Activity period" }),
+  ).toHaveValue("7");
 }
 
 async function checkCatalog(page: Page, info: TestInfo) {
@@ -417,7 +509,7 @@ async function checkBillingLists(
   await captureDirectory(page, info, "payments");
   await page.getByRole("link", { name: "Test checkouts", exact: true }).click();
   await expect(
-    page.getByText("No matching records", { exact: true }),
+    page.getByRole("heading", { name: "No matching records", exact: true }),
   ).toBeVisible();
   await lookup.fill(reference);
   await page
@@ -467,6 +559,7 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
     });
     const denied = async () => {
       for (const path of [
+        "/usage",
         "/plans",
         "/subscriptions",
         "/payments",
@@ -573,6 +666,7 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       });
       await checkBillingLists(page, info, org.id, receiptId, reference);
       await checkCatalog(page, info);
+      await checkUsage(page, info, org.id);
       // Seed a private agreement without publishing the shared Enterprise proposal.
       const plan = await db.plan.create({
         data: {
