@@ -4,6 +4,7 @@ import {
   Building2,
   ChartColumn,
   LayoutDashboard,
+  LifeBuoy,
   Layers3,
   ReceiptText,
   SlidersHorizontal,
@@ -23,6 +24,7 @@ export function PlatformNav() {
         { segment: "plans", label: "Plans", Icon: SlidersHorizontal },
         { segment: "payments", label: "Payments", Icon: ReceiptText },
         { segment: "usage", label: "Usage", Icon: ChartColumn },
+        { segment: "support", label: "Support", Icon: LifeBuoy },
       ].map(({ segment, label, Icon }) => (
         <a
           key={label}

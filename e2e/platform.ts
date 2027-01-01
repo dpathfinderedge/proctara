@@ -8,6 +8,7 @@ import {
 import {
   platformOrganization,
   platformPlans,
+  supportOverview,
   usageReport,
 } from "../packages/contracts/dist/index.js";
 import { readEnvironment } from "../apps/api/src/config";
@@ -530,6 +531,93 @@ async function checkBillingLists(
   await captureDirectory(page, info, "invoice-list");
 }
 
+function requestLookup(
+  page: Page,
+  path: string,
+  reference: string,
+  origin = new URL(page.url()).origin,
+) {
+  return page.request.post(path + "/lookups", {
+    headers: { Origin: origin },
+    data: { kind: "attempt", reference },
+  });
+}
+
+async function checkSupport(
+  page: Page,
+  info: TestInfo,
+  id: string,
+  receipt: string,
+  attempt: string,
+) {
+  const path = "/api/v1/identity/platform/organizations/" + id + "/support";
+  const response = await page.request.get(path);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  const overview = supportOverview.parse((await response.json()).data);
+  expect(overview.id).toBe(id);
+  expect(overview.settled).toBeGreaterThan(0);
+  expect(overview.sandbox?.invoiceReviews).toBeGreaterThan(0);
+  expect((await page.request.get(path + "?extra=1")).status()).toBe(400);
+  expect(
+    (
+      await requestLookup(page, path, attempt, "https://example.invalid")
+    ).status(),
+  ).toBe(403);
+  expect((await requestLookup(page, path, "incomplete")).status()).toBe(400);
+  const nav = page.getByRole("navigation", { name: "Platform navigation" });
+  await nav.getByRole("link", { name: "Support", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "Organization" });
+  await expect(
+    page.getByRole("heading", { name: "Support", exact: true }),
+  ).toBeVisible();
+  await search.fill(id);
+  await page.getByRole("button", { name: "Find organization" }).click();
+  await expect(page).toHaveURL(new RegExp("support\\?q=" + id));
+  const results = page.getByRole("list", { name: "Support organizations" });
+  await expect(results.getByRole("listitem")).toHaveCount(1);
+  const link = results.getByRole("link").filter({ hasText: id });
+  await link.focus();
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Exam processing" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Test billing" }),
+  ).toBeVisible();
+  await page.waitForLoadState("load");
+  const form = page.getByRole("form", { name: "Record lookup" });
+  const input = form.getByRole("textbox", { name: "Record ID" });
+  const kind = form.getByRole("combobox", { name: "Record type" });
+  const submit = form.getByRole("button", { name: "Check record" });
+  await input.fill("incomplete");
+  await input.press("Enter");
+  await expect(form.getByRole("alert")).toContainText("Enter the full ID");
+  await input.fill(attempt);
+  await submit.click();
+  const finalized = page.getByRole("heading", { name: "Exam finalized" });
+  await expect(finalized).toBeVisible();
+  expect(page.url()).not.toContain(attempt);
+  await kind.selectOption("export");
+  await expect(finalized).toHaveCount(0);
+  await input.fill(randomUUID());
+  await submit.click();
+  await expect(
+    page.getByRole("heading", { name: "No matching record", exact: true }),
+  ).toBeVisible();
+  await kind.selectOption("receipt");
+  await input.fill(receipt);
+  await submit.click();
+  await expect(
+    page.getByRole("heading", { name: "Settled payment", exact: true }),
+  ).toBeVisible();
+  expect(page.url()).not.toContain(receipt);
+  await captureDirectory(page, info, "support");
+  await page.getByRole("link", { name: "Back to support" }).click();
+  await expect(search).toHaveValue(id);
+}
+
 export async function checkPlatform(page: Page, info: TestInfo, email: string) {
   const env = readEnvironment();
   const url = new URL(env.DATABASE_URL);
@@ -558,6 +646,11 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       select: { id: true },
     });
     const denied = async () => {
+      const support = directory + "/" + org.id + "/support";
+      expect((await page.request.get(support)).status()).toBe(403);
+      expect((await requestLookup(page, support, randomUUID())).status()).toBe(
+        403,
+      );
       for (const path of [
         "/usage",
         "/plans",
@@ -667,6 +760,11 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       await checkBillingLists(page, info, org.id, receiptId, reference);
       await checkCatalog(page, info);
       await checkUsage(page, info, org.id);
+      const attempt = await db.examAttempt.findFirstOrThrow({
+        where: { organizationId: org.id, finishedAt: { not: null } },
+        select: { id: true },
+      });
+      await checkSupport(page, info, org.id, receiptId, attempt.id);
       // Seed a private agreement without publishing the shared Enterprise proposal.
       const plan = await db.plan.create({
         data: {
