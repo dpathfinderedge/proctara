@@ -6,6 +6,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import {
+  platformAuditLog,
   platformOrganization,
   platformPlans,
   supportOverview,
@@ -618,6 +619,97 @@ async function checkSupport(
   await expect(search).toHaveValue(id);
 }
 
+async function checkAudit(
+  page: Page,
+  info: TestInfo,
+  id: string,
+  receipt: string,
+) {
+  const path = "/api/v1/identity/platform/audit";
+  for (const invalid of [
+    "activity=session.revoked",
+    "from=2025-01-02&to=2025-01-01",
+    "raw=true",
+    "before=bad",
+  ]) {
+    expect((await page.request.get(path + "?" + invalid)).status()).toBe(400);
+  }
+  const response = await page.request.get(path + "?activity=support&q=" + id);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  const body = await response.json();
+  const log = platformAuditLog.parse(body.data);
+  expect(
+    log.items.some((e) => e.action === "platform.support.receipt.matched"),
+  ).toBe(true);
+  expect(
+    log.items.some((e) => e.action === "platform.support.export.missing"),
+  ).toBe(true);
+  expect(log.items.every((e) => e.organization?.id === id)).toBe(true);
+  expect(JSON.stringify(body)).not.toContain(receipt);
+  const nav = page.getByRole("navigation", { name: "Platform navigation" });
+  await nav.getByRole("link", { name: "Audit logs", exact: true }).click();
+  const events = page.getByRole("list", { name: "Platform audit events" });
+  await expect(events.getByRole("listitem")).toHaveCount(20);
+  await page.getByRole("link", { name: "Older events" }).click();
+  await expect(page).toHaveURL(/before=/);
+  await page.getByRole("link", { name: "Latest events" }).click();
+  await expect(
+    page.getByRole("link", { name: "Refresh", exact: true }),
+  ).toBeVisible();
+  const activity = page.getByRole("combobox", {
+    name: "Activity",
+    exact: true,
+  });
+  const search = page.getByRole("searchbox", { name: "Organization" });
+  const apply = page.getByRole("button", { name: "Apply filters" });
+  const from = page.getByLabel("From (UTC)");
+  const to = page.getByLabel("To (UTC)");
+  await from.fill("2025-05-02");
+  await to.fill("2025-05-01");
+  await expect(to).toHaveAttribute("min", "2025-05-02");
+  await apply.click();
+  await expect(to).toBeFocused();
+  await from.fill("");
+  await to.fill("");
+  await search.fill(randomUUID());
+  await apply.click();
+  await expect(
+    page.getByRole("heading", { name: "No matching events" }),
+  ).toBeVisible();
+  await search.fill(id);
+  await activity.selectOption("support");
+  await apply.click();
+  await expect(page).toHaveURL(/activity=support/);
+  const found = events
+    .locator("details")
+    .filter({ hasText: "Payment receipt found" });
+  const summary = found.locator("summary");
+  await summary.focus();
+  await expect(summary).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    found.getByText("platform.support.receipt.matched", { exact: true }),
+  ).toBeVisible();
+  await expect(events).not.toContainText(receipt);
+  await captureDirectory(page, info, "audit");
+  await found.getByRole("link", { name: "Filter by this operator" }).click();
+  await expect(page).toHaveURL(/operator=/);
+  await expect(search).toHaveValue(id);
+  await expect(activity).toHaveValue("support");
+  await page.getByRole("link", { name: /Remove operator filter/ }).click();
+  await expect(page).not.toHaveURL(/operator=/);
+  await activity.selectOption("security");
+  await apply.click();
+  await expect(
+    events.getByText("Organization reactivated", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    events.getByText("Organization suspended", { exact: true }),
+  ).toBeVisible();
+  await expect(events).not.toContainText("Isolated workspace review");
+}
+
 export async function checkPlatform(page: Page, info: TestInfo, email: string) {
   const env = readEnvironment();
   const url = new URL(env.DATABASE_URL);
@@ -652,6 +744,7 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
         403,
       );
       for (const path of [
+        "/audit",
         "/usage",
         "/plans",
         "/subscriptions",
@@ -765,6 +858,7 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
         select: { id: true },
       });
       await checkSupport(page, info, org.id, receiptId, attempt.id);
+      await checkAudit(page, info, org.id, receiptId);
       // Seed a private agreement without publishing the shared Enterprise proposal.
       const plan = await db.plan.create({
         data: {

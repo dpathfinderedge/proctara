@@ -319,6 +319,16 @@ For Free, the command assigns the negotiated limits directly with the published 
 
 Apply `20261230000100_enterprise_limits` with `pnpm db:deploy` before updating the API and regenerate Prisma Client. The migration adds a nullable owner reference, index and triggers. Schedule for locks on Plan and Organization. Existing rows remain shared. Each private revision is immutable and linked to its workspace. On application rollback keep the schema and assigned revisions, pause operator changes and forward-fix the API before amending or ending private terms.
 
+#### Platform audit logs
+
+Go to `/platform/audit` or choose **Platform audit logs** from an organization profile. Filter by organization name or ID, activity group or action, and inclusive UTC days. Expand an event for its full ID and operator ID, then choose **Filter by this operator** to narrow the current results. The list shows recorded actions and lookup outcomes. It cannot report attempts that never committed an audit event.
+
+`GET /api/v1/identity/platform/audit` requires a verified platform operator with two-factor authentication. It accepts `q`, `activity`, `operator`, `from`, `to` and `before`. Use the response's `next` ID as `before` with the same filters for up to 20 older events. Entries sort by timestamp and ID descending. New visits create a separate audit event after the read. Search terms stay out of that event.
+
+The allowlist includes bootstrap, suspensions and reactivations, catalog changes, Enterprise reviews and overrides, support outcomes and administrative reads. Only the specific Enterprise actions can come from organization-scoped history. Names shown reflect current organization names. Operator identifiers, approved plan or payment list labels and revision numbers provide context without exposing personal contact details, raw targets, session identifiers, reasons or exam content.
+
+Migration `20270101000100_platform_audit_index` builds the action, timestamp and ID index concurrently. Keep it outside a transaction. It adds no columns and requires no backfill. An application rollback can leave the index in place. If the build is interrupted, inspect the index validity and migration status before arranging a repair.
+
 #### Platform support
 
 Open `/platform/support`, find the reporting organization by name or ID and select **Investigate**. You can also start from an organization profile. Use the record form for individual IDs. The directory search goes into the URL.

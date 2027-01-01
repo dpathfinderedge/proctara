@@ -2,6 +2,8 @@ import { createHash, randomUUID, randomInt } from "node:crypto";
 import { paymentDirectory } from "../src/billing/platform-payments.js";
 import { checkUsage } from "./platform-usage.js";
 import { checkSupport } from "./platform-support.js";
+import { checkPlatformAudit } from "./platform-audit.js";
+import { readPlatformAudit } from "../src/identity/platform-audit.js";
 import { investigate, lookupRecord } from "../src/identity/platform-support.js";
 import { platformUsage } from "../src/identity/platform-usage.js";
 import type { Actor, Tx } from "../src/identity/tenancy.js";
@@ -200,6 +202,7 @@ async function checkBillingViews(
   ).toEqual([]);
   expect((await payments({ q: reference })).total).toBe(0);
   await checkSupport(tx, actor, org, record.receiptId);
+  await checkPlatformAudit(tx, actor, org, marker);
   const payload = JSON.stringify([tests, invoices, current, first]);
   expect(payload).not.toMatch(
     /private-|membershipId|sessionId|binding|invoiceCode|customerId|@example|contactEmail|sealedCode|requestKey|priceId/,
@@ -300,6 +303,9 @@ test("operators can find organizations and inspect only effective terms and aggr
             organizationProfile(tx, actor, target);
           const denied = { code: "ACCESS_DENIED" };
           const protectedLists = async (code: string) => {
+            await expect(
+              readPlatformAudit(tx, actor, {}),
+            ).rejects.toMatchObject({ code });
             await expect(
               investigate(tx, actor, org, "test"),
             ).rejects.toMatchObject({ code });

@@ -666,6 +666,7 @@ model AuditEvent {
   targetId String
   createdAt DateTime @default(now())
   @@index([organizationId, createdAt])
+  @@index([action, createdAt, id])
 }
 
 model Notice {
