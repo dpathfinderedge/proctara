@@ -319,6 +319,15 @@ For Free, the command assigns the negotiated limits directly with the published 
 
 Apply `20261230000100_enterprise_limits` with `pnpm db:deploy` before updating the API and regenerate Prisma Client. The migration adds a nullable owner reference, index and triggers. Schedule for locks on Plan and Organization. Existing rows remain shared. Each private revision is immutable and linked to its workspace. On application rollback keep the schema and assigned revisions, pause operator changes and forward-fix the API before amending or ending private terms.
 
+#### Platform support
+
+Open `/platform/support`, find the reporting organization by name or ID and select **Investigate**. You can also start from an organization profile. Use the record form for individual IDs. The directory search goes into the URL.
+
+- `GET /api/v1/identity/platform/organizations/:id/support` reads one consistent snapshot of workspace access, pending invitations, exam processing, report exports, subscription expiry, notice batches and settled payments. Due work can include work already claimed by a worker. Refresh to check progress. A queued receipt does not establish delivery. Only development and test include sandbox reconciliation counts and the earliest scheduled check.
+- `POST /api/v1/identity/platform/organizations/:id/support/lookups` accepts `kind` (`attempt`, `export` or `receipt`) and `reference` (the complete UUID) in the body. It returns processing status and relevant timestamps. A missing ID, a record from another organization and an expired export all return the same empty result.
+
+Both routes require an active platform operator with verified two-factor access and return non-cacheable responses. Every successful read records the operator, workspace and action, including the lookup type and whether a record matched. Submitted record references stay out of the URL and audit trail. Support does not expose learner identities, answers, grades, evidence, download links or provider credentials. It cannot impersonate a member, retry work, contact a payment provider or edit a workspace.
+
 #### Platform usage reports
 
 Open **Usage** with a verified Platform Admin account. Filter by organization and current plan. Choose the last 7, 30 or 90 UTC dates including today. Select a chart metric or open **Daily figures** to read the counts. Each attempt contributes one start, including retakes. Monitored starts include browser and webcam exams. Webcam counts attempts admitted with evidence enabled, including those with no image retained. An approved browser-only alternative counts as monitored. A start alone says nothing about conduct.

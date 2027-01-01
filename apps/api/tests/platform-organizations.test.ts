@@ -1,6 +1,8 @@
 import { createHash, randomUUID, randomInt } from "node:crypto";
 import { paymentDirectory } from "../src/billing/platform-payments.js";
 import { checkUsage } from "./platform-usage.js";
+import { checkSupport } from "./platform-support.js";
+import { investigate, lookupRecord } from "../src/identity/platform-support.js";
 import { platformUsage } from "../src/identity/platform-usage.js";
 import type { Actor, Tx } from "../src/identity/tenancy.js";
 import { expect, test } from "vitest";
@@ -197,6 +199,7 @@ async function checkBillingViews(
     (await payments({ source: "invoices", q: randomUUID() })).items,
   ).toEqual([]);
   expect((await payments({ q: reference })).total).toBe(0);
+  await checkSupport(tx, actor, org, record.receiptId);
   const payload = JSON.stringify([tests, invoices, current, first]);
   expect(payload).not.toMatch(
     /private-|membershipId|sessionId|binding|invoiceCode|customerId|@example|contactEmail|sealedCode|requestKey|priceId/,
@@ -297,6 +300,12 @@ test("operators can find organizations and inspect only effective terms and aggr
             organizationProfile(tx, actor, target);
           const denied = { code: "ACCESS_DENIED" };
           const protectedLists = async (code: string) => {
+            await expect(
+              investigate(tx, actor, org, "test"),
+            ).rejects.toMatchObject({ code });
+            await expect(
+              lookupRecord(tx, actor, org, {}),
+            ).rejects.toMatchObject({ code });
             await expect(platformUsage(tx, actor, {})).rejects.toMatchObject({
               code,
             });
@@ -402,6 +411,12 @@ test("operators can find organizations and inspect only effective terms and aggr
             (await platformUsage(tx, actor, { q: org, tier: "free" })).items[0],
           ).toMatchObject({ tier: "free", starts: 4 });
           expect((await list({ q: org, state: "trial" })).total).toBe(0);
+          expect(await investigate(tx, actor, org, "test")).toMatchObject({
+            tier: "free",
+            state: "free",
+            periodEnd: null,
+            expiryDueSince: expect.any(String),
+          });
           expect(
             (await list({ q: org, tier: "free", state: "free" })).total,
           ).toBe(1);

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { exportStatus } from "./exports.js";
 import { checkoutStatus, renewalStatus, testInvoice } from "./checkouts.js";
 import {
   billingOverview,
@@ -229,4 +230,65 @@ export const usageReport = z.strictObject({
         .extend(activity.shape),
     )
     .max(directoryPageSize),
+});
+
+const supportCount = z.int().nonnegative();
+const optionalDate = z.iso.datetime().nullable();
+export const supportOverview = summary
+  .pick({ id: true, name: true, access: true, tier: true, state: true })
+  .extend({
+    asOf: z.iso.datetime(),
+    periodEnd: optionalDate,
+    expiryDueSince: optionalDate,
+    invitations: supportCount,
+    live: supportCount,
+    finalizationDue: supportCount,
+    oldestDeadline: optionalDate,
+    gradingDue: supportCount,
+    receiptsDue: supportCount,
+    messagesDue: supportCount,
+    exportsPending: supportCount,
+    exportsFailed: supportCount,
+    noticeBatchesDue: supportCount,
+    settled: supportCount,
+    latestPayment: optionalDate,
+    sandbox: z
+      .strictObject({
+        checkoutReviews: supportCount,
+        renewalReviews: supportCount,
+        invoiceReviews: supportCount,
+        nextCheck: optionalDate,
+      })
+      .nullable(),
+  });
+export const supportLookup = z.strictObject({
+  kind: z.enum(["attempt", "export", "receipt"]),
+  reference: z.uuid("Enter the full ID, including the hyphens."),
+});
+export const supportResult = z.strictObject({
+  asOf: z.iso.datetime(),
+  record: z
+    .discriminatedUnion("kind", [
+      z.strictObject({
+        kind: z.literal("attempt"),
+        state: z.enum(["live", "due", "submitted"]),
+        startedAt: z.iso.datetime(),
+        deadline: z.iso.datetime(),
+        finishedAt: optionalDate,
+        receiptDueAt: optionalDate,
+      }),
+      exportStatus
+        .pick({ state: true, createdAt: true, expiresAt: true, issue: true })
+        .extend({
+          kind: z.literal("export"),
+          attempts: supportCount,
+          retryAt: optionalDate,
+        }),
+      paymentSummary
+        .pick({ paidAt: true, periodStart: true, periodEnd: true })
+        .extend({
+          kind: z.literal("receipt"),
+        }),
+    ])
+    .nullable(),
 });

@@ -15,6 +15,7 @@ import { subscriptionHistory } from "../billing/platform-subscriptions.js";
 import { paymentDirectory } from "../billing/platform-payments.js";
 import { readPlans, changePlan } from "../billing/catalog.js";
 import { platformUsage } from "./platform-usage.js";
+import { investigate, lookupRecord } from "./platform-support.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
 import { includedCapabilities } from "./entitlements.js";
@@ -520,6 +521,25 @@ export function identityRoutes(
     (tx, actor, req) => {
       empty.parse(req.query);
       return organizationProfile(tx, actor, req.params.id);
+    },
+    "RepeatableRead",
+  );
+  const supportPath = "/platform/organizations/:id/support";
+  route(
+    "get",
+    supportPath,
+    (tx, actor, req) => {
+      empty.parse(req.query);
+      return investigate(tx, actor, req.params.id, env.APP_ENV);
+    },
+    "RepeatableRead",
+  );
+  route(
+    "post",
+    supportPath + "/lookups",
+    (tx, actor, req) => {
+      empty.parse(req.query);
+      return lookupRecord(tx, actor, req.params.id, req.body);
     },
     "RepeatableRead",
   );
