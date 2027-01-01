@@ -663,8 +663,14 @@ async function checkAudit(
   });
   const search = page.getByRole("searchbox", { name: "Organization" });
   const apply = page.getByRole("button", { name: "Apply filters" });
-  const from = page.getByLabel("From (UTC)");
-  const to = page.getByLabel("To (UTC)");
+  // Streamed navigation may retain the hidden form from the preceding page.
+  const form = page.getByRole("search");
+  const from = form
+    .getByLabel("From (UTC)", { exact: true })
+    .filter({ visible: true });
+  const to = form
+    .getByLabel("To (UTC)", { exact: true })
+    .filter({ visible: true });
   await from.fill("2025-05-02");
   await to.fill("2025-05-01");
   await expect(to).toHaveAttribute("min", "2025-05-02");
