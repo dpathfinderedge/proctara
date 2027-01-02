@@ -17,7 +17,7 @@ export function PlatformNav() {
   return (
     <nav
       aria-label="Platform navigation"
-      className="mx-auto grid max-w-6xl grid-cols-2 gap-x-4 px-4 sm:flex sm:flex-wrap sm:gap-x-6 sm:px-8"
+      className="mx-auto grid max-w-6xl grid-cols-2 gap-x-4 px-4 sm:grid-cols-3 sm:px-8 xl:flex xl:flex-wrap xl:justify-between xl:gap-x-1"
     >
       {[
         { segment: null, label: "Overview", Icon: LayoutDashboard },

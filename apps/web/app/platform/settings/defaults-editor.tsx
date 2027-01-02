@@ -261,12 +261,18 @@ export function DefaultsEditor({ initial }: { initial: Settings }) {
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="ghost"
+                  className="disabled:text-muted-foreground disabled:opacity-100"
                   disabled={!isDirty}
                   onClick={() => reset(values(current))}
                 >
                   Discard
                 </Button>
-                <Button variant="primary" type="submit" disabled={!isDirty}>
+                <Button
+                  variant="primary"
+                  type="submit"
+                  disabled={!isDirty}
+                  className="disabled:bg-background disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none disabled:ring-1 disabled:ring-border"
+                >
                   Review changes
                 </Button>
               </div>
