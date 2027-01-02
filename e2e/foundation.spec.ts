@@ -108,19 +108,17 @@ test("public assessment, plans and private demo routing", async ({
       button.scrollIntoView({ block: "center", behavior: "instant" }),
     );
     await expect(send).toBeInViewport({ ratio: 0.99 });
-    await expect
-      .poll(() =>
-        send.evaluate((button) => {
-          const rect = button.getBoundingClientRect();
-          const target = document.elementFromPoint(
-            rect.x + rect.width / 2,
-            rect.y + rect.height / 2,
-          );
-          return button.contains(target) ? "button" : target?.tagName;
-        }),
-      )
-      .toBe("button");
-    await send.tap();
+    // On long emulated mobile pages the protocol's content quad can differ
+    // from the viewport hit test. Tap the verified on-screen center.
+    const point = await send.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const x = rect.x + rect.width / 2;
+      const y = rect.y + rect.height / 2;
+      if (!button.contains(document.elementFromPoint(x, y)))
+        throw Error("Inquiry button is obscured");
+      return { x, y };
+    });
+    await page.touchscreen.tap(point.x, point.y);
   }
   await sendInquiry();
   await expect(form.getByText("Enter a valid work email.")).toBeVisible();
