@@ -99,27 +99,19 @@ test("public assessment, plans and private demo routing", async ({
   expect(await submit({ ...data, to: email })).toBe(400);
   expect(await submit({ ...data, email: "bad" })).toBe(400);
   await page.getByRole("link", { name: "Request a demo" }).click();
-  await expect(page).toHaveURL(/#contact$/);
+  await expect(page).toHaveURL(/\/contact$/);
+  await expect(page.getByLabel("Appearance")).toBeEnabled();
+  await expect(
+    page.getByRole("heading", { name: "Talk to Proctara" }),
+  ).toBeVisible();
   const form = page.getByRole("form", { name: "Contact Proctara" });
   const send = form.getByRole("button", { name: "Send inquiry" });
-  async function sendInquiry() {
-    if (info.project.name !== "mobile") return send.click();
-    await send.evaluate((button) =>
-      button.scrollIntoView({ block: "center", behavior: "instant" }),
-    );
-    await expect(send).toBeInViewport({ ratio: 0.99 });
-    // On long emulated mobile pages the protocol's content quad can differ
-    // from the viewport hit test. Tap the verified on-screen center.
-    const point = await send.evaluate((button) => {
-      const rect = button.getBoundingClientRect();
-      const x = rect.x + rect.width / 2;
-      const y = rect.y + rect.height / 2;
-      if (!button.contains(document.elementFromPoint(x, y)))
-        throw Error("Inquiry button is obscured");
-      return { x, y };
-    });
-    await page.touchscreen.tap(point.x, point.y);
-  }
+  const sendInquiry = () =>
+    info.project.name === "mobile" ? send.tap() : send.click();
+  await page.screenshot({
+    path: info.outputPath("contact.png"),
+    fullPage: true,
+  });
   await sendInquiry();
   await expect(form.getByText("Enter a valid work email.")).toBeVisible();
   await form.getByLabel("Work email").fill(email);

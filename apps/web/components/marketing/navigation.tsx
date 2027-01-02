@@ -10,7 +10,7 @@ const links = [
   ["How it works", "workflow"],
   ["Security", "security"],
   ["Pricing", "pricing"],
-  ["Contact", "contact"],
+  ["Contact", "/contact"],
 ] as const;
 export function Navigation() {
   const [open, setOpen] = useState(false);
@@ -64,7 +64,7 @@ export function Navigation() {
           {links.map(([label, id]) => (
             <a
               key={id}
-              href={"/#" + id}
+              href={id.startsWith("/") ? id : "/#" + id}
               className="inline-flex min-h-11 items-center text-muted-foreground hover:text-primary"
               onClick={() => setOpen(false)}
             >
@@ -92,7 +92,7 @@ export function Footer() {
           className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground [&_a]:inline-flex [&_a]:min-h-10 [&_a]:items-center [&_a:hover]:text-primary"
         >
           {links.map(([label, id]) => (
-            <a key={id} href={"/#" + id}>
+            <a key={id} href={id.startsWith("/") ? id : "/#" + id}>
               {label}
             </a>
           ))}

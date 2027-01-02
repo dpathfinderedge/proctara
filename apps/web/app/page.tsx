@@ -93,7 +93,7 @@ export default function Home() {
                   Get started free <ArrowRight aria-hidden size={17} />
                 </a>
                 <a
-                  href="#contact"
+                  href="/contact"
                   className={buttonStyles("secondary") + " min-h-12 px-5"}
                 >
                   Request a demo
