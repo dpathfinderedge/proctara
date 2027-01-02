@@ -354,6 +354,14 @@ model OrganizationAccessChange {
   @@id([organizationId,revision])
 }
 
+model PlatformDefaults {
+  revision Int @id
+  defaultDurationMinutes Int
+  defaultAttempts Int
+  defaultShuffle Boolean
+  createdAt DateTime @default(now())
+}
+
 model Organization {
   id String @id @default(uuid())
   access OrganizationAccess @default(active)

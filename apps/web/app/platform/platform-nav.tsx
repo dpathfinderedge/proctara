@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   LifeBuoy,
   ScrollText,
+  Settings,
   Layers3,
   ReceiptText,
   SlidersHorizontal,
@@ -16,7 +17,7 @@ export function PlatformNav() {
   return (
     <nav
       aria-label="Platform navigation"
-      className="mx-auto grid max-w-6xl grid-cols-2 gap-x-4 px-4 sm:flex sm:flex-wrap sm:gap-x-6 sm:px-8"
+      className="mx-auto grid max-w-6xl grid-cols-2 gap-x-4 px-4 sm:grid-cols-3 sm:px-8 xl:flex xl:flex-wrap xl:justify-between xl:gap-x-1"
     >
       {[
         { segment: null, label: "Overview", Icon: LayoutDashboard },
@@ -27,6 +28,7 @@ export function PlatformNav() {
         { segment: "usage", label: "Usage", Icon: ChartColumn },
         { segment: "support", label: "Support", Icon: LifeBuoy },
         { segment: "audit", label: "Audit logs", Icon: ScrollText },
+        { segment: "settings", label: "Platform settings", Icon: Settings },
       ].map(({ segment, label, Icon }) => (
         <a
           key={label}

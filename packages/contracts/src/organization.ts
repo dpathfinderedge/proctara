@@ -63,6 +63,27 @@ export const organizationSettings = z.strictObject({
   defaultReleasePolicy: z.enum(["manual", "immediate", "scheduled"]),
   cohortNotices: z.boolean(),
 });
+export const workspaceDefaults = organizationSettings
+  .pick({ defaultShuffle: true })
+  .extend({
+    defaultDurationMinutes: z.int().min(1).max(1440),
+    defaultAttempts: z.int().min(1).max(20),
+  });
+const revisionNumber = z.int32().positive();
+const defaultsSnapshot = workspaceDefaults.extend({
+  revision: revisionNumber,
+  createdAt: z.iso.datetime(),
+});
+export const platformSettings = z.strictObject({
+  current: defaultsSnapshot,
+  previous: z.array(defaultsSnapshot).max(4),
+});
+export const defaultsDecision = z.strictObject({
+  revision: revisionNumber,
+  defaults: workspaceDefaults,
+  confirm: z.literal(true),
+});
+
 export const auditQuery = listQuery
   .extend({
     action: z.string().max(100).optional(),

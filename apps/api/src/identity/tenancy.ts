@@ -106,8 +106,17 @@ export async function provision(
     },
   });
   if (!org) {
+    const defaults = await tx.platformDefaults.findFirstOrThrow({
+      orderBy: { revision: "desc" },
+      select: {
+        defaultDurationMinutes: true,
+        defaultAttempts: true,
+        defaultShuffle: true,
+      },
+    });
     org = await tx.organization.create({
       data: {
+        ...defaults,
         name,
         registrationKey,
         createdBy: actor.user.id,

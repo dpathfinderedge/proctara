@@ -23,6 +23,7 @@ type Action = Entry["action"];
 export const path = "/platform/audit";
 export const areas = {
   security: "Security",
+  settings: "Settings",
   billing: "Billing",
   support: "Support",
   access: "Read access",
@@ -53,9 +54,12 @@ export const actions: Record<Action, string> = {
   "platform.plans.viewed": "Plan details viewed",
   "platform.usage.viewed": "Usage report viewed",
   "platform.audit.viewed": "Audit logs viewed",
+  "platform.settings.viewed": "Platform settings viewed",
+  "platform.settings.updated": "Workspace defaults changed",
 };
 const icons = {
   security: ShieldCheck,
+  settings: ShieldCheck,
   billing: Banknote,
   support: LifeBuoy,
   access: Eye,
@@ -81,6 +85,8 @@ function target(entry: Entry) {
   if (entry.source) return sources[entry.source];
   if (entry.targetOperator)
     return "Operator " + entry.targetOperator.slice(0, 8);
+  if (entry.action.startsWith("platform.settings."))
+    return "Defaults revision " + entry.revision;
   if (entry.revision) return "Plan revision " + entry.revision;
   return "Platform";
 }
@@ -118,7 +124,14 @@ function References({ entry, filters }: { entry: Entry; filters: Filters }) {
         )}
         {revision && (
           <div>
-            <dt>{organization ? "Subscription" : "Plan"} revision</dt>
+            <dt>
+              {organization
+                ? "Subscription"
+                : entry.action.startsWith("platform.settings.")
+                  ? "Defaults"
+                  : "Plan"}{" "}
+              revision
+            </dt>
             <dd>{revision}</dd>
           </div>
         )}

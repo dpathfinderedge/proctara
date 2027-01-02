@@ -319,6 +319,14 @@ For Free, the command assigns the negotiated limits directly with the published 
 
 Apply `20261230000100_enterprise_limits` with `pnpm db:deploy` before updating the API and regenerate Prisma Client. The migration adds a nullable owner reference, index and triggers. Schedule for locks on Plan and Organization. Existing rows remain shared. Each private revision is immutable and linked to its workspace. On application rollback keep the schema and assigned revisions, pause operator changes and forward-fix the API before amending or ending private terms.
 
+#### Platform settings
+
+At `/platform/settings`, verified platform operators can change the initial exam duration (1–1,440 minutes), attempts per learner (1–20) and question and option shuffling for newly registered organizations. The first revision matches the previous behavior of 60 minutes, one attempt and shuffling off. Existing organizations keep their settings, including when a registration is retried. Organization admins can change their own defaults later.
+
+`GET /api/v1/identity/platform/settings` returns the current revision and up to four previous revisions. Review the changes and confirm with `POST /api/v1/identity/platform/settings/revisions` using the reviewed `revision`, a strict `defaults` object and `confirm: true`. A stale or unchanged submission returns 409. Reload and review the current revision before trying again. Reads and successful changes are logged with their revision. The settings screen cannot change billing, credentials, access controls or release policy.
+
+Apply `20270102000100_platform_defaults` before deploying the API. It creates and seeds a new revision table without rewriting tenant records. Keep the table on rollback. Older API versions use their built-in defaults for new registrations, so pause registrations if those differ during rollback.
+
 #### Platform audit logs
 
 Go to `/platform/audit` or choose **Platform audit logs** from an organization profile. Filter by organization name or ID, activity group or action, and inclusive UTC days. Expand an event for its full ID and operator ID, then choose **Filter by this operator** to narrow the current results. The list shows recorded actions and lookup outcomes. It cannot report attempts that never committed an audit event.
