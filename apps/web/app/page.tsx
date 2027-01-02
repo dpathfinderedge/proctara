@@ -1,9 +1,22 @@
-import { ArrowRight, Users, ShieldCheck, ClipboardList } from "lucide-react";
+import {
+  ArrowRight,
+  ShieldCheck,
+  Check,
+  PenLine,
+  Users,
+  ChartNoAxesCombined,
+} from "lucide-react";
 import { healthResponse } from "@proctara/contracts";
-import Link from "next/link";
-import { Shell } from "@/components/shell";
-import { AssessmentArt } from "@/components/assessment-art";
+import { Navigation, Footer } from "@/components/marketing/navigation";
+import { Sample } from "@/components/marketing/sample";
+import { Pricing } from "@/components/marketing/pricing";
 import { buttonStyles } from "@/components/ui/button";
+import { Suspense } from "react";
+export const metadata = {
+  title: "Proctara | Online assessments for training organizations",
+  description:
+    "Build exams, monitor sessions and release results for your training cohorts. Start a permanent Free workspace without a card.",
+};
 export const dynamic = "force-dynamic";
 async function isReady() {
   try {
@@ -18,102 +31,169 @@ async function isReady() {
     return false;
   }
 }
-export default async function Home() {
+
+async function Status() {
   const ready = await isReady();
   return (
-    <Shell
-      context="public"
-      links={
-        <Link
-          className="text-sm font-semibold hover:text-primary"
-          href="/login"
-        >
-          Sign in
-        </Link>
-      }
-    >
-      <section className="grid items-center gap-6 py-12 sm:py-16 lg:grid-cols-[1.05fr_1fr] lg:gap-12 lg:py-20">
-        <div>
-          <div className="mb-6 flex items-center gap-3 text-xs font-semibold tracking-[.14em] text-primary uppercase">
-            <span className="h-0.5 w-7 bg-primary" />
-            Training organizations
-          </div>
-          <h1 className="max-w-xl text-[clamp(2.6rem,5vw,4.4rem)] leading-[1.07] font-semibold tracking-[-.06em]">
-            A shared home for <span className="text-primary">assessments.</span>
-          </h1>
-          <p className="mt-6 max-w-lg text-base leading-7 text-muted-foreground sm:text-lg">
-            Bring instructors and learners into one workspace. Organize cohorts,
-            prepare assessments and keep drafts private.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-4">
-            <Link
-              className={buttonStyles() + " min-h-12 px-5"}
-              href="/register"
-            >
-              Create an organization <ArrowRight size={17} aria-hidden />
-            </Link>
-            <Link
-              href="/login"
-              className="inline-flex min-h-11 items-center px-2 font-semibold text-primary hover:underline"
-            >
-              Sign in
-            </Link>
-          </div>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Free plan available. No payment details required.
-          </p>
-        </div>
-        <AssessmentArt />
-      </section>
-      <section
-        aria-label="Workspace features"
-        className="grid gap-8 border-y border-border py-9 md:grid-cols-3 md:gap-12"
-      >
-        {[
-          {
-            Icon: Users,
-            title: "Member management",
-            copy: "Invite people by email and assign the right role in each organization.",
-          },
-          {
-            Icon: ClipboardList,
-            title: "Assessment drafts",
-            copy: "Set timing, instructions and pass marks, then come back to your saved work.",
-          },
-          {
-            Icon: ShieldCheck,
-            title: "Access controls",
-            copy: "Require two-factor authentication for admins and review activity in the audit log.",
-          },
-        ].map(({ Icon, title, copy }) => (
-          <div key={title} className="flex gap-4">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-border bg-card text-primary">
-              <Icon size={20} aria-hidden />
-            </span>
-            <div>
-              <h2 className="font-semibold tracking-tight">{title}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">{copy}</p>
+    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+      Assessment service{" "}
+      <span
+        aria-hidden
+        className={
+          "size-2 rounded-full " + (ready ? "bg-success" : "bg-destructive")
+        }
+      />
+      <span>{ready ? "Available" : "Unavailable"}</span>
+    </p>
+  );
+}
+const steps = [
+  {
+    Icon: PenLine,
+    title: "Build an assessment",
+    text: "Reuse questions from your private bank. Mix multiple-choice questions with written answers and file uploads, then publish a fixed version.",
+  },
+  {
+    Icon: Users,
+    title: "Assign a cohort",
+    text: "Choose learners, set a deadline and decide how many attempts to allow. Learners see their instructions before they begin.",
+  },
+  {
+    Icon: ChartNoAxesCombined,
+    title: "Review and release",
+    text: "Grade written work alongside automatically scored answers. Review flagged sessions and decide when learners can see results.",
+  },
+];
+export default function Home() {
+  return (
+    <>
+      <Navigation />
+      <main id="content">
+        <div className="bg-card">
+          <section className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-12 sm:px-8 sm:py-16 lg:grid-cols-[1fr_1.05fr] lg:gap-12 xl:gap-20 xl:py-20">
+            <div className="min-w-0">
+              <p className="mb-6 flex items-center gap-3 text-xs font-semibold tracking-[.14em] text-primary uppercase">
+                <span className="h-0.5 w-7 bg-primary" />
+                For training organizations
+              </p>
+              <h1 className="max-w-xl text-[clamp(2.45rem,5vw,4rem)] leading-[1.09] font-semibold tracking-[-.055em]">
+                See what your{" "}
+                <span className="text-primary">learners know.</span>
+              </h1>
+              <p className="mt-6 max-w-lg text-lg leading-8 text-muted-foreground">
+                Create online exams, monitor sessions and release results to
+                each cohort. Keep your instructors and learners in one
+                workspace.
+              </p>
+              <div className="mt-8 flex flex-wrap items-center gap-4">
+                <a
+                  href="/register"
+                  className={buttonStyles() + " min-h-12 px-5"}
+                >
+                  Get started free <ArrowRight aria-hidden size={17} />
+                </a>
+                <a
+                  href="#contact"
+                  className={buttonStyles("secondary") + " min-h-12 px-5"}
+                >
+                  Request a demo
+                </a>
+              </div>
+              <p className="mt-4 inline-flex items-center gap-2 text-sm text-muted-foreground">
+                <Check aria-hidden className="text-success" size={17} />
+                No credit card. Free never expires.
+              </p>
             </div>
-          </div>
-        ))}
-      </section>
-      <footer className="flex flex-wrap items-center justify-between gap-3 py-6 text-xs text-muted-foreground">
-        <span>© Proctara</span>
-        {process.env.NODE_ENV === "development" && (
-          <Link href="/preview/admin">Explore development shells</Link>
-        )}
-        <div className="flex items-center gap-2">
-          Assessment service
-          <span
-            className={
-              ready
-                ? "size-2 rounded-full bg-success"
-                : "size-2 rounded-full bg-destructive"
-            }
-          />
-          <span>{ready ? "Available" : "Unavailable"}</span>
+            <Sample />
+          </section>
         </div>
-      </footer>
-    </Shell>
+        <section
+          id="workflow"
+          className="mx-auto max-w-7xl scroll-mt-6 px-4 py-16 sm:px-8 sm:py-20"
+        >
+          <p className="text-xs font-semibold tracking-[.14em] text-primary uppercase">
+            How it works
+          </p>
+          <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
+            From first question to final result
+          </h2>
+          <ol
+            id="features"
+            className="mt-10 grid scroll-mt-6 gap-8 md:grid-cols-3 md:gap-0"
+          >
+            {steps.map(({ Icon, title, text }, i) => (
+              <li key={title} className="min-w-0">
+                <div className="flex items-center gap-3 text-primary">
+                  <Icon size={22} aria-hidden />
+                  <span className="font-mono text-xs">0{i + 1}</span>
+                  <span className="h-px grow bg-border md:mr-5" />
+                </div>
+                <div className="mt-5 md:pr-8">
+                  <h3 className="text-xl font-semibold tracking-tight">
+                    {title}
+                  </h3>
+                  <p className="mt-2 text-base leading-7 text-muted-foreground">
+                    {text}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+        <div className="mx-auto max-w-7xl px-4 sm:px-8">
+          <section
+            id="security"
+            className="mb-16 grid scroll-mt-6 gap-8 rounded-3xl bg-[#1b1c43] p-6 text-white sm:p-12 lg:grid-cols-[.9fr_1fr] lg:gap-16"
+          >
+            <div>
+              <ShieldCheck size={38} aria-hidden className="text-[#bab6ff]" />
+              <h2 className="mt-6 text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">
+                Proctoring with human review
+              </h2>
+              <p className="mt-4 text-base leading-7 text-[#d8daf4]">
+                A learner who switches tabs might be responding to a system
+                prompt. A flag gives the instructor a reason to review the
+                session. It never decides the grade.
+              </p>
+            </div>
+            <dl className="divide-y divide-white/20 [&_dt]:font-semibold [&_dd]:mt-1 [&_dd]:text-[#d8daf4]">
+              <div className="pb-5">
+                <dt>Before the exam</dt>
+                <dd>
+                  Learners see monitoring requirements and permission checks
+                  before they start.
+                </dd>
+              </div>
+              <div className="py-5">
+                <dt>During the session</dt>
+                <dd>
+                  Browser events can be flagged for review. Webcam snapshots
+                  require a supported plan, exam settings and camera permission.
+                </dd>
+              </div>
+              <div className="pt-5">
+                <dt>After submission</dt>
+                <dd>
+                  Access to evidence is restricted. Instructors review events in
+                  context and control when results are released.
+                </dd>
+              </div>
+            </dl>
+          </section>
+          <Suspense fallback={<p role="status">Loading plan information…</p>}>
+            <Pricing />
+          </Suspense>
+          <div className="flex flex-wrap justify-between gap-3 pb-6">
+            <Suspense fallback={null}>
+              <Status />
+            </Suspense>
+            {process.env.NODE_ENV === "development" && (
+              <a href="/preview/admin">Explore development shells</a>
+            )}
+          </div>
+        </div>
+      </main>
+      <Footer />
+    </>
   );
 }

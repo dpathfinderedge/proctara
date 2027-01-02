@@ -136,6 +136,16 @@ export const enterpriseContact = z.strictObject({
     .nullable(),
 });
 
+export const publicInquiry = z.strictObject({
+  email: z.email().max(254),
+  interest: z.enum(["demo", "pricing", "enterprise"]),
+  learners: z.enum(["1–50", "51–200", "201–1000", "1000+"]),
+});
+export const inquiryReceipt = z.strictObject({
+  queued: z.literal(true),
+  preview: z.boolean(),
+});
+
 export const billingOverview = z.strictObject({
   trialOffer: professionalTrial.nullable(),
   enterpriseContact: enterpriseContact.nullable(),

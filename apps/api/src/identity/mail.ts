@@ -25,6 +25,7 @@ const messageSchema = z.object({
   subject: z.string(),
   text: z.string(),
   billing: billingDelivery.optional(),
+  publicContact: z.strictObject({ preview: z.boolean() }).optional(),
   sales: z.strictObject({ email: z.email(), preview: z.boolean() }).optional(),
   assignmentMessageId: z.uuid().optional(),
   invitationId: z.uuid().optional(),
@@ -132,6 +133,7 @@ export async function deliverPending(
         expiry,
         billing,
         sales,
+        publicContact,
         ...message
       } = decode(env.AUTH_SECRET, row.payload);
       if (invitationId) {
@@ -146,6 +148,17 @@ export async function deliverPending(
           select: { id: true },
         });
         if (!available) {
+          await db.mailDelivery.deleteMany({ where: { id: row.id } });
+          continue;
+        }
+      }
+      if (publicContact) {
+        const destination = await salesDestination(db, env);
+        if (
+          !destination ||
+          destination.to !== message.to ||
+          destination.preview !== publicContact.preview
+        ) {
           await db.mailDelivery.deleteMany({ where: { id: row.id } });
           continue;
         }

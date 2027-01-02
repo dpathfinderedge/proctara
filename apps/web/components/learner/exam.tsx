@@ -9,6 +9,7 @@ import {
   type FileAction,
 } from "./exam-files";
 import { QuestionNavigator } from "./question-navigator";
+import { Choices } from "./choices";
 import {
   Flag,
   Clock3,
@@ -125,29 +126,12 @@ function Answer({
       <p className="text-sm text-muted-foreground">
         {q.multiple ? "Select all that apply" : "Select one answer"}
       </p>
-      {q.options.map((label, i) => (
-        <label
-          key={i}
-          className="flex cursor-pointer items-center gap-3 rounded-xl border border-border p-4 hover:bg-muted/60 has-checked:border-primary has-checked:bg-primary/5"
-        >
-          <input
-            className="size-4 shrink-0 accent-primary"
-            type={q.multiple ? "checkbox" : "radio"}
-            name="response"
-            checked={value.includes(i)}
-            onChange={(e) =>
-              onChange(
-                q.multiple
-                  ? e.target.checked
-                    ? [...value, i]
-                    : value.filter((v) => v !== i)
-                  : [i],
-              )
-            }
-          />
-          <span className="wrap-anywhere">{label}</span>
-        </label>
-      ))}
+      <Choices
+        options={q.options}
+        multiple={q.multiple}
+        value={value}
+        onChange={onChange}
+      />
       {!q.required && !!value.length && (
         <Button variant="ghost" onClick={() => onChange([])}>
           Clear answer

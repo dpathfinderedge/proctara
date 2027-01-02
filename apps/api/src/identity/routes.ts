@@ -1,4 +1,6 @@
 import { registerWebhook } from "../billing/webhook.js";
+import { registerPublicSite } from "./public-site.js";
+import type { Redis } from "ioredis";
 import {
   listCheckouts,
   requestCheckout,
@@ -94,6 +96,7 @@ export function identityRoutes(
     | "revokeSession"
     | "revokeOrganization"
   >,
+  redis: Redis,
 ) {
   const router = express.Router();
   router.use(
@@ -134,6 +137,7 @@ export function identityRoutes(
   api.use("/question-bank", express.json({ limit: "512kb" }));
   registerWebhook(api, db, env);
   api.use(express.json({ limit: "16kb" }));
+  registerPublicSite(api, db, redis, env);
   type Operation = (tx: Tx, actor: Actor, request: Request) => Promise<unknown>;
   function route(
     method: "get" | "post" | "patch" | "delete",
