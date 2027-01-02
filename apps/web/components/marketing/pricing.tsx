@@ -48,7 +48,7 @@ export async function Pricing() {
             role="region"
             aria-label="Compare plans"
             tabIndex={0}
-            className="mt-7 overflow-x-auto rounded-2xl border border-border bg-card"
+            className="mt-7 w-full overflow-x-auto rounded-2xl border border-border bg-card [contain:inline-size]"
           >
             <table className="w-full text-left text-sm [&_td]:min-w-36 [&_td]:p-4 [&_td]:text-center [&_th]:p-4 [&_tr]:border-b [&_tr]:border-border">
               <caption className="sr-only">

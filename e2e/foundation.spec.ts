@@ -98,12 +98,34 @@ test("public assessment, plans and private demo routing", async ({
   expect(await submit(data, "https://outside.example.test")).toBe(403);
   expect(await submit({ ...data, to: email })).toBe(400);
   expect(await submit({ ...data, email: "bad" })).toBe(400);
+  await page.getByRole("link", { name: "Request a demo" }).click();
+  await expect(page).toHaveURL(/#contact$/);
   const form = page.getByRole("form", { name: "Contact Proctara" });
   const send = form.getByRole("button", { name: "Send inquiry" });
-  await send.click();
+  async function sendInquiry() {
+    if (info.project.name !== "mobile") return send.click();
+    await send.evaluate((button) =>
+      button.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+    await expect(send).toBeInViewport({ ratio: 0.99 });
+    await expect
+      .poll(() =>
+        send.evaluate((button) => {
+          const rect = button.getBoundingClientRect();
+          const target = document.elementFromPoint(
+            rect.x + rect.width / 2,
+            rect.y + rect.height / 2,
+          );
+          return button.contains(target) ? "button" : target?.tagName;
+        }),
+      )
+      .toBe("button");
+    await send.tap();
+  }
+  await sendInquiry();
   await expect(form.getByText("Enter a valid work email.")).toBeVisible();
   await form.getByLabel("Work email").fill(email);
-  await send.click();
+  await sendInquiry();
   await expect(
     page.getByRole("heading", { name: "Demo inquiry queued locally" }),
   ).toBeVisible();
