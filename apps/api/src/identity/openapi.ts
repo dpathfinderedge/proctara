@@ -18,6 +18,8 @@ import {
   platformOverview,
   usageReport,
   usageQuery,
+  platformAuditLog,
+  platformAuditQuery,
   supportOverview,
   supportLookup,
   supportResult,
@@ -716,6 +718,12 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     membershipInput,
   ],
   [
+    "platform/audit",
+    "get",
+    "Read up to 20 operator events newest first. Requires platform MFA. Filter by organization name or ID (q), exact operator ID, activity group or action and inclusive UTC dates (from and to). Pass next as before with the same filters. Only approved operator events are visible. Each read records a separate audit event without the search terms.",
+    platformAuditLog,
+  ],
+  [
     "platform/usage",
     "get",
     "Read current usage, per-organization limits and daily starts for 7, 30 (default) or 90 UTC dates through now. Filter by literal organization name or exact ID and current plan. Totals cover all matches. Up to 20 organizations per page, sorted by starts by default. Monitored includes webcam. Requires audited platform MFA.",
@@ -872,17 +880,19 @@ for (const [path, method, summary, output, input] of routes) {
     });
   }
   const listing =
-    path === "platform/usage"
-      ? usageQuery
-      : path === "platform/plans"
-        ? catalogQuery
-        : path === "platform/organizations"
-          ? directoryQuery
-          : path === "platform/subscriptions"
-            ? subscriptionListQuery
-            : path === "platform/payments"
-              ? paymentListQuery
-              : null;
+    path === "platform/audit"
+      ? platformAuditQuery
+      : path === "platform/usage"
+        ? usageQuery
+        : path === "platform/plans"
+          ? catalogQuery
+          : path === "platform/organizations"
+            ? directoryQuery
+            : path === "platform/subscriptions"
+              ? subscriptionListQuery
+              : path === "platform/payments"
+                ? paymentListQuery
+                : null;
   if (listing) {
     for (const [name, field] of Object.entries(listing.shape)) {
       parameters.push({

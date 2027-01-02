@@ -15,6 +15,7 @@ import { subscriptionHistory } from "../billing/platform-subscriptions.js";
 import { paymentDirectory } from "../billing/platform-payments.js";
 import { readPlans, changePlan } from "../billing/catalog.js";
 import { platformUsage } from "./platform-usage.js";
+import { readPlatformAudit } from "./platform-audit.js";
 import { investigate, lookupRecord } from "./platform-support.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
@@ -480,6 +481,12 @@ export function identityRoutes(
         .strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })
         .parse(req.body).token,
     ),
+  );
+  route(
+    "get",
+    "/platform/audit",
+    (tx, actor, req) => readPlatformAudit(tx, actor, req.query),
+    "RepeatableRead",
   );
   route(
     "get",
