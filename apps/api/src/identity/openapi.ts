@@ -20,6 +20,8 @@ import {
   usageQuery,
   platformAuditLog,
   platformAuditQuery,
+  platformSettings,
+  defaultsDecision,
   supportOverview,
   supportLookup,
   supportResult,
@@ -716,6 +718,19 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     "Change membership role or status",
     z.object({ id: z.string(), active: z.boolean(), role: z.string() }),
     membershipInput,
+  ],
+  [
+    "platform/settings",
+    "get",
+    "Read registration defaults and up to four prior revisions. Requires platform MFA and audits access.",
+    platformSettings,
+  ],
+  [
+    "platform/settings/revisions",
+    "post",
+    "Confirm defaults for future organizations with platform MFA. Existing organizations remain unchanged. Stale or unchanged revisions return 409.",
+    platformSettings,
+    defaultsDecision,
   ],
   [
     "platform/audit",

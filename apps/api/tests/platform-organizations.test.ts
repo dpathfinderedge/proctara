@@ -2,6 +2,11 @@ import { createHash, randomUUID, randomInt } from "node:crypto";
 import { paymentDirectory } from "../src/billing/platform-payments.js";
 import { checkUsage } from "./platform-usage.js";
 import { checkSupport } from "./platform-support.js";
+import { checkSettings } from "./platform-settings.js";
+import {
+  readPlatformSettings,
+  reviseSettings,
+} from "../src/identity/platform-settings.js";
 import { checkPlatformAudit } from "./platform-audit.js";
 import { readPlatformAudit } from "../src/identity/platform-audit.js";
 import { investigate, lookupRecord } from "../src/identity/platform-support.js";
@@ -303,6 +308,12 @@ test("operators can find organizations and inspect only effective terms and aggr
             organizationProfile(tx, actor, target);
           const denied = { code: "ACCESS_DENIED" };
           const protectedLists = async (code: string) => {
+            await expect(readPlatformSettings(tx, actor)).rejects.toMatchObject(
+              { code },
+            );
+            await expect(reviseSettings(tx, actor, {})).rejects.toMatchObject({
+              code,
+            });
             await expect(
               readPlatformAudit(tx, actor, {}),
             ).rejects.toMatchObject({ code });
@@ -445,6 +456,7 @@ test("operators can find organizations and inspect only effective terms and aggr
             plan.id,
             marker,
           );
+          await checkSettings(tx, actor);
           await tx.platformPrivilege.delete({ where: { userId: id } });
           await protectedLists(denied.code);
           await expect(list({})).rejects.toMatchObject(denied);

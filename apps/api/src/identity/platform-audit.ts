@@ -45,7 +45,9 @@ function projection(row: Row): Entry {
     organization:
       orgId && orgName !== null ? { id: orgId, name: orgName } : null,
     revision:
-      action === "platform.plan.revised" || action.startsWith("enterprise.")
+      action === "platform.plan.revised" ||
+      action.startsWith("platform.settings.") ||
+      action.startsWith("enterprise.")
         ? (revision.safeParse(targetId).data ?? null)
         : null,
     tier:

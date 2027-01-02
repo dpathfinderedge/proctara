@@ -9,6 +9,7 @@ import {
 // Explicitly opt in each operator event. New events need a safe presentation
 // and target projection before they can appear in the platform log.
 export const auditActivities = {
+  settings: ["platform.settings.updated"],
   security: [
     "platform.bootstrap",
     "platform.organization.suspended",
@@ -41,12 +42,20 @@ export const auditActivities = {
     "platform.plans.viewed",
     "platform.usage.viewed",
     "platform.audit.viewed",
+    "platform.settings.viewed",
   ],
 } as const;
 
-export const auditArea = z.enum(["security", "billing", "support", "access"]);
+export const auditArea = z.enum([
+  "security",
+  "settings",
+  "billing",
+  "support",
+  "access",
+]);
 export const platformAuditAction = z.enum([
   ...auditActivities.security,
+  ...auditActivities.settings,
   ...auditActivities.billing,
   ...auditActivities.support,
   ...auditActivities.access,

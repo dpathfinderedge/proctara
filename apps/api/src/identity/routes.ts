@@ -16,6 +16,7 @@ import { paymentDirectory } from "../billing/platform-payments.js";
 import { readPlans, changePlan } from "../billing/catalog.js";
 import { platformUsage } from "./platform-usage.js";
 import { readPlatformAudit } from "./platform-audit.js";
+import { readPlatformSettings, reviseSettings } from "./platform-settings.js";
 import { investigate, lookupRecord } from "./platform-support.js";
 import { noticeQuery } from "@proctara/contracts";
 import { noticeCount, notices, readNotice } from "./notices.js";
@@ -482,6 +483,19 @@ export function identityRoutes(
         .parse(req.body).token,
     ),
   );
+  route(
+    "get",
+    "/platform/settings",
+    (tx, actor, req) => {
+      empty.parse(req.query);
+      return readPlatformSettings(tx, actor);
+    },
+    "RepeatableRead",
+  );
+  route("post", "/platform/settings/revisions", (tx, actor, req) => {
+    empty.parse(req.query);
+    return reviseSettings(tx, actor, req.body);
+  });
   route(
     "get",
     "/platform/audit",

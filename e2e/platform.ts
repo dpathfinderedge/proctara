@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 import {
   platformAuditLog,
+  platformSettings,
   platformOrganization,
   platformPlans,
   supportOverview,
@@ -716,6 +717,86 @@ async function checkAudit(
   await expect(events).not.toContainText("Isolated workspace review");
 }
 
+async function checkSettings(page: Page, info: TestInfo) {
+  const endpoint = "/api/v1/identity/platform/settings";
+  const read = async () => {
+    const response = await page.request.get(endpoint);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toContain("no-store");
+    return platformSettings.parse((await response.json()).data).current;
+  };
+  const { revision, defaultDurationMinutes, defaultAttempts, defaultShuffle } =
+    await read();
+  const original = { defaultDurationMinutes, defaultAttempts, defaultShuffle };
+  const duration = defaultDurationMinutes === 75 ? 90 : 75;
+  const save = (data: unknown, Origin = new URL(page.url()).origin) =>
+    page.request.post(endpoint + "/revisions", { headers: { Origin }, data });
+  const decision = {
+    revision,
+    confirm: true,
+    defaults: { ...original, defaultDurationMinutes: duration },
+  };
+  expect((await save(decision, "https://example.invalid")).status()).toBe(403);
+  expect((await save({ ...decision, confirm: false })).status()).toBe(400);
+  expect(
+    (
+      await save({ ...decision, defaults: { ...original, planId: "other" } })
+    ).status(),
+  ).toBe(400);
+  const nav = page.getByRole("navigation", { name: "Platform navigation" });
+  await nav
+    .getByRole("link", { name: "Platform settings", exact: true })
+    .click();
+  const field = page.getByRole("spinbutton", {
+    name: "Exam duration (minutes)",
+  });
+  await expect(field).toHaveValue(String(defaultDurationMinutes));
+  await page.waitForLoadState("load");
+  const review = page.getByRole("button", { name: "Review changes" });
+  await expect(review).toBeDisabled();
+  await field.fill("0");
+  await review.click();
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await field.fill(String(duration));
+  await review.click();
+  await expect(
+    page.getByRole("heading", { name: "Review changes" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Back to edit" }).click();
+  await expect(field).toHaveValue(String(duration));
+  await review.focus();
+  await page.keyboard.press("Enter");
+  const confirm = page.getByRole("button", { name: "Confirm defaults" });
+  await expect(confirm).toBeVisible();
+  expect((await read()).revision).toBe(revision);
+  await confirm.click();
+  await expect(
+    visibleText(
+      page,
+      "Revision " + (revision + 1) + " saved for new workspaces.",
+    ),
+  ).toBeVisible();
+  expect(await read()).toMatchObject({
+    ...decision.defaults,
+    revision: revision + 1,
+  });
+  await captureDirectory(page, info, "settings");
+  expect((await save(decision)).status()).toBe(409);
+  // Restore the test cluster's original defaults. Two concurrent confirmations
+  // of the same revision must produce exactly one change.
+  const restore = { ...decision, defaults: original, revision: revision + 1 };
+  const results = await Promise.all([save(restore), save(restore)]);
+  expect(results.map((r) => r.status()).sort()).toEqual([200, 409]);
+  expect(await read()).toMatchObject({ ...original, revision: revision + 2 });
+  await page.getByRole("link", { name: "View settings audit log" }).click();
+  await expect(
+    page
+      .getByRole("list", { name: "Platform audit events" })
+      .getByText("Workspace defaults changed", { exact: true })
+      .first(),
+  ).toBeVisible();
+}
+
 export async function checkPlatform(page: Page, info: TestInfo, email: string) {
   const env = readEnvironment();
   const url = new URL(env.DATABASE_URL);
@@ -744,12 +825,29 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       select: { id: true },
     });
     const denied = async () => {
+      expect(
+        (
+          await page.request.post(endpoint + "/settings/revisions", {
+            headers: { Origin: new URL(page.url()).origin },
+            data: {
+              revision: 1,
+              confirm: true,
+              defaults: {
+                defaultAttempts: 2,
+                defaultDurationMinutes: 90,
+                defaultShuffle: false,
+              },
+            },
+          })
+        ).status(),
+      ).toBe(403);
       const support = directory + "/" + org.id + "/support";
       expect((await page.request.get(support)).status()).toBe(403);
       expect((await requestLookup(page, support, randomUUID())).status()).toBe(
         403,
       );
       for (const path of [
+        "/settings",
         "/audit",
         "/usage",
         "/plans",
@@ -865,6 +963,7 @@ export async function checkPlatform(page: Page, info: TestInfo, email: string) {
       });
       await checkSupport(page, info, org.id, receiptId, attempt.id);
       await checkAudit(page, info, org.id, receiptId);
+      await checkSettings(page, info);
       // Seed a private agreement without publishing the shared Enterprise proposal.
       const plan = await db.plan.create({
         data: {
