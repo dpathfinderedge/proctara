@@ -30,7 +30,9 @@ test("public assessment, plans and private demo routing", async ({
   request,
 }, info) => {
   test.setTimeout(90000);
+  page.setDefaultTimeout(10000);
   await page.goto("/");
+  await expect(page.getByLabel("Appearance")).toBeEnabled();
   const route = "/api/v1/identity/public/";
   const site = await request.get(route + "site");
   expect(site.status()).toBe(200);
@@ -43,7 +45,7 @@ test("public assessment, plans and private demo routing", async ({
     expect(plan.prices).toEqual([]);
   const header = page.getByRole("banner");
   const menu = header.getByRole("button", { name: "Open menu" });
-  if (info.project.name === "mobile") await menu.click();
+  if (info.project.name === "mobile") await menu.tap();
   await expect(header.getByRole("navigation", { name: "Main" })).toBeVisible();
   await expect(header.getByRole("link", { name: "Log in" })).toHaveAttribute(
     "href",
@@ -53,8 +55,24 @@ test("public assessment, plans and private demo routing", async ({
     header.getByRole("link", { name: "Get started free" }),
   ).toHaveAttribute("href", "/register");
   if (info.project.name === "mobile") {
-    await page.keyboard.press("Escape");
+    await header.getByRole("link", { name: "Log in" }).press("Escape");
     await expect(menu).toBeFocused();
+  }
+  const comparison = page.getByRole("region", { name: "Compare plans" });
+  await expect(comparison).toBeVisible();
+  if (info.project.name === "mobile") {
+    await comparison.evaluate((el) => {
+      el.scrollIntoView();
+      el.scrollLeft = el.scrollWidth;
+    });
+    await expect(
+      comparison.getByRole("columnheader", { name: /Enterprise/ }),
+    ).toBeInViewport();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
   }
   const check = page.getByRole("button", { name: "Check answer" });
   await expect(check).toBeDisabled();
@@ -74,6 +92,7 @@ test("public assessment, plans and private demo routing", async ({
       await request.post(route + "inquiries", {
         headers: { Origin },
         data: input,
+        timeout: 10000,
       })
     ).status();
   expect(await submit(data, "https://outside.example.test")).toBe(403);

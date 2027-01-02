@@ -38,6 +38,11 @@ export async function Pricing() {
             unavailable for purchase.
           </p>
         )}
+        {plans.length > 2 && (
+          <p className="mt-4 text-sm text-muted-foreground md:hidden">
+            Scroll the table sideways to compare all plans.
+          </p>
+        )}
         {plans.length ? (
           <div
             role="region"
@@ -151,12 +156,17 @@ export async function Pricing() {
                           "Assessments",
                           "Concurrent attempts",
                           "Bank questions",
-                          "Cohorts",
+                          "Cohort limit",
                           "Storage",
                         ][i]
                       }
                     </th>
                     {plans.map((p) => {
+                      if (
+                        key === "cohorts" &&
+                        !p.capabilities.includes("cohortManagement")
+                      )
+                        return <td key={p.tier}>Not included</td>;
                       const value = p.limits?.[key];
                       return (
                         <td key={p.tier}>
