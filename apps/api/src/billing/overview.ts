@@ -90,7 +90,7 @@ export async function effectivePrices(tx: Tx, ids: string[], asOf: Date) {
     : [];
 }
 
-async function catalog(
+export async function catalog(
   tx: Tx,
   environment: Environment["APP_ENV"],
   asOf: Date,

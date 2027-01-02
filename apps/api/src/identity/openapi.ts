@@ -20,6 +20,9 @@ import {
   usageQuery,
   platformAuditLog,
   platformAuditQuery,
+  publicSite,
+  publicInquiry,
+  inquiryReceipt,
   platformSettings,
   defaultsDecision,
   supportOverview,
@@ -720,6 +723,19 @@ const routes: [string, string, string, z.ZodType | "pdf", z.ZodType?][] = [
     membershipInput,
   ],
   [
+    "public/site",
+    "get",
+    "Public comparison catalog and contact availability. Proposed plans are labeled in development and test only.",
+    publicSite,
+  ],
+  [
+    "public/inquiries",
+    "post",
+    "Queue a public sales or demo inquiry. Requires exact web Origin. Rate limited by address and email. Success confirms queueing only.",
+    inquiryReceipt,
+    publicInquiry,
+  ],
+  [
     "platform/settings",
     "get",
     "Read registration defaults and up to four prior revisions. Requires platform MFA and audits access.",
@@ -1138,8 +1154,9 @@ for (const [path, method, summary, output, input] of routes) {
   }
   ops[method] = {
     summary,
-    description:
-      "Requires a live, verified Better Auth cookie session. Mutations require the exact web Origin.",
+    description: path.startsWith("public/")
+      ? "Public endpoint. Mutations require the exact web Origin."
+      : "Requires a live, verified Better Auth cookie session. Mutations require the exact web Origin.",
     parameters,
     ...(input ? { requestBody: { required: true, content: json(input) } } : {}),
     responses: {

@@ -108,6 +108,12 @@ Organization admins can open `/workspace/members` to search by name/email, filte
 
 Migration `20261205000100_member_removal` adds nullable `removedAt`, a constraint preventing removed memberships from being active, and a tenant/pagination index. It does not delete or backfill member records. Retain the column on application rollback and forward-fix; deploy the migration before the new API. Assessment ownership does not exist at this milestone: when M04 introduces it, member changes must check active assessment/exam ownership before removal or incompatible role changes. Cohorts, organization settings, private R2 assets and scoped audit views are implemented by the subsequent organization-management migrations.
 
+## Public website
+
+The home page reads `GET /api/v1/identity/public/site` without a session. The sample question runs entirely in the browser. Only effective prices for approved plans appear. Development and test may also show clearly labelled proposals without prices. The privacy and terms pages are product previews pending legal review.
+
+`POST /api/v1/identity/public/inquiries` accepts a contact email, topic and learner band from the configured web origin. Redis limits requests per ten minutes to ten per IP and two per normalized email. A receipt confirms encrypted queueing only. Run the worker and Mailpit for local delivery to `sales@proctara.test`. Use synthetic contact details. Hosted delivery requires an approved Enterprise plan, Resend and `ENTERPRISE_SALES_EMAIL`. Deploy the worker before enabling the endpoint so it can recheck the destination before sending.
+
 ## Hosted services
 
 Vercel serves the web app with a server-side API origin. Railway runs the API and worker as separate processes with `pnpm --filter @proctara/api start` and `start:worker`, and supplies Redis. Set the exact HTTPS web origin and distinct database and Redis credentials per environment. Use isolated Neon databases for staging and production and a direct migration connection where required. Cloudflare DNS maps the approved application domains. Private R2 buckets and scoped credentials, Resend sender verification and sandbox delivery, Paystack test keys and signed webhooks, and Sentry DSNs with redaction require configuration during their respective integrations. No hosted resources or live credentials are required for local setup.
